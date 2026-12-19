@@ -1,0 +1,5 @@
+PySide6-Essentials
+SQLAlchemy>=2.0
+openpyxl
+pyodbc
+pyinstaller

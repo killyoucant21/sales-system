@@ -1,0 +1,165 @@
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout,
+                               QCheckBox, QFileDialog, QAbstractItemView, QLabel, QGroupBox, QInputDialog, QSpinBox)
+from sqlalchemy import select
+from .. import db, services as sv
+from ..models import User, Warehouse
+from ..security import PERMS
+from . import theme, table_tools as tt
+
+
+# ------------------------------------------------------------------ المخازن
+class WarehousesPage(QWidget):
+    def __init__(self, user):
+        super().__init__(); v = QVBoxLayout(self); self.can_edit = sv.can(user, "warehouses")
+        v.addWidget(theme.title("المخازن"))
+        bar = QHBoxLayout()
+        if self.can_edit:
+            bar.addWidget(theme.btn("+ مخزن جديد", "primary", self.new)); bar.addWidget(theme.btn("تغيير الاسم", "", self.rename))
+            bar.addWidget(theme.btn("تفعيل / تعطيل", "", self.toggle))
+        bar.addStretch(); v.addLayout(bar)
+        self.t = QTableWidget(0, 2); self.t.setHorizontalHeaderLabels(["المخزن", "الحالة"]); self.t.setColumnWidth(0, 300)
+        tt.bar_buttons(bar, self, self.t, "المخازن", self.imp, self.can_edit)
+        self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True); v.addWidget(self.t)
+        v.addWidget(theme.hint("أرصدة المخزون وحركته هتتضاف في المرحلة الجاية (دلوقتي المخزن بيتسجّل على الفاتورة بس).")); self.reload()
+
+    def reload(self):
+        with db.session() as s: rows = list(s.scalars(select(Warehouse).order_by(Warehouse.id)))
+        self.t.setRowCount(len(rows))
+        for r, w in enumerate(rows):
+            a = QTableWidgetItem(w.name); a.setData(Qt.UserRole, w.id); self.t.setItem(r, 0, a)
+            self.t.setItem(r, 1, QTableWidgetItem("نشط" if w.active else "معطل"))
+
+    def _id(self):
+        r = self.t.currentRow(); return self.t.item(r, 0).data(Qt.UserRole) if r >= 0 else None
+
+    def new(self):
+        n, ok = QInputDialog.getText(self, "مخزن جديد", "اسم المخزن:")
+        if ok and n.strip():
+            with db.session() as s:
+                if s.scalar(select(Warehouse).where(Warehouse.name == n.strip())): theme.warn(self, "الاسم ده موجود"); return
+                s.add(Warehouse(name=n.strip())); s.commit()
+            self.reload()
+
+    def rename(self):
+        i = self._id()
+        if i is None: return
+        n, ok = QInputDialog.getText(self, "تغيير الاسم", "الاسم الجديد:", text=self.t.item(self.t.currentRow(), 0).text())
+        if ok and n.strip():
+            with db.session() as s: s.get(Warehouse, i).name = n.strip(); s.commit()
+            self.reload()
+
+    def imp(self):
+        p, _ = QFileDialog.getOpenFileName(self, "ملف المخازن (عمود «المخزن»)", "", "Excel (*.xlsx *.xlsm)")
+        if not p: return
+        try: r = sv.import_warehouses(p)
+        except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return
+        theme.info(self, f"اتضاف {r['new']} مخزن جديد", "تم الاستيراد"); self.reload()
+
+    def toggle(self):
+        i = self._id()
+        if i is None: return
+        with db.session() as s: w = s.get(Warehouse, i); w.active = not w.active; s.commit()
+        self.reload()
+
+
+# ------------------------------------------------------------------ المستخدمين
+class UserDialog(QDialog):
+    def __init__(self, parent=None, uid=None):
+        super().__init__(parent); self.uid = uid; self.setWindowTitle("مستخدم"); self.setMinimumWidth(420)
+        f = QFormLayout(self)
+        self.un = QLineEdit(); self.fn = QLineEdit(); self.pw = QLineEdit(); self.pw.setEchoMode(QLineEdit.Password)
+        f.addRow("اسم المستخدم", self.un); f.addRow("الاسم", self.fn)
+        f.addRow("الباسورد" + (" (سيبه فاضي لو مش هتغيره)" if uid else ""), self.pw)
+        self.admin = QCheckBox("مدير (كل الصلاحيات)"); f.addRow("", self.admin)
+        self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
+        g = QGroupBox("الصلاحيات"); gv = QVBoxLayout(g); self.cb = {}
+        for k, lbl in PERMS.items():
+            self.cb[k] = QCheckBox(lbl); gv.addWidget(self.cb[k])
+        f.addRow(g); self.admin.toggled.connect(lambda c: [w.setEnabled(not c) for w in self.cb.values()])
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
+        f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+        if uid:
+            with db.session() as s:
+                u = s.get(User, uid); self.un.setText(u.username); self.un.setReadOnly(True); self.fn.setText(u.full_name)
+                self.admin.setChecked(u.is_admin); self.active.setChecked(u.active)
+                for k in (u.perms or "").split(","):
+                    if k in self.cb: self.cb[k].setChecked(True)
+
+    def save(self):
+        perms = [k for k, c in self.cb.items() if c.isChecked()]
+        try:
+            if self.uid:
+                sv.update_user(self.uid, self.fn.text(), perms, self.admin.isChecked(), self.active.isChecked(), self.pw.text() or None)
+            else:
+                uid = sv.create_user(self.un.text(), self.pw.text(), self.fn.text(), self.admin.isChecked(), perms)
+                if not self.active.isChecked(): sv.update_user(uid, active=False)
+            self.accept()
+        except ValueError as e:
+            self.err.setText(str(e))
+
+
+class UsersPage(QWidget):
+    def __init__(self, user):
+        super().__init__(); v = QVBoxLayout(self); v.addWidget(theme.title("المستخدمين والصلاحيات"))
+        bar = QHBoxLayout(); bar.addWidget(theme.btn("+ مستخدم جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit)); bar.addStretch(); v.addLayout(bar)
+        self.t = QTableWidget(0, 4); self.t.setHorizontalHeaderLabels(["المستخدم", "الاسم", "النوع", "الحالة"])
+        tt.bar_buttons(bar, self, self.t, "المستخدمين")
+        self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
+        for i, w in enumerate((160, 220, 120)): self.t.setColumnWidth(i, w)
+        v.addWidget(self.t); self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload()
+
+    def reload(self):
+        with db.session() as s: rows = list(s.scalars(select(User).order_by(User.id)))
+        self.t.setRowCount(len(rows))
+        for r, u in enumerate(rows):
+            a = QTableWidgetItem(u.username); a.setData(Qt.UserRole, u.id); self.t.setItem(r, 0, a)
+            for i, val in enumerate((u.full_name, "مدير" if u.is_admin else "مستخدم", "نشط" if u.active else "موقوف"), 1): self.t.setItem(r, i, QTableWidgetItem(val))
+
+    def new(self):
+        if UserDialog(self).exec(): self.reload()
+
+    def edit(self):
+        r = self.t.currentRow()
+        if r >= 0 and UserDialog(self, self.t.item(r, 0).data(Qt.UserRole)).exec(): self.reload()
+
+
+# ------------------------------------------------------------------ الإعدادات
+class SettingsPage(QWidget):
+    FIELDS = (("company_name_ar", "اسم الشركة (عربي)"), ("company_name_en", "اسم الشركة (إنجليزي)"), ("tax_id", "الرقم الضريبي للشركة"),
+              ("address", "العنوان"), ("phone", "التليفون"))
+
+    def __init__(self, user):
+        super().__init__(); v = QVBoxLayout(self); v.addWidget(theme.title("الإعدادات"))
+        g = QGroupBox("بيانات الشركة (بتظهر على الفاتورة المطبوعة)"); f = QFormLayout(g); self.w = {}
+        for k, lbl in self.FIELDS:
+            self.w[k] = QLineEdit(sv.get_setting(k)); f.addRow(lbl, self.w[k])
+        v.addWidget(g)
+        g2 = QGroupBox("ترقيم الفواتير"); f2 = QFormLayout(g2)
+        self.w["inv_prefix"] = QLineEdit(sv.get_setting("inv_prefix", "A-")); f2.addRow("بادئة الرقم (مثلاً A-)", self.w["inv_prefix"])
+        self.next = QSpinBox(); self.next.setRange(1, 99_999_999); self.next.setValue(int(sv.get_setting("inv_next", "1") or 1)); f2.addRow("رقم الفاتورة الجاية", self.next)
+        self.vat = QSpinBox(); self.vat.setRange(0, 30); self.vat.setValue(int(float(sv.get_setting("vat_rate", "14")))); self.vat.setSuffix(" %"); f2.addRow("ضريبة القيمة المضافة", self.vat)
+        v.addWidget(g2)
+        h = QHBoxLayout(); h.addWidget(theme.btn("حفظ الإعدادات", "primary", self.save)); h.addWidget(theme.btn("نسخة احتياطية الآن", "", self.backup)); h.addStretch(); v.addLayout(h)
+        g3 = QGroupBox("قاعدة البيانات"); f3 = QVBoxLayout(g3)
+        self.path = QLabel(db.describe()); self.path.setWordWrap(True); self.path.setTextInteractionFlags(Qt.TextSelectableByMouse); f3.addWidget(self.path)
+        h3 = QHBoxLayout(); h3.addWidget(theme.btn("تغيير الاتصال (SQL Server / محلي)", "", self.change_db)); h3.addStretch(); f3.addLayout(h3)
+        f3.addWidget(theme.hint("بعد تغيير الاتصال لازم تقفل البرنامج وتفتحه تاني. البيانات مش بتتنقل لوحدها من القاعدة القديمة للجديدة."))
+        v.addWidget(g3); v.addStretch()
+
+    def save(self):
+        vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value()
+        sv.set_settings(vals); theme.info(self, "اتحفظت الإعدادات")
+
+    def change_db(self):
+        from .connection_dialog import ConnectionDialog
+        if ConnectionDialog(self).exec():
+            self.path.setText(db.describe())
+            theme.info(self, "اتحفظ الاتصال الجديد. اقفل البرنامج وافتحه تاني عشان يشتغل عليه.", "تم")
+
+    def backup(self):
+        try: theme.info(self, "اتعملت نسخة احتياطية في:\n" + db.backup(), "تم")
+        except Exception as e: theme.warn(self, str(e))

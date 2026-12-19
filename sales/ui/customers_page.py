@@ -1,0 +1,86 @@
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout,
+                               QComboBox, QCheckBox, QFileDialog, QAbstractItemView, QLabel)
+from sqlalchemy import select
+from .. import db, services as sv
+from ..models import Customer
+from . import theme, table_tools as tt
+
+TYPES = {"B": "شركة (B)", "P": "شخص (P)", "F": "أجنبي (F)"}
+
+
+class CustomerDialog(QDialog):
+    def __init__(self, parent=None, cid=None):
+        super().__init__(parent); self.cid = cid; self.setWindowTitle("عميل"); self.setMinimumWidth(440)
+        f = QFormLayout(self)
+        self.name = QLineEdit(); self.tax = QLineEdit(); self.gov = QLineEdit(); self.addr = QLineEdit(); self.phone = QLineEdit(); self.notes = QLineEdit()
+        self.type = QComboBox()
+        for k, v in TYPES.items(): self.type.addItem(v, k)
+        for lbl, w in (("الاسم", self.name), ("الرقم الضريبي / القومي", self.tax), ("نوع المستلم (للفاتورة الإلكترونية)", self.type),
+                       ("المحافظة", self.gov), ("العنوان", self.addr), ("التليفون", self.phone), ("ملاحظات", self.notes)):
+            f.addRow(lbl, w)
+        self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
+        f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+        if cid:
+            with db.session() as s:
+                c = s.get(Customer, cid)
+                self.name.setText(c.name); self.tax.setText(c.tax_id); self.gov.setText(c.governorate); self.addr.setText(c.address)
+                self.phone.setText(c.phone); self.notes.setText(c.notes); self.active.setChecked(c.active)
+                self.type.setCurrentIndex(max(0, self.type.findData(c.receiver_type)))
+
+    def save(self):
+        if not self.name.text().strip(): self.err.setText("الاسم مطلوب"); return
+        with db.session() as s:
+            c = s.get(Customer, self.cid) if self.cid else Customer(name="")
+            if not self.cid: s.add(c)
+            c.name = self.name.text().strip(); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()
+            c.governorate = self.gov.text().strip(); c.address = self.addr.text().strip(); c.phone = self.phone.text().strip()
+            c.notes = self.notes.text().strip(); c.active = self.active.isChecked(); s.commit()
+        self.accept()
+
+
+class CustomersPage(QWidget):
+    def __init__(self, user):
+        super().__init__(); v = QVBoxLayout(self); self.can_edit = sv.can(user, "customers")
+        v.addWidget(theme.title("العملاء"))
+        bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / الرقم الضريبي / المحافظة ..."); bar.addWidget(self.q, 1)
+        self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
+        if self.can_edit:
+            bar.addWidget(theme.btn("+ عميل جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
+        v.addLayout(bar)
+        self.t = QTableWidget(0, 6); self.t.setHorizontalHeaderLabels(["الاسم", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون"])
+        self.t.setAlternatingRowColors(True); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
+        for i, w in enumerate((260, 130, 90, 100, 260)): self.t.setColumnWidth(i, w)
+        tt.bar_buttons(bar, self, self.t, "العملاء", self.imp, self.can_edit)
+        v.addWidget(self.t); self.q.textChanged.connect(self.reload); self.only.toggled.connect(self.reload)
+        self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload()
+
+    def reload(self, *_):
+        q = self.q.text().strip()
+        with db.session() as s:
+            sel = select(Customer).order_by(Customer.name)
+            if self.only.isChecked(): sel = sel.where(Customer.active == True)  # noqa
+            if q: sel = sel.where((Customer.name.contains(q)) | (Customer.tax_id.contains(q)) | (Customer.governorate.contains(q)))
+            rows = list(s.scalars(sel.limit(2000)))
+        self.t.setRowCount(len(rows))
+        for r, c in enumerate(rows):
+            for i, v in enumerate((c.name, c.tax_id, TYPES.get(c.receiver_type, ""), c.governorate, c.address, c.phone)):
+                it = QTableWidgetItem(v or ""); self.t.setItem(r, i, it)
+            self.t.item(r, 0).setData(Qt.UserRole, c.id)
+
+    def new(self):
+        if CustomerDialog(self).exec(): self.reload()
+
+    def edit(self):
+        r = self.t.currentRow()
+        if r < 0 or not self.can_edit: return
+        if CustomerDialog(self, self.t.item(r, 0).data(Qt.UserRole)).exec(): self.reload()
+
+    def imp(self):
+        p, _ = QFileDialog.getOpenFileName(self, "ملف العملاء", "", "Excel (*.xlsx *.xlsm)")
+        if not p: return
+        try: r = sv.import_customers(p)
+        except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return
+        theme.info(self, f"جديد: {r['new']}\nاتحدّث: {r['updated']}", "تم الاستيراد"); self.reload()

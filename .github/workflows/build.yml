@@ -1,0 +1,65 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libraries
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: |
+          base=$(python -c "import sales; print(sales.APP_VERSION)")
+          echo "v=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build EXE
+        run: >
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name VeneziaSales --icon assets\app.ico --add-data "assets;assets"
+          --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc
+          --hidden-import sqlalchemy.dialects.sqlite.pysqlite
+          main.py
+
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=${{ steps.ver.outputs.v }}" installer\VeneziaSales.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VeneziaSales_Setup_${{ steps.ver.outputs.v }}
+          path: dist/VeneziaSales_Setup_*.exe
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: برنامج المبيعات ${{ steps.ver.outputs.v }}
+          body_path: CHANGELOG_latest.md
+          files: dist/VeneziaSales_Setup_*.exe

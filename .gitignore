@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+.pytest_cache/
+# أسرار وإعدادات حسابات — ممنوع ترفع على GitHub
+*.etacfg
+*.etausers
+connection.json
+*.db

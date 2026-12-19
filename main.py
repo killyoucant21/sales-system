@@ -1,0 +1,46 @@
+import sys, os, traceback
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication
+from sales import db, dbconfig, __version__
+from sales.ui import theme
+from sales.ui.login import LoginDialog
+from sales.ui.main_window import MainWindow
+from sales.ui.connection_dialog import ConnectionDialog
+
+
+def open_database() -> bool:
+    """أول تشغيل: يسأل عن مكان البيانات. لو الاتصال فشل: يعرض السبب ويفتح شاشة الاتصال تاني."""
+    if not dbconfig.exists():
+        if not ConnectionDialog(first_run=True).exec(): return False
+    while True:
+        try:
+            db.init(); return True
+        except Exception as e:
+            msg = dbconfig.explain(e) if dbconfig.load().get("backend") == "mssql" else f"{e}"
+            theme.warn(None, "مقدرتش أفتح قاعدة البيانات:\n\n" + msg + "\n\nهتتفتح شاشة الاتصال عشان تراجع البيانات.")
+            if not ConnectionDialog().exec(): return False
+
+
+def main():
+    app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft); app.setStyleSheet(theme.QSS)
+    app.setApplicationVersion(__version__)
+    app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))
+    if not open_database(): return 0
+    from sales import services; services.seed_customers_if_empty()
+    dlg = LoginDialog()
+    if not dlg.exec(): return 0
+    w = MainWindow(dlg.user); w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        log = os.path.join(db.app_dir(), "error.log")
+        with open(log, "a", encoding="utf-8") as f: f.write(traceback.format_exc() + "\n")
+        try: theme.warn(None, f"حصل خطأ غير متوقع واتسجّل في:\n{log}\n\nابعت الملف ده أو صورة الرسالة.")
+        except Exception: pass
+        raise

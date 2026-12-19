@@ -1,0 +1,154 @@
+from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, QSortFilterProxyModel
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableView, QLineEdit, QDialog, QFormLayout, QDoubleSpinBox,
+                               QCheckBox, QFileDialog, QHeaderView, QLabel, QComboBox, QAbstractItemView)
+from sqlalchemy import select
+from .. import db, services as sv
+from ..models import Item
+from . import theme, table_tools as tt
+
+COLS = [("code", "الكود"), ("gs1", "GS1"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"), ("sorting", "الفرز"),
+        ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("active", "الحالة")]
+
+
+def load_items(active_only=False):
+    with db.session() as s:
+        q = select(Item.id, *[getattr(Item, c) for c, _ in COLS]).order_by(Item.code)
+        if active_only: q = q.where(Item.active == True)  # noqa
+        return [tuple(r) for r in s.execute(q)]
+
+
+class ItemsModel(QAbstractTableModel):
+    def __init__(self, rows):
+        super().__init__(); self.rows = rows
+
+    def rowCount(self, p=QModelIndex()): return 0 if p.isValid() else len(self.rows)
+    def columnCount(self, p=QModelIndex()): return len(COLS)
+
+    def headerData(self, i, o, role=Qt.DisplayRole):
+        if o == Qt.Horizontal and role == Qt.DisplayRole: return COLS[i][1]
+
+    def data(self, idx, role=Qt.DisplayRole):
+        r = self.rows[idx.row()]; v = r[idx.column() + 1]; key = COLS[idx.column()][0]
+        if role == Qt.DisplayRole:
+            if key == "active": return "نشط" if v else "معطل"
+            if key == "price": return f"{v:,.2f}"
+            if key == "meters_per_box": return f"{v:g}"
+            return "" if v is None else str(v)
+        if role == Qt.TextAlignmentRole and key in ("price", "meters_per_box", "code", "gs1"): return int(Qt.AlignVCenter | Qt.AlignCenter)
+        if role == Qt.ForegroundRole and key == "active" and not v:
+            from PySide6.QtGui import QColor; return QColor(theme.RED)
+
+
+def make_table(model, proxy_cls=QSortFilterProxyModel):
+    proxy = proxy_cls(); proxy.setSourceModel(model); proxy.setFilterCaseSensitivity(Qt.CaseInsensitive); proxy.setFilterKeyColumn(-1)
+    t = QTableView(); t.setModel(proxy); t.setAlternatingRowColors(True); t.setSelectionBehavior(QAbstractItemView.SelectRows)
+    t.setSelectionMode(QAbstractItemView.SingleSelection); t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    t.setSortingEnabled(True); t.verticalHeader().setVisible(False); t.verticalHeader().setDefaultSectionSize(26)
+    t.horizontalHeader().setStretchLastSection(True)
+    return t, proxy
+
+
+class ItemDialog(QDialog):
+    def __init__(self, parent=None, item_id=None):
+        super().__init__(parent); self.item_id = item_id; self.setWindowTitle("صنف"); self.setMinimumWidth(460)
+        f = QFormLayout(self)
+        self.w = {}
+        for key, label in (("code", "الكود"), ("gs1", "باركود GS1"), ("name", "الاسم"), ("size", "المقاس"), ("category", "الفئة العامة"),
+                           ("kind", "النوع (ارضيات/حوائط/ديكور)"), ("sorting", "الفرز (اول/ثانى/تجارى/رابع)"),
+                           ("pricing_spec", "مواصفات التسعير"), ("color", "اللون")):
+            self.w[key] = QLineEdit(); f.addRow(label, self.w[key])
+        for key, label in (("tiles_per_box", "عدد البلاطات في الكرتونة"), ("meters_per_box", "المتر المربع في الكرتونة"), ("price", "سعر المتر")):
+            sp = QDoubleSpinBox(); sp.setRange(0, 10_000_000); sp.setDecimals(3 if key != "price" else 2); self.w[key] = sp; f.addRow(label, sp)
+        self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
+        f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+        if item_id:
+            with db.session() as s:
+                it = s.get(Item, item_id)
+                for k, w in self.w.items():
+                    v = getattr(it, k); w.setValue(v) if isinstance(w, QDoubleSpinBox) else w.setText(v or "")
+                self.active.setChecked(it.active)
+
+    def save(self):
+        code = self.w["code"].text().strip()
+        if not code: self.err.setText("الكود مطلوب"); return
+        gs1 = self.w["gs1"].text().strip()
+        if gs1 and not (gs1.isdigit() and len(gs1) in (8, 12, 13, 14)): self.err.setText("باركود GS1 لازم أرقام (8/12/13/14 رقم)"); return
+        with db.session() as s:
+            dup = s.scalar(select(Item).where(Item.code == code))
+            if dup and dup.id != self.item_id: self.err.setText("الكود ده موجود"); return
+            it = s.get(Item, self.item_id) if self.item_id else Item(code=code)
+            if not self.item_id: s.add(it)
+            for k, w in self.w.items():
+                setattr(it, k, w.value() if isinstance(w, QDoubleSpinBox) else w.text().strip())
+            it.active = self.active.isChecked(); s.commit()
+        self.accept()
+
+
+class ItemsPage(QWidget):
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self)
+        h = QHBoxLayout(); h.addWidget(theme.title("الأصناف (الكتالوج)")); h.addStretch()
+        self.count = QLabel(""); self.count.setObjectName("hint"); h.addWidget(self.count); v.addLayout(h)
+        bar = QHBoxLayout()
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث: كود / اسم / باركود / مقاس / لون ..."); bar.addWidget(self.q, 1)
+        self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
+        self.can_edit = sv.can(user, "items")
+        if self.can_edit:
+            bar.addWidget(theme.btn("+ صنف جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
+        v.addLayout(bar)
+        self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
+        tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit)
+        hd = self.table.horizontalHeader(); hd.setSectionResizeMode(QHeaderView.Interactive)
+        for i, w in enumerate((150, 130, 160, 80, 70, 70, 110, 90, 90, 70)): self.table.setColumnWidth(i, w)
+        self.q.textChanged.connect(self.proxy.setFilterFixedString); self.only.toggled.connect(self.reload)
+        self.table.doubleClicked.connect(lambda *_: self.edit())
+        self.reload()
+
+    def reload(self, *_):
+        self.model.beginResetModel(); self.model.rows = load_items(self.only.isChecked()); self.model.endResetModel()
+        self.count.setText(f"{len(self.model.rows):,} صنف")
+
+    def _sel(self):
+        i = self.table.currentIndex()
+        return self.model.rows[self.proxy.mapToSource(i).row()][0] if i.isValid() else None
+
+    def new(self):
+        if ItemDialog(self).exec(): self.reload()
+
+    def edit(self):
+        if not self.can_edit: return
+        iid = self._sel()
+        if iid is None: theme.info(self, "اختار صنف الأول"); return
+        if ItemDialog(self, iid).exec(): self.reload()
+
+    def imp(self):
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الأصناف", "", "Excel (*.xlsx *.xlsm)")
+        if not p: return
+        try:
+            r = sv.import_items(p)
+        except Exception as e:
+            theme.warn(self, f"الملف مش مفهوم: {e}"); return
+        msg = f"جديد: {r['new']:,}\nاتحدّث: {r['updated']:,}\nاتخطّى (من غير كود): {r['skipped']}"
+        if r["duplicates"]: msg += f"\n\nأكواد متكررة في الملف ({len(r['duplicates'])}): " + "، ".join(r["duplicates"][:10])
+        theme.info(self, msg, "تم الاستيراد"); self.reload()
+
+
+class ItemPicker(QDialog):
+    """نافذة بحث عن صنف (تتفتح من الفاتورة). بترجّع item_id"""
+    def __init__(self, parent=None, text=""):
+        super().__init__(parent); self.setWindowTitle("اختار صنف"); self.resize(900, 560); self.picked = None
+        v = QVBoxLayout(self)
+        self.q = QLineEdit(text); self.q.setPlaceholderText("اكتب جزء من الكود أو الاسم أو اللون أو المقاس..."); v.addWidget(self.q)
+        self.model = ItemsModel(load_items(True)); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
+        for i, w in enumerate((150, 130, 120, 80, 70, 70, 100, 80, 80, 60)): self.table.setColumnWidth(i, w)
+        self.q.textChanged.connect(self.proxy.setFilterFixedString); self.proxy.setFilterFixedString(text)
+        self.table.doubleClicked.connect(lambda *_: self.pick()); self.q.returnPressed.connect(self.pick)
+        v.addWidget(theme.hint("دوس مرتين على الصنف أو Enter لاختياره")); self.q.setFocus()
+
+    def pick(self):
+        i = self.table.currentIndex()
+        if not i.isValid() and self.proxy.rowCount(): i = self.proxy.index(0, 0)
+        if i.isValid():
+            self.picked = self.model.rows[self.proxy.mapToSource(i).row()][0]; self.accept()

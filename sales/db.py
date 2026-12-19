@@ -1,0 +1,80 @@
+import os, sys, shutil, datetime as dt
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from .models import Base, Setting, Warehouse
+from . import dbconfig
+
+_engine = None
+
+
+def app_dir():
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    d = os.path.join(base, "VeneziaSales" if os.environ.get("APPDATA") else ".venezia_sales")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def resource(*parts):
+    """مسار ملف جوه البرنامج (شغال سواء من السورس أو من الـ EXE)"""
+    root = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(root, *parts)
+
+
+def db_path():
+    return os.path.join(app_dir(), "sales.db")
+
+
+def is_mssql() -> bool:
+    return _engine is not None and _engine.url.get_backend_name() == "mssql"
+
+
+def init(url=None):
+    """بيفتح القاعدة (SQLite محلي أو SQL Server حسب شاشة الاتصال) وبيعمل الجداول لو مش موجودة"""
+    global _engine
+    if url is None:
+        cfg = dbconfig.load()
+        if cfg.get("backend") == "mssql":
+            dbconfig.ensure_database(cfg)
+        url = dbconfig.url(cfg, db_path())
+    if _engine is not None:
+        _engine.dispose()
+    kw = {"future": True}
+    if url.startswith("mssql"):
+        kw.update(pool_pre_ping=True)
+    _engine = create_engine(url, **kw)
+    if _engine.url.get_backend_name() == "sqlite":
+        from sqlalchemy import event
+        @event.listens_for(_engine, "connect")
+        def _fk(dbapi_con, _):
+            dbapi_con.execute("PRAGMA foreign_keys=ON")
+    Base.metadata.create_all(_engine)
+    with Session(_engine) as s:
+        if not s.scalar(select(Warehouse).limit(1)):
+            s.add(Warehouse(name="المخزن الرئيسي")); s.commit()
+        defaults = {"company_name_ar": "سيراميكا فينيسيا", "company_name_en": "Ceramica Venezia", "tax_id": "200315234",
+                    "address": "", "phone": "", "vat_rate": "14", "inv_prefix": "A-", "inv_next": "1"}
+        for k, v in defaults.items():
+            if not s.get(Setting, k): s.add(Setting(key=k, value=v))
+        s.commit()
+    return _engine
+
+
+def describe() -> str:
+    return dbconfig.describe(dbconfig.load(), db_path())
+
+
+def session() -> Session:
+    return Session(_engine, expire_on_commit=False)
+
+
+def backup(dest_dir=None):
+    """نسخة احتياطية من ملف القاعدة. بترجّع مسار النسخة."""
+    if is_mssql():
+        raise ValueError("البرنامج متوصل بـ SQL Server — النسخ الاحتياطي بيتعمل على السيرفر نفسه (قسم IT).\nالتفاصيل في دليل التركيب، قسم ٨.")
+    dest_dir = dest_dir or os.path.join(app_dir(), "backups")
+    os.makedirs(dest_dir, exist_ok=True)
+    out = os.path.join(dest_dir, "sales_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S") + ".db")
+    if _engine is not None:
+        _engine.dispose()
+    shutil.copy2(db_path(), out)
+    return out
