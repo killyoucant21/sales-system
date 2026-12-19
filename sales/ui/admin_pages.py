@@ -154,7 +154,33 @@ class SettingsPage(QWidget):
         f4.addWidget(theme.hint("«إرسال للضرائب» من الفواتير والمرتجعات بيحط المستند في الطابور، و«وسيط التوقيع» على جهاز التوكن بيمضيه ويبعته. "
                                 "الوسيط بيتفتح من اختصار «وسيط التوقيع» على سطح المكتب، أو من هنا لو التوكن في الجهاز ده."))
         h4 = QHBoxLayout(); h4.addWidget(theme.btn("فتح وسيط التوقيع على الجهاز ده", "green", self.open_agent)); h4.addStretch(); f4.addLayout(h4)
-        v.addWidget(g4); v.addStretch()
+        v.addWidget(g4)
+        if user.is_admin:
+            from .. import import_guard as ig
+            g5 = QGroupBox("باسورد استيراد الإكسل (الأدمن بس)"); f5 = QVBoxLayout(g5)
+            self.imp_state = theme.hint(""); f5.addWidget(self.imp_state)
+            f5.addWidget(theme.hint("أي حد عنده صلاحية «استيراد ملفات Excel» لازم يكتب باسورده + الباسورد ده. "
+                                    "غيّره وقت ما تحب واديه للي محتاجه بس. كل استيراد (ومحاولة غلط) بيتسجل بالجهاز."))
+            h5 = QHBoxLayout(); self.imp_pw = QLineEdit(); self.imp_pw.setEchoMode(QLineEdit.Password); self.imp_pw.setPlaceholderText("باسورد استيراد جديد (6 على الأقل)")
+            self.imp_pw2 = QLineEdit(); self.imp_pw2.setEchoMode(QLineEdit.Password); self.imp_pw2.setPlaceholderText("تأكيد الباسورد")
+            h5.addWidget(self.imp_pw); h5.addWidget(self.imp_pw2); h5.addWidget(theme.btn("حفظ باسورد الاستيراد", "primary", self.save_imp_pw))
+            h5.addWidget(theme.btn("سجل الاستيراد", "", self.show_log)); f5.addLayout(h5)
+            v.addWidget(g5); self.user = user; self._imp_state()
+        v.addStretch()
+
+    def _imp_state(self):
+        from .. import import_guard as ig
+        self.imp_state.setText("الحالة: ✓ باسورد الاستيراد متحدد" if ig.import_password_set() else "الحالة: ⚠ باسورد الاستيراد لسه متحددش — الاستيراد مقفول على الكل")
+
+    def save_imp_pw(self):
+        from .. import import_guard as ig
+        if self.imp_pw.text() != self.imp_pw2.text(): theme.warn(self, "الباسوردين مش زي بعض"); return
+        try: ig.set_import_password(self.user, self.imp_pw.text())
+        except (ValueError, PermissionError) as e: theme.warn(self, str(e)); return
+        self.imp_pw.clear(); self.imp_pw2.clear(); self._imp_state(); theme.info(self, "اتحفظ باسورد الاستيراد الجديد ✓", "تم")
+
+    def show_log(self):
+        ImportLogDialog(self).exec()
 
     def save(self):
         vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value()
@@ -175,3 +201,22 @@ class SettingsPage(QWidget):
     def backup(self):
         try: theme.info(self, "اتعملت نسخة احتياطية في:\n" + db.backup(), "تم")
         except Exception as e: theme.warn(self, str(e))
+
+
+class ImportLogDialog(QDialog):
+    """سجل استيراد الإكسل — للعرض بس، مفيش مسح."""
+    def __init__(self, parent=None):
+        super().__init__(parent); self.setWindowTitle("سجل استيراد الإكسل"); self.resize(1250, 620)
+        from .. import import_guard as ig
+        from . import cycle_widgets as cw, table_tools as tt
+        v = QVBoxLayout(self)
+        t = cw.table(["#", "التاريخ والوقت", "المستخدم", "الصفحة", "الملف", "جديد", "اتحدّث", "اسم الجهاز", "مستخدم الويندوز", "IP", "النتيجة", "ملاحظة"],
+                     (50, 140, 100, 160, 200, 60, 60, 130, 120, 110, 110, 200))
+        rows = ig.log_rows()
+        cw.fill(t, rows, [("id", ""), ("at", "t"), ("user", "b"), ("page", ""), ("file", "r"), ("added", ""), ("updated", ""),
+                          ("computer", ""), ("win_user", ""), ("ip", ""), ("result", ""), ("note", "r")])
+        for r, row in enumerate(rows):
+            if row["result"] != "تم": t.item(r, 10).setForeground(Qt.red)
+        v.addWidget(theme.hint("السجل ده للعرض بس — محدش يقدر يمسح منه من جوه البرنامج.")); v.addWidget(t, 1)
+        h = QHBoxLayout(); h.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, t, "سجل استيراد الإكسل"))); h.addStretch()
+        h.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(h)

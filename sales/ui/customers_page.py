@@ -65,7 +65,7 @@ class CustomersPage(QWidget):
     def reload(self, *_):
         q = self.q.text().strip()
         with db.session() as s:
-            sel = select(Customer).order_by(Customer.name)
+            sel = select(Customer).where(Customer.kind != "export").order_by(Customer.name)
             if self.only.isChecked(): sel = sel.where(Customer.active == True)  # noqa
             if q: sel = sel.where((Customer.name.contains(q)) | (Customer.tax_id.contains(q)) | (Customer.governorate.contains(q)) | (Customer.nickname.contains(q)) | (Customer.old_code == q))
             rows = list(s.scalars(sel.limit(2000)))

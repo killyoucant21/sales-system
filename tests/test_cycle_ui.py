@@ -30,8 +30,9 @@ def test_cycle_screens(boss):
     from sales.ui.permits_page import PermitEditor
     from sales.ui.deliveries_page import DeliveryDialog
     w = MainWindow(boss)
-    for name in ("تصاريح البيع", "اعتماد التصاريح", "المخزن: الصرف والتسليم", "بوابة الأمن", "مراجعة إذون التسليم", "استعلام منصرف الأصناف",
-                 "أرشيف النظام القديم", "المبيعات النقدية", "مبيعات التصدير", "تعديل أسعار الأصناف", "دليل الأصناف", "الوكلاء والعملاء"):
+    for name in ("تصاريح مبيعات آجل", "اعتماد تصاريح البيع المحلي", "إذون تسليم مبيعات محلي", "اعتماد خروج الشحنات", "مراجعة إذون تسليم المبيعات آجل",
+                 "استعلام منصرف الأصناف بإذون", "إذون تسليم محلي (الأرشيف)", "المبيعات النقدية", "تصاريح وفواتير التصدير", "الوكلاء تصدير (العملاء)",
+                 "تعديل أسعار الأصناف", "دليل أصناف المبيعات", "دليل أصناف المبيعات (GS1)", "الوكلاء محلي (العملاء)"):
         assert name in w.pages, name
         w.go(name)
     e = PermitEditor(boss); e.cust.setCurrentIndex(0); e.scan.setText("F31"); e.scan_add()
@@ -39,18 +40,18 @@ def test_cycle_screens(boss):
     assert e.t.item(0, 9).text() == "459.90"
     e.save(True)
     p = cy.get_permit(e.pid); assert p.status == cy.P_PENDING and p.lines[0].tone == "A56" and p.meters == 459.9
-    ap = w.pages["اعتماد التصاريح"]; ap.reload(); assert ap.t.rowCount() == 1
+    ap = w.pages["اعتماد تصاريح البيع المحلي"]; ap.reload(); assert ap.t.rowCount() == 1
     assert ap.t.item(0, 8).toolTip()      # فوق حد الائتمان
     cy.approve_permits([p.id], "boss")
-    wh = w.pages["المخزن: الصرف والتسليم"]; wh.reload(); assert wh.t1.rowCount() == 1
+    wh = w.pages["إذون تسليم مبيعات محلي"]; wh.reload(); assert wh.t1.rowCount() == 1
     d = DeliveryDialog(boss, p.id); d.car.setText("ن ب 123"); d.t.item(0, 11).setText("100"); assert d.t.item(0, 12).text() == "146.00"
     d.save(); assert d.did
     sec = w.pages["بوابة الأمن"]; sec.reload(); assert sec.t.rowCount() == 1
     sec.t.setCurrentCell(0, 0); monkeypatch_ask = lambda *a, **k: True
     theme.ask = monkeypatch_ask; sec.do_exit(); assert cy.get_delivery(d.did).status == cy.D_OUT
-    rv = w.pages["مراجعة إذون التسليم"]; rv.reload(); assert rv.t.rowCount() == 1
+    rv = w.pages["مراجعة إذون تسليم المبيعات آجل"]; rv.reload(); assert rv.t.rowCount() == 1
     rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_APPROVED
     rv.issue(); assert cy.get_delivery(d.did).invoice_id
-    inq = w.pages["استعلام منصرف الأصناف"]; inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
+    inq = w.pages["استعلام منصرف الأصناف بإذون"]; inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
     pr = w.pages["تعديل أسعار الأصناف"]; pr.method.setCurrentIndex(0); pr.value.setValue(5); pr.do_preview(); assert pr.t.rowCount() == 1
     pr.apply(); assert pr.lt.rowCount() == 1

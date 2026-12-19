@@ -57,7 +57,7 @@ QFrame#kpi {{ background: white; border: 1px solid {BORDER}; border-radius: 14px
 QLabel#sidehead {{ color: #64748B; font-size: 8.5pt; font-weight: bold; padding: 10px 16px 2px 0; background: transparent; }}
 QFrame#side {{ background: {NAVY}; }}
 QFrame#side QLabel {{ background: transparent; color: #CBD5E1; }}
-QFrame#side QPushButton {{ background: transparent; color: #CBD5E1; border: none; text-align: right; padding: 8px 14px; border-radius: 10px; font-size: 10.5pt; font-weight: 600; }}
+QFrame#side QPushButton {{ background: transparent; color: #CBD5E1; border: none; text-align: right; padding: 7px 10px; border-radius: 10px; font-size: 10pt; font-weight: 600; }}
 QFrame#side QPushButton:hover {{ background: #12283D; }}
 QFrame#side QPushButton:checked {{ background: {NAVY_2}; color: white; }}
 QFrame#sidecard {{ background: #12283D; border-radius: 14px; }}

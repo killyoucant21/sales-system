@@ -86,10 +86,12 @@ class ItemDialog(QDialog):
 
 
 class ItemsPage(QWidget):
+    TITLE = "دليل أصناف المبيعات"
+
     def __init__(self, user):
         super().__init__(); self.user = user
         v = QVBoxLayout(self)
-        h = QHBoxLayout(); h.addWidget(theme.title("دليل أصناف المبيعات")); h.addStretch()
+        h = QHBoxLayout(); h.addWidget(theme.title(self.TITLE)); h.addStretch()
         self.count = QLabel(""); self.count.setObjectName("hint"); h.addWidget(self.count); v.addLayout(h)
         from .cycle_widgets import Kpis
         self.kpis = Kpis(6); v.addWidget(self.kpis)
@@ -184,3 +186,11 @@ class ItemPicker(QDialog):
         if not i.isValid() and self.proxy.rowCount(): i = self.proxy.index(0, 0)
         if i.isValid():
             self.picked = self.model.rows[self.proxy.mapToSource(i).row()][0]; self.accept()
+
+
+class ItemsGs1Page(ItemsPage):
+    """دليل أصناف المبيعات (GS1): نفس الدليل بس مفتوح على الأصناف اللي ناقصها باركود GS1"""
+    TITLE = "دليل أصناف المبيعات (GS1)"
+
+    def __init__(self, user):
+        super().__init__(user); self.no_gs1.setChecked(True)

@@ -54,6 +54,9 @@ class Customer(Base):
     nickname: Mapped[str] = mapped_column(String(120), default="")            # اسم الشهرة
     old_code: Mapped[str] = mapped_column(String(30), default="")             # الكود في النظام القديم
     since: Mapped[str] = mapped_column(String(10), default="")                # عميل من سنة ...
+    kind: Mapped[str] = mapped_column(String(10), default="local", index=True)  # local محلي / export وكيل تصدير
+    country: Mapped[str] = mapped_column(String(60), default="")              # الدولة (للتصدير)
+    country_code: Mapped[str] = mapped_column(String(4), default="")          # كود الدولة ISO
 
 
 class Item(Base):
@@ -309,3 +312,20 @@ class ArchiveDelivery(Base):
     total: Mapped[float] = mapped_column(Float, default=0)
     exit_status: Mapped[str] = mapped_column(String(30), default="")
     responsible: Mapped[str] = mapped_column(String(100), default="")
+
+
+class ImportLog(Base):
+    """سجل استيراد الإكسل — مين استورد إيه ومن أنهي جهاز. الأدمن بس يشوفه، ومحدش يقدر يمسحه من البرنامج."""
+    __tablename__ = "import_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+    username: Mapped[str] = mapped_column(String(60), default="")
+    page: Mapped[str] = mapped_column(String(120), default="")
+    file_name: Mapped[str] = mapped_column(String(300), default="")
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    updated: Mapped[int] = mapped_column(Integer, default=0)
+    computer: Mapped[str] = mapped_column(String(120), default="")
+    win_user: Mapped[str] = mapped_column(String(120), default="")
+    ip: Mapped[str] = mapped_column(String(60), default="")
+    result: Mapped[str] = mapped_column(String(30), default="")        # تم / فشل الباسورد / إلغاء / خطأ
+    note: Mapped[str] = mapped_column(String(400), default="")

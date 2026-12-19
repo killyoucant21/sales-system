@@ -140,7 +140,7 @@ def import_customers(path):
     new = upd = 0
     pick = lambda row, *names: next((row[c] for c in names if c in row), None)
     with db.session() as s:
-        existing = {(c.tax_id or c.name): c for c in s.scalars(select(Customer))}
+        existing = {(c.tax_id or c.name): c for c in s.scalars(select(Customer).where(Customer.kind != "export"))}
         for row in _rows(path):
             name = _t(pick(row, "اسم العميل", "الاسم"))
             if not name: continue
@@ -256,12 +256,30 @@ def seed_items_if_empty():
     return import_items(p)["new"]
 
 
+def seed_export_agents_if_empty():
+    """أول تشغيل: يضيف وكلاء التصدير الجاهزين (assets/export_agents_seed.tsv) لو مفيش وكلاء تصدير"""
+    import os, csv
+    from . import export_sales as ex
+    p = db.resource("assets", "export_agents_seed.tsv")
+    with db.session() as s:
+        if s.scalar(select(func.count(Customer.id)).where(Customer.kind == "export")) or not os.path.exists(p): return 0
+        n = 0
+        with open(p, encoding="utf-8") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                s.add(Customer(name=r["name"].strip(), nickname=r["short"].strip(), kind="export", receiver_type="F",
+                               country=r["country"].strip(), country_code=r["cc"].strip() or ex.COUNTRY_CODES.get(r["country"].strip(), ""), address=r["address"].strip(),
+                               old_code=r["code"].strip(), notes="يحتاج مراجعة الاسم من الورق" if r.get("check") else ""))
+                n += 1
+        s.commit()
+    return n
+
+
 def seed_customers_if_empty():
     """أول تشغيل: يضيف العملاء الجاهزين (assets/customers_seed.xlsx) لو جدول العملاء فاضي"""
     import os
     p = db.resource("assets", "customers_seed.xlsx")
     with db.session() as s:
-        if s.scalar(select(func.count(Customer.id))) or not os.path.exists(p): return 0
+        if s.scalar(select(func.count(Customer.id)).where(Customer.kind != "export")) or not os.path.exists(p): return 0
     return import_customers(p)["new"]
 
 
