@@ -54,9 +54,9 @@ QFrame#warnnote {{ background: #FFFBEB; border: 1px solid #FCD34D; border-radius
 QFrame#warnnote QLabel {{ background: transparent; color: #92400E; }}
 QFrame#side {{ background: {NAVY}; }}
 QFrame#side QLabel {{ background: transparent; color: #CBD5E1; }}
-QFrame#side QPushButton {{ background: transparent; color: #CBD5E1; border: none; text-align: right; padding: 11px 16px; border-radius: 10px; font-size: 11pt; font-weight: 500; }}
+QFrame#side QPushButton {{ background: transparent; color: #CBD5E1; border: none; text-align: right; padding: 11px 16px; border-radius: 10px; font-size: 11pt; font-weight: 600; }}
 QFrame#side QPushButton:hover {{ background: #12283D; }}
-QFrame#side QPushButton:checked {{ background: {NAVY_2}; color: white; font-weight: bold; }}
+QFrame#side QPushButton:checked {{ background: {NAVY_2}; color: white; }}
 QFrame#sidecard {{ background: #12283D; border-radius: 14px; }}
 QFrame#sidecard QLabel {{ background: transparent; }}
 QLineEdit#scan {{ border: 2px dashed #99F6E4; background: #F0FDFA; border-radius: 12px; }}

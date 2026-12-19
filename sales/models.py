@@ -51,6 +51,8 @@ class Customer(Base):
     notes: Mapped[str] = mapped_column(String(300), default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     credit_limit: Mapped[float] = mapped_column(Float, default=0)              # حد الائتمان (0 = مفيش حد)
+    nickname: Mapped[str] = mapped_column(String(120), default="")            # اسم الشهرة
+    old_code: Mapped[str] = mapped_column(String(30), default="")             # الكود في النظام القديم
     since: Mapped[str] = mapped_column(String(10), default="")                # عميل من سنة ...
 
 

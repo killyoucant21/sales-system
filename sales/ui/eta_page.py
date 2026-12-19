@@ -1,0 +1,278 @@
+"""قسم «الفواتير الإلكترونية»:
+- تبويب «فواتير البرنامج»: حالة كل فاتورة ومرتجع عند المصلحة، إرسال/إعادة إرسال، تحميل PDF، فتح على البوابة.
+- تبويب «إرسال من ملف Excel»: نفس برنامج الفاتورة الإلكترونية القديم (ملف فيه شيت الفواتير وشيت البنود) — بيمضي بالتوكن اللي في الجهاز ده.
+"""
+import os, datetime as dt
+from PySide6.QtCore import Qt, QDate, QUrl
+from PySide6.QtGui import QDesktopServices, QColor, QBrush
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QLineEdit, QComboBox, QDateEdit, QTabWidget,
+                               QTableWidget, QTableWidgetItem, QAbstractItemView, QHeaderView, QFileDialog, QPlainTextEdit,
+                               QInputDialog, QApplication, QCheckBox, QTableWidgetSelectionRange)
+from .. import services as sv, eta_bridge
+from . import theme, table_tools as tt
+from .icons import icon, pixmap
+
+STATUSES = ["كل الحالات", "لم ترسل", "في الانتظار", "Submitted", "Valid", "مرفوضة"]
+PORTAL = {"prod": "https://invoicing.eta.gov.eg/documents/{}", "preprod": "https://preprod.invoicing.eta.gov.eg/documents/{}"}
+
+
+def account_box():
+    """اختيار الشركة والبيئة (من حسابات الضرائب على الجهاز ده)"""
+    comp = QComboBox(); env = QComboBox(); env.addItem("تجريبي (preprod)", "preprod"); env.addItem("فعلي (prod)", "prod")
+    try: comp.addItems(eta_bridge.companies())
+    except Exception: pass
+    return comp, env
+
+
+class EtaPage(QWidget):
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(28, 22, 28, 22); v.setSpacing(14)
+        hd = QHBoxLayout(); col = QVBoxLayout(); col.setSpacing(2); col.addWidget(theme.title("الفواتير الإلكترونية"))
+        col.addWidget(theme.hint("متابعة كل الفواتير والمرتجعات عند مصلحة الضرائب، والإرسال من ملفات Excel زي البرنامج القديم."))
+        hd.addLayout(col); hd.addStretch(); v.addLayout(hd)
+        self.kpi = QGridLayout(); self.kpi.setSpacing(14); v.addLayout(self.kpi)
+        self.tabs = QTabWidget(); self.tabs.setStyleSheet(
+            "QTabWidget::pane{border:1px solid #E2E8F0;border-radius:14px;background:white;top:-1px}"
+            "QTabBar::tab{background:transparent;padding:10px 22px;font-weight:600;color:#64748B;border:none}"
+            "QTabBar::tab:selected{color:#0F766E;border-bottom:3px solid #0F766E}")
+        self.tabs.addTab(self.build_docs(), icon("invoice", theme.PRIMARY), "فواتير البرنامج")
+        self.tabs.addTab(self.build_excel(), icon("upload", theme.PRIMARY), "إرسال من ملف Excel")
+        v.addWidget(self.tabs, 1)
+        self.reload()
+
+    # ================================================================== فواتير البرنامج
+    def build_docs(self):
+        w = QWidget(); w.setObjectName("tabpage"); w.setStyleSheet("#tabpage{background:white}"); v = QVBoxLayout(w); v.setContentsMargins(18, 16, 18, 16); v.setSpacing(10)
+        bar = QHBoxLayout()
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث: رقم الفاتورة / العميل / UUID"); bar.addWidget(self.q, 1)
+        today = QDate.currentDate()
+        self.d1 = QDateEdit(QDate(today.year(), today.month(), 1)); self.d2 = QDateEdit(today)
+        for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd")
+        bar.addWidget(QLabel("من")); bar.addWidget(self.d1); bar.addWidget(QLabel("إلى")); bar.addWidget(self.d2)
+        self.st = QComboBox(); self.st.addItems(STATUSES); bar.addWidget(self.st)
+        self.kind = QComboBox(); self.kind.addItem("فواتير ومرتجعات", ""); self.kind.addItem("فواتير بس", "sale"); self.kind.addItem("مرتجعات بس", "return"); bar.addWidget(self.kind)
+        v.addLayout(bar)
+        b2 = QHBoxLayout()
+        sb = theme.btn("إرسال المحدد للضرائب", "primary", self.send); sb.setIcon(icon("send", "white")); b2.addWidget(sb)
+        b2.addWidget(theme.btn("إرسال كل اللي «لم ترسل»", "", self.send_all))
+        b2.addWidget(theme.btn("شيل من الانتظار", "", self.unqueue)); b2.addWidget(theme.btn("فك «جاري الإرسال»", "", self.unstick))
+        b2.addWidget(theme.btn("فتح على بوابة المصلحة", "", self.portal)); b2.addWidget(theme.btn("تحميل PDF من المصلحة", "", self.pdf))
+        b2.addStretch()
+        b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الفواتير الإلكترونية")))
+        b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "الفواتير الإلكترونية",
+                                                                f"من {self.d1.date().toString('yyyy-MM-dd')} إلى {self.d2.date().toString('yyyy-MM-dd')}")))
+        v.addLayout(b2)
+        self.t = QTableWidget(0, 10)
+        self.t.setHorizontalHeaderLabels(["الرقم", "النوع", "التاريخ", "العميل", "الرقم الضريبي", "الإجمالي", "حالة الضرائب", "البيئة", "UUID", "ملاحظات الرد"])
+        self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False); self.t.verticalHeader().setDefaultSectionSize(42)
+        self.t.setAlternatingRowColors(True); self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        for i, wd in enumerate((100, 70, 95, 0, 110, 120, 140, 70, 230, 260)):
+            if wd: self.t.setColumnWidth(i, wd)
+        v.addWidget(self.t, 1)
+        self.sum = theme.hint(""); v.addWidget(self.sum)
+        self.q.textChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload); self.kind.currentIndexChanged.connect(self.reload)
+        self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload)
+        return w
+
+    def kpi_card(self, col, title, value, tint, color, ic):
+        f, l = theme.card(); h = QHBoxLayout(); b = QLabel(); b.setFixedSize(40, 40); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 22))
+        b.setStyleSheet(f"background:{tint};border-radius:11px"); h.addWidget(b)
+        c = QVBoxLayout(); c.setSpacing(0); a = QLabel(title); a.setStyleSheet("color:#475569"); n = QLabel(value); n.setStyleSheet("font-size:18pt;font-weight:bold")
+        c.addWidget(a); c.addWidget(n); h.addLayout(c, 1); l.addLayout(h); self.kpi.addWidget(f, 0, col)
+
+    def reload(self, *_):
+        while self.kpi.count(): self.kpi.takeAt(0).widget().deleteLater()
+        c = sv.eta_counts()
+        self.kpi_card(0, "مقبولة (Valid)", str(c.get("Valid", 0)), "#D1FAE5", "#047857", "check")
+        self.kpi_card(1, "مستلمة (Submitted)", str(c.get("Submitted", 0)), "#DBEAFE", "#1D4ED8", "tax")
+        self.kpi_card(2, "في الانتظار", str(c.get(sv.ETA_QUEUED, 0) + c.get("جاري الإرسال", 0)), "#FEF3C7", "#B45309", "send")
+        self.kpi_card(3, "مرفوضة", str(c.get("Invalid", 0) + c.get("Rejected", 0) + c.get("Error", 0)), "#FEE2E2", "#B91C1C", "return")
+        if not hasattr(self, "t"): return
+        st = self.st.currentText(); st = "" if st == "كل الحالات" else st
+        rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), st, self.kind.currentData(), self.q.text().strip())
+        self.t.setRowCount(len(rows)); tot = 0
+        for r, d in enumerate(rows):
+            vals = (d["number"], "مرتجع" if d["kind"] == "return" else "فاتورة", f"{d['date']:%Y-%m-%d}", d["customer"], d["tax_id"],
+                    f"{d['total']:,.2f}", theme.PILL.get(d["eta"], (d["eta"],))[0], {"prod": "فعلي", "preprod": "تجريبي"}.get(d["env"], ""), d["uuid"], d["err"])
+            for c_, val in enumerate(vals):
+                it = QTableWidgetItem(val or "")
+                if c_ == 6: it.setForeground(Qt.transparent)
+                if c_ == 9 and val: it.setToolTip(val); it.setForeground(QBrush(QColor(theme.RED)))
+                self.t.setItem(r, c_, it)
+            self.t.item(r, 0).setData(Qt.UserRole, d["id"]); self.t.item(r, 0).setData(Qt.UserRole + 1, d)
+            self.t.setCellWidget(r, 6, theme.pill(d["eta"])); tot += d["total"] if d["kind"] == "sale" else -d["total"]
+        self.sum.setText(f"{len(rows)} مستند — الصافي {tot:,.2f} ج.م — الإرسال الفعلي بيعمله «وسيط التوقيع» على جهاز التوكن")
+
+    def refresh(self): self.reload()
+
+    def selected(self):
+        rows = sorted({i.row() for i in self.t.selectedIndexes()})
+        return [self.t.item(r, 0).data(Qt.UserRole + 1) for r in rows]
+
+    def send(self):
+        ds = self.selected()
+        if not ds: theme.info(self, "اختار فاتورة أو أكتر (Ctrl أو Shift للتحديد المتعدد)"); return
+        r = sv.queue_eta([d["id"] for d in ds])
+        msg = f"اتحطّت {r['queued']} في طابور الإرسال — وسيط التوقيع هيبعتها."
+        if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])
+        theme.info(self, msg, "إرسال للضرائب"); self.reload()
+
+    def send_all(self):
+        rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), "لم ترسل", self.kind.currentData())
+        if not rows: theme.info(self, "مفيش فواتير «لم ترسل» في الفترة دي"); return
+        if not theme.ask(self, f"تبعت {len(rows)} مستند للضرائب؟"): return
+        r = sv.queue_eta([d["id"] for d in rows])
+        msg = f"اتحطّت {r['queued']} في طابور الإرسال."
+        if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])
+        theme.info(self, msg, "إرسال للضرائب"); self.reload()
+
+    def unqueue(self):
+        n = sv.eta_cancel_queue([d["id"] for d in self.selected()]); theme.info(self, f"اتشالت {n} من الانتظار"); self.reload()
+
+    def unstick(self):
+        n = sv.eta_unstick([d["id"] for d in self.selected()]); theme.info(self, f"رجعت {n} للانتظار"); self.reload()
+
+    def portal(self):
+        ds = [d for d in self.selected() if d["uuid"]]
+        if not ds: theme.info(self, "اختار مستند ليه UUID (اتبعت للمصلحة)"); return
+        for d in ds[:5]: QDesktopServices.openUrl(QUrl(PORTAL.get(d["env"] or "prod").format(d["uuid"])))
+
+    def pdf(self):
+        ds = [d for d in self.selected() if d["uuid"] and d["eta"] == "Valid"]
+        if not ds: theme.info(self, "اختار فواتير حالتها «مقبولة» (Valid)"); return
+        folder = QFileDialog.getExistingDirectory(self, "الفولدر اللي هتتحفظ فيه ملفات PDF")
+        if not folder: return
+        from eta.api import EtaApi
+        done, errs, apis = 0, [], {}
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            comps = eta_bridge.companies()
+            for d in ds:
+                env = d["env"] or "prod"
+                if env not in apis:
+                    comp = comps[0] if len(comps) == 1 else None
+                    if comp is None:
+                        QApplication.restoreOverrideCursor()
+                        comp, ok = QInputDialog.getItem(self, "الشركة", f"الفواتير دي بتاعة أنهي شركة ({'فعلي' if env == 'prod' else 'تجريبي'})؟", comps, 0, False)
+                        QApplication.setOverrideCursor(Qt.WaitCursor)
+                        if not ok: break
+                    apis[env] = EtaApi(eta_bridge.profile(comp, env))
+                data, err = apis[env].pdf(d["uuid"])
+                if data is None: errs.append(f"{d['number']}: {err}"); continue
+                safe = "".join(ch if ch.isalnum() or ch in " -_." else "_" for ch in f"{d['number']} - {d['customer']}")[:150]
+                with open(os.path.join(folder, safe + ".pdf"), "wb") as f: f.write(data)
+                done += 1
+        except Exception as e:
+            errs.append(str(e))
+        finally:
+            QApplication.restoreOverrideCursor()
+        theme.info(self, f"اتنزّل {done} ملف PDF في:\n{folder}" + (("\n\nمشاكل:\n" + "\n".join(errs[:10])) if errs else ""), "PDF")
+
+    # ================================================================== الإرسال من ملف Excel (البرنامج القديم)
+    def build_excel(self):
+        w = QWidget(); w.setObjectName("tabpage"); w.setStyleSheet("#tabpage{background:white}"); v = QVBoxLayout(w); v.setContentsMargins(18, 16, 18, 16); v.setSpacing(10)
+        v.addWidget(theme.hint("نفس ملفات برنامج الفاتورة الإلكترونية: شيت الفواتير + شيت البنود (محلي أو تصدير، وإشعارات خصم/إضافة). "
+                               "الإرسال هنا بيمضي بالتوكن المتركب في الجهاز ده على طول، والنتايج بتتكتب في نفس الملف."))
+        r1 = QHBoxLayout()
+        self.comp, self.env = account_box(); r1.addWidget(QLabel("الشركة")); r1.addWidget(self.comp, 1); r1.addWidget(QLabel("البيئة")); r1.addWidget(self.env)
+        self.file = QLineEdit(); self.file.setReadOnly(True); self.file.setPlaceholderText("اختار ملف الفواتير…"); r1.addWidget(self.file, 2)
+        ob = theme.btn("اختيار ملف", "excel", self.pick_file); ob.setIcon(icon("upload", "#15803D")); r1.addWidget(ob); v.addLayout(r1)
+        r2 = QHBoxLayout()
+        sb = theme.btn("إرسال المحدد", "primary", self.x_send); sb.setIcon(icon("send", "white")); r2.addWidget(sb)
+        r2.addWidget(theme.btn("تحديث الحالة من المصلحة", "", self.x_refresh)); r2.addWidget(theme.btn("تحميل PDF للمقبولة", "", self.x_pdf))
+        r2.addWidget(theme.btn("فحص التوكن", "", self.x_token)); r2.addStretch()
+        self.only_new = QCheckBox("حدد اللي ينفع يتبعت بس"); self.only_new.setChecked(True); r2.addWidget(self.only_new); v.addLayout(r2)
+        self.xt = QTableWidget(0, 7); self.xt.setHorizontalHeaderLabels(["الرقم", "النوع", "العميل", "الإجمالي", "الحالة", "UUID", "مشاكل / ملاحظات"])
+        self.xt.setSelectionBehavior(QAbstractItemView.SelectRows); self.xt.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.xt.setEditTriggers(QAbstractItemView.NoEditTriggers); self.xt.verticalHeader().setVisible(False); self.xt.verticalHeader().setDefaultSectionSize(38)
+        self.xt.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
+        for i, wd in enumerate((110, 90, 260, 120, 110, 230)): self.xt.setColumnWidth(i, wd)
+        v.addWidget(self.xt, 2)
+        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(140); v.addWidget(self.log)
+        self.invs = []
+        return w
+
+    def L(self, text):
+        self.log.appendPlainText(f"[{dt.datetime.now():%H:%M:%S}] {text}"); QApplication.processEvents()
+
+    def prof(self):
+        if not self.comp.currentText(): raise RuntimeError("مفيش حسابات — ضيفها من «حسابات الضرائب»")
+        return eta_bridge.profile(self.comp.currentText(), self.env.currentData())
+
+    def pick_file(self):
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الفواتير", "", "Excel / CSV (*.xlsx *.xlsm *.xls *.csv)")
+        if p: self.file.setText(p); self.x_load()
+
+    def x_load(self):
+        from eta.builder import load_invoices
+        try: self.invs = load_invoices(self.file.text(), self.prof())
+        except Exception as e: theme.warn(self, str(e)); return
+        self.xt.setRowCount(len(self.invs))
+        for r, i in enumerate(self.invs):
+            notes = " | ".join(i.problems or []) or " | ".join(i.warnings or []) or i.err
+            vals = (i.internal_id, i.type_ar, i.customer, f"{i.total:,.2f}", i.status or "لم ترسل", i.uuid, notes)
+            for c, val in enumerate(vals):
+                it = QTableWidgetItem(str(val or ""))
+                if c == 6 and i.problems: it.setForeground(QBrush(QColor(theme.RED)))
+                self.xt.setItem(r, c, it)
+            if self.only_new.isChecked() and i.sendable: self.xt.setRangeSelected(QTableWidgetSelectionRange(r, 0, r, 6), True)
+        ok = sum(1 for i in self.invs if i.sendable)
+        self.L(f"اتقرا {len(self.invs)} مستند — جاهز للإرسال: {ok} — فيه مشاكل: {sum(1 for i in self.invs if i.problems)}")
+
+    def x_sel(self):
+        rows = sorted({i.row() for i in self.xt.selectedIndexes()}); return [self.invs[r] for r in rows]
+
+    def _apply(self, results):
+        from eta.engine import write_back
+        by = {r["id"]: r for r in results}
+        for i in self.invs:
+            r = by.get(i.internal_id)
+            if r: i.status = r["status"]; i.uuid = r.get("uuid") or i.uuid
+        try: out = write_back(self.file.text(), self.invs, results); self.L(f"النتايج اتكتبت في: {out}")
+        except Exception as e: self.L(f"⚠ {e}")
+        self.x_load()
+
+    def x_send(self):
+        invs = [i for i in self.x_sel() if i.sendable]
+        if not invs: theme.info(self, "اختار مستندات ينفع تتبعت (من غير مشاكل ومش متبعتة قبل كده)"); return
+        s = self.prof()
+        if s.env == "prod" and not theme.ask(self, f"هتبعت {len(invs)} مستند على «الفعلي» لمصلحة الضرائب. متأكد؟"): return
+        pin = s.pin or QInputDialog.getText(self, "باسورد التوكن", "اكتب باسورد التوكن:", QLineEdit.Password)[0]
+        if not pin: return
+        from eta.engine import send
+        from eta.token import TokenSigner, PinError
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            with TokenSigner(s.pkcs11_dll, pin, s.cert_thumbprint) as sg:
+                res = send(s, invs, sg, self.L)
+        except PinError as e:
+            QApplication.restoreOverrideCursor(); s.pin = ""; s.save(); theme.warn(self, str(e)); return
+        except Exception as e:
+            QApplication.restoreOverrideCursor(); theme.warn(self, str(e)); return
+        QApplication.restoreOverrideCursor()
+        for r in res: self.L(f"{r['id']}: {r['status']} {r.get('err') or ''}".strip())
+        self._apply(res)
+
+    def x_refresh(self):
+        if not self.invs: return
+        from eta.engine import refresh
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try: res = refresh(self.prof(), self.x_sel() or self.invs, self.L)
+        except Exception as e: QApplication.restoreOverrideCursor(); theme.warn(self, str(e)); return
+        QApplication.restoreOverrideCursor(); self._apply(res)
+
+    def x_pdf(self):
+        if not self.invs: return
+        folder = QFileDialog.getExistingDirectory(self, "فولدر ملفات PDF")
+        if not folder: return
+        from eta.engine import download_pdfs
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try: res = download_pdfs(self.prof(), self.x_sel() or self.invs, folder, self.L)
+        except Exception as e: QApplication.restoreOverrideCursor(); theme.warn(self, str(e)); return
+        QApplication.restoreOverrideCursor(); theme.info(self, f"اتنزّل {sum(1 for r in res if r['status'] == 'PDF')} ملف في:\n{folder}", "PDF")
+
+    def x_token(self):
+        try: theme.info(self, eta_bridge.check_token(self.prof()), "فحص التوكن")
+        except Exception as e: theme.warn(self, str(e))

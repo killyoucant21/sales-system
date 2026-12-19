@@ -16,6 +16,7 @@ from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
+from .eta_page import EtaPage
 
 DEV_NAME = "محمد حازم نوار"
 
@@ -183,7 +184,7 @@ class Dashboard(QWidget):
 
 # ------------------------------------------------------------------ النافذة الرئيسية
 NAV = [("الرئيسية", "home"), ("فواتير المبيعات", "invoice"), ("المرتجعات", "return"), ("العملاء", "users2"), ("الأصناف", "box"),
-       ("أرصدة المخزون", "stock"), ("التقارير", "report"), ("حسابات الضرائب", "tax"), ("المستخدمين والصلاحيات", "user"), ("الإعدادات", "settings")]
+       ("أرصدة المخزون", "stock"), ("الفواتير الإلكترونية", "send"), ("التقارير", "report"), ("حسابات الضرائب", "tax"), ("المستخدمين والصلاحيات", "user"), ("الإعدادات", "settings")]
 
 
 class MainWindow(QMainWindow):
@@ -191,7 +192,7 @@ class MainWindow(QMainWindow):
         super().__init__(); self.user = user
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self.resize(1440, 860)
         root = QWidget(); self.setCentralWidget(root); h = QHBoxLayout(root); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
-        side = QFrame(); side.setObjectName("side"); side.setFixedWidth(270); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)
+        side = QFrame(); side.setObjectName("side"); side.setFixedWidth(292); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)
         h.addWidget(side); self.stack = QStackedWidget(); h.addWidget(self.stack, 1)
 
         lg = QLabel(); pm = QPixmap(db.resource("assets", "logo_white.png"))
@@ -200,16 +201,16 @@ class MainWindow(QMainWindow):
 
         inv_ok = sv.can(user, "inv_view") or sv.can(user, "inv_edit")
         allowed = {"الرئيسية": True, "فواتير المبيعات": inv_ok, "المرتجعات": inv_ok, "العملاء": True, "الأصناف": True, "أرصدة المخزون": True,
-                   "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
+                   "الفواتير الإلكترونية": inv_ok, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "فواتير المبيعات": InvoicesPage, "المرتجعات": ReturnsPage, "العملاء": CustomersPage,
-                   "الأصناف": ItemsPage, "أرصدة المخزون": StockPage, "التقارير": ReportsPage, "حسابات الضرائب": EtaAccountsPage,
+                   "الأصناف": ItemsPage, "أرصدة المخزون": StockPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage, "حسابات الضرائب": EtaAccountsPage,
                    "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
         for name, ic in NAV:
             if not allowed[name]: continue
             w = classes[name](user); self.stack.addWidget(w)
-            if name not in ("الرئيسية", "حسابات الضرائب") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
+            if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
             b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(20, 20)); b.setCheckable(True)
             b.setLayoutDirection(Qt.RightToLeft); sl.addWidget(b); self.group.addButton(b); self.pages[name] = w; self.buttons[name] = b
             b.clicked.connect(lambda _=False, n=name: self.go(n))

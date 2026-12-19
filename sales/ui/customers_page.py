@@ -13,10 +13,10 @@ class CustomerDialog(QDialog):
     def __init__(self, parent=None, cid=None):
         super().__init__(parent); self.cid = cid; self.setWindowTitle("عميل"); self.setMinimumWidth(440)
         f = QFormLayout(self)
-        self.name = QLineEdit(); self.tax = QLineEdit(); self.gov = QLineEdit(); self.addr = QLineEdit(); self.phone = QLineEdit(); self.notes = QLineEdit()
+        self.nick = QLineEdit(); self.name = QLineEdit(); self.tax = QLineEdit(); self.gov = QLineEdit(); self.addr = QLineEdit(); self.phone = QLineEdit(); self.notes = QLineEdit()
         self.type = QComboBox()
         for k, v in TYPES.items(): self.type.addItem(v, k)
-        for lbl, w in (("الاسم", self.name), ("الرقم الضريبي / القومي", self.tax), ("نوع المستلم (للفاتورة الإلكترونية)", self.type),
+        for lbl, w in (("الاسم", self.name), ("اسم الشهرة", self.nick), ("الرقم الضريبي / القومي", self.tax), ("نوع المستلم (للفاتورة الإلكترونية)", self.type),
                        ("المحافظة", self.gov), ("العنوان", self.addr), ("التليفون", self.phone), ("ملاحظات", self.notes)):
             f.addRow(lbl, w)
         self.limit = QDoubleSpinBox(); self.limit.setRange(0, 1e11); self.limit.setDecimals(2); self.limit.setSuffix(" ج.م"); self.limit.setSpecialValueText("مفيش حد")
@@ -31,7 +31,7 @@ class CustomerDialog(QDialog):
                 self.name.setText(c.name); self.tax.setText(c.tax_id); self.gov.setText(c.governorate); self.addr.setText(c.address)
                 self.phone.setText(c.phone); self.notes.setText(c.notes); self.active.setChecked(c.active)
                 self.type.setCurrentIndex(max(0, self.type.findData(c.receiver_type)))
-                self.limit.setValue(c.credit_limit or 0); self.since.setText(c.since or "")
+                self.limit.setValue(c.credit_limit or 0); self.since.setText(c.since or ""); self.nick.setText(c.nickname or "")
 
     def save(self):
         if not self.name.text().strip(): self.err.setText("الاسم مطلوب"); return
@@ -41,7 +41,7 @@ class CustomerDialog(QDialog):
             c.name = self.name.text().strip(); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()
             c.governorate = self.gov.text().strip(); c.address = self.addr.text().strip(); c.phone = self.phone.text().strip()
             c.notes = self.notes.text().strip(); c.active = self.active.isChecked()
-            c.credit_limit = self.limit.value(); c.since = self.since.text().strip(); s.commit()
+            c.credit_limit = self.limit.value(); c.since = self.since.text().strip(); c.nickname = self.nick.text().strip(); s.commit()
         self.accept()
 
 
@@ -49,15 +49,15 @@ class CustomersPage(QWidget):
     def __init__(self, user):
         super().__init__(); v = QVBoxLayout(self); self.can_edit = sv.can(user, "customers")
         v.addWidget(theme.title("العملاء"))
-        bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / الرقم الضريبي / المحافظة ..."); bar.addWidget(self.q, 1)
+        bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / اسم الشهرة / الرقم الضريبي / المحافظة / الكود القديم ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         if self.can_edit:
             bar.addWidget(theme.btn("+ عميل جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
         v.addLayout(bar)
-        self.t = QTableWidget(0, 6); self.t.setHorizontalHeaderLabels(["الاسم", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون"])
+        self.t = QTableWidget(0, 8); self.t.setHorizontalHeaderLabels(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم"])
         self.t.setAlternatingRowColors(True); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
-        for i, w in enumerate((260, 130, 90, 100, 260)): self.t.setColumnWidth(i, w)
+        for i, w in enumerate((260, 140, 110, 80, 90, 260, 100)): self.t.setColumnWidth(i, w)
         tt.bar_buttons(bar, self, self.t, "العملاء", self.imp, self.can_edit)
         v.addWidget(self.t); self.q.textChanged.connect(self.reload); self.only.toggled.connect(self.reload)
         self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload()
@@ -67,11 +67,11 @@ class CustomersPage(QWidget):
         with db.session() as s:
             sel = select(Customer).order_by(Customer.name)
             if self.only.isChecked(): sel = sel.where(Customer.active == True)  # noqa
-            if q: sel = sel.where((Customer.name.contains(q)) | (Customer.tax_id.contains(q)) | (Customer.governorate.contains(q)))
+            if q: sel = sel.where((Customer.name.contains(q)) | (Customer.tax_id.contains(q)) | (Customer.governorate.contains(q)) | (Customer.nickname.contains(q)) | (Customer.old_code == q))
             rows = list(s.scalars(sel.limit(2000)))
         self.t.setRowCount(len(rows))
         for r, c in enumerate(rows):
-            for i, v in enumerate((c.name, c.tax_id, TYPES.get(c.receiver_type, ""), c.governorate, c.address, c.phone)):
+            for i, v in enumerate((c.name, c.nickname, c.tax_id, TYPES.get(c.receiver_type, ""), c.governorate, c.address, c.phone, c.old_code)):
                 it = QTableWidgetItem(v or ""); self.t.setItem(r, i, it)
             self.t.item(r, 0).setData(Qt.UserRole, c.id)
 

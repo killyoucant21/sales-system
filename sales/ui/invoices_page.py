@@ -138,7 +138,7 @@ class InvoiceEditor(QDialog):
         self.cust.clear()
         with db.session() as s:
             for c in s.scalars(select(Customer).where(Customer.active == True).order_by(Customer.name)):  # noqa
-                self.cust.addItem(c.name + (f"  [{c.tax_id}]" if c.tax_id else ""), c.id)
+                self.cust.addItem(c.name + (f"  ({c.nickname})" if c.nickname and c.nickname != c.name else "") + (f"  [{c.tax_id}]" if c.tax_id else ""), c.id)
         self.cust.setCurrentIndex(-1)
         if select_id: self.cust.setCurrentIndex(self.cust.findData(select_id))
 

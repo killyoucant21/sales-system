@@ -148,7 +148,8 @@ def import_customers(path):
             rt = _t(pick(row, "نوع المستلم"))
             rt = "B" if rt.startswith("B") or "شركة" in rt else "P"
             vals = dict(name=name, tax_id=tax, receiver_type=rt, governorate=_t(pick(row, "المحافظة")),
-                        address=_t(pick(row, "العنوان")), phone=_t(pick(row, "التليفون", "الهاتف")))
+                        address=_t(pick(row, "العنوان")), phone=_t(pick(row, "التليفون", "الهاتف")),
+                        nickname=_t(pick(row, "اسم الشهرة")), old_code=_t(pick(row, "الكود في النظام القديم", "الكود القديم", "الكود")))
             o = existing.get(tax or name)
             if o:
                 for k, v in vals.items():
@@ -240,6 +241,15 @@ def delete_draft(invoice_id):
         inv = s.get(Invoice, invoice_id)
         if inv.status != "مسودة": raise ValueError("الحذف للمسودات بس — الفاتورة النهائية بتتلغي")
         s.delete(inv); s.commit()
+
+
+def seed_items_if_empty():
+    """أول تشغيل: كتالوج الأصناف الجاهز (assets/items_seed.xlsx — 12,933 صنف بباركود GS1) لو جدول الأصناف فاضي"""
+    import os
+    p = db.resource("assets", "items_seed.xlsx")
+    with db.session() as s:
+        if s.scalar(select(func.count(Item.id))) or not os.path.exists(p): return 0
+    return import_items(p)["new"]
 
 
 def seed_customers_if_empty():
@@ -667,3 +677,41 @@ def recent_invoices(n=6):
                      status=i.status, eta=i.eta_status, payment=i.payment)
                 for i in s.scalars(select(Invoice).options(joinedload(Invoice.customer)).where(Invoice.status != "مسودة")
                                    .order_by(Invoice.date.desc(), Invoice.id.desc()).limit(n))]
+
+
+# ------------------------------------------------------------------ قسم الفواتير الإلكترونية
+def eta_documents(d1, d2, status="", kind="", q=""):
+    """الفواتير والمرتجعات النهائية في الفترة مع حالتها عند المصلحة"""
+    from sqlalchemy.orm import joinedload
+    with db.session() as s:
+        sel = (select(Invoice).options(joinedload(Invoice.customer), joinedload(Invoice.ref_invoice))
+               .where(Invoice.date >= d1, Invoice.date <= d2, Invoice.status == "نهائية"))
+        if kind: sel = sel.where(Invoice.kind == kind)
+        if status == "لم ترسل": sel = sel.where(Invoice.eta_status == "")
+        elif status == "مرفوضة": sel = sel.where(Invoice.eta_status.in_(["Invalid", "Rejected", "Error"]))
+        elif status == "في الانتظار": sel = sel.where(Invoice.eta_status.in_([ETA_QUEUED, "جاري الإرسال"]))
+        elif status: sel = sel.where(Invoice.eta_status == status)
+        if q: sel = sel.join(Customer, Invoice.customer_id == Customer.id).where(Invoice.number.contains(q) | Customer.name.contains(q) | Invoice.eta_uuid.contains(q))
+        return [dict(id=i.id, number=i.number, kind=i.kind, date=i.date, customer=i.customer.name, tax_id=i.customer.tax_id, total=i.total,
+                     eta=i.eta_status, uuid=i.eta_uuid, env=i.eta_env, err=i.eta_error, sent=i.eta_sent_at,
+                     ref=i.ref_invoice.number if i.ref_invoice else "")
+                for i in s.scalars(sel.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(5000))]
+
+
+def eta_unstick(invoice_ids):
+    """لو وسيط اتقفل في نص الإرسال: «جاري الإرسال» ترجع «في الانتظار»"""
+    with db.session() as s:
+        n = 0
+        for iid in invoice_ids:
+            inv = s.get(Invoice, iid)
+            if inv.eta_status == "جاري الإرسال": inv.eta_status = ETA_QUEUED; n += 1
+        s.commit(); return n
+
+
+def eta_cancel_queue(invoice_ids):
+    with db.session() as s:
+        n = 0
+        for iid in invoice_ids:
+            inv = s.get(Invoice, iid)
+            if inv.eta_status == ETA_QUEUED: inv.eta_status = ""; n += 1
+        s.commit(); return n
