@@ -1,70 +1,264 @@
+"""الشاشة الرئيسية: قائمة جانبية كحلي + لوحة التحكم (نفس تصميم نسخة الويب)."""
 import datetime as dt
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel, QPushButton, QStackedWidget, QButtonGroup, QGridLayout)
-from sqlalchemy import select, func
+from PySide6.QtCore import Qt, QRectF, QSize
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QPen
+from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel, QPushButton, QStackedWidget,
+                               QButtonGroup, QGridLayout, QLineEdit, QTableWidget, QTableWidgetItem, QAbstractItemView,
+                               QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QFileDialog)
 from .. import db, services as sv, APP_NAME, APP_VERSION
-from ..models import Invoice, Customer, Item
-from . import theme
+from . import theme, table_tools as tt
+from .icons import icon, pixmap
 from .items_page import ItemsPage
 from .customers_page import CustomersPage
-from .invoices_page import InvoicesPage
+from .invoices_page import InvoicesPage, InvoiceEditor
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
+from .eta_accounts_page import EtaAccountsPage
+
+DEV_NAME = "محمد حازم نوار"
 
 
+def greeting():
+    h = dt.datetime.now().hour
+    return "صباح الخير" if h < 12 else "مساء الخير"
+
+
+# ------------------------------------------------------------------ رسم المبيعات
+class BarChart(QWidget):
+    def __init__(self):
+        super().__init__(); self.data = []; self.setFixedHeight(270); self.setStyleSheet("background:transparent")
+
+    def set_data(self, data):
+        self.data = data; self.update()
+
+    def paintEvent(self, _):
+        if not self.data: return
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height(); bottom = h - 28; top = 18
+        mx = max([v for _, v in self.data] + [1])
+        n = len(self.data); gap = 10 if n <= 12 else 3
+        bw = max(4.0, (w - gap * (n + 1)) / n); bw_draw = min(bw, 38)
+        hi = max(range(n), key=lambda i: (self.data[i][1] != 0, i)) if self.data else -1
+        today = dt.date.today()
+        cur = today.month - 1 if n == 12 else (today.month - 1) // 3 if n == 4 else today.day - 1
+        p.setPen(QPen(QColor(theme.BORDER), 1)); p.drawLine(0, bottom, w, bottom)
+        f = QFont(); f.setPointSizeF(8.5 if n <= 12 else 7); p.setFont(f)
+        for i, (lbl, v) in enumerate(self.data):
+            x = w - gap - (i + 1) * (bw + gap) + (bw - bw_draw) / 2          # يمين لشمال
+            bh = 0 if mx <= 0 else max(0.0, v) / mx * (bottom - top)
+            col = QColor(theme.PRIMARY) if i == cur else QColor("#CBD5E1")
+            p.setPen(Qt.NoPen); p.setBrush(col); p.drawRoundedRect(QRectF(x, bottom - bh, bw_draw, bh), 6, 6)
+            if n <= 12 or (i + 1) % 5 == 0 or i == 0:
+                p.setPen(QColor(theme.MUTED)); p.drawText(QRectF(x - 20, bottom + 4, bw_draw + 40, 20), Qt.AlignCenter, lbl)
+            if i == cur and v:
+                p.setPen(QColor(theme.PRIMARY_L)); p.drawText(QRectF(x - 40, bottom - bh - 18, bw_draw + 80, 16), Qt.AlignCenter, f"{v:,.0f}")
+        p.end()
+
+
+# ------------------------------------------------------------------ لوحة التحكم
 class Dashboard(QWidget):
-    def __init__(self, user):
-        super().__init__(); v = QVBoxLayout(self)
-        v.addWidget(theme.title(f"أهلاً {user.full_name or user.username}"))
-        self.g = QGridLayout(); v.addLayout(self.g); v.addStretch(); self.refresh()
+    def __init__(self, user, main=None):
+        super().__init__(); self.user = user; self.main = main
+        outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0)
+        sc = QScrollArea(); sc.setWidgetResizable(True); outer.addWidget(sc)
+        body = QWidget(); sc.setWidget(body); v = QVBoxLayout(body); v.setContentsMargins(28, 22, 28, 28); v.setSpacing(18)
 
-    def card(self, r, c, label, value):
-        f = QFrame(); f.setObjectName("card"); l = QVBoxLayout(f)
-        a = QLabel(value); a.setStyleSheet("font-size:20pt;font-weight:bold;color:#312e81"); a.setAlignment(Qt.AlignCenter)
-        b = QLabel(label); b.setAlignment(Qt.AlignCenter); b.setObjectName("hint"); l.addWidget(a); l.addWidget(b); self.g.addWidget(f, r, c)
+        # ---- الهيدر
+        hd = QHBoxLayout(); tcol = QVBoxLayout(); tcol.setSpacing(2)
+        tcol.addWidget(theme.title("لوحة التحكم"))
+        name = (user.full_name or user.username).split()[0] if (user.full_name or user.username) else ""
+        self.hello = QLabel(f"{greeting()} يا {name}، دي نظرة سريعة على مبيعات النهارده"); self.hello.setStyleSheet(f"color:{theme.MUTED};background:transparent"); tcol.addWidget(self.hello)
+        hd.addLayout(tcol); hd.addStretch()
+        self.search = QLineEdit(); self.search.setPlaceholderText("ابحث عن فاتورة أو عميل…"); self.search.setFixedWidth(300)
+        self.search.addAction(icon("search", theme.MUTED), QLineEdit.LeadingPosition); self.search.returnPressed.connect(self.do_search)
+        hd.addWidget(self.search)
+        if sv.can(user, "inv_edit"):
+            nb = theme.btn("فاتورة جديدة", "primary", self.new_invoice); nb.setIcon(icon("plus", "white")); nb.setMinimumHeight(44); hd.addWidget(nb)
+        ini = QLabel("".join(x[0] for x in (user.full_name or user.username).split()[:2])); ini.setFixedSize(44, 44); ini.setAlignment(Qt.AlignCenter)
+        ini.setStyleSheet("background:#CCFBF1;color:#115E59;border-radius:22px;font-weight:bold;font-size:12pt")
+        hd.addWidget(ini); v.addLayout(hd)
+
+        # ---- الكروت
+        self.kpi = QGridLayout(); self.kpi.setSpacing(16); v.addLayout(self.kpi)
+
+        # ---- الرسم + الأصناف
+        mid = QHBoxLayout(); mid.setSpacing(16)
+        cf, cl = theme.card(); ch = QHBoxLayout(); c1 = QVBoxLayout(); c1.setSpacing(0)
+        c1.addWidget(theme.h2("المبيعات الشهرية")); c1.addWidget(theme.hint(f"بالجنيه المصري · {dt.date.today().year} (بعد المرتجعات)")); ch.addLayout(c1); ch.addStretch()
+        ch.addWidget(theme.btn("تصدير Excel", "excel", self.export_chart))
+        seg = QFrame(); seg.setObjectName("segbox"); sl = QHBoxLayout(seg); sl.setContentsMargins(4, 4, 4, 4); sl.setSpacing(4)
+        self.segs = QButtonGroup(self)
+        for i, m in enumerate(("سنوي", "ربع سنوي", "شهري")):
+            b = QPushButton(m); b.setObjectName("seg"); b.setCheckable(True); b.setChecked(i == 0); self.segs.addButton(b); sl.addWidget(b)
+            b.clicked.connect(lambda _=False, m=m: self.load_chart(m))
+        ch.addWidget(seg); cl.addLayout(ch)
+        self.chart = BarChart(); cl.addWidget(self.chart); mid.addWidget(cf, 2)
+
+        tf, tl = theme.card(); th = QHBoxLayout(); th.addWidget(theme.h2("الأصناف الأكثر مبيعًا")); th.addStretch()
+        th.addWidget(theme.btn("تصدير Excel", "excel", self.export_top)); tl.addLayout(th)
+        self.top_box = QVBoxLayout(); self.top_box.setSpacing(10); tl.addLayout(self.top_box); tl.addStretch()
+        mid.addWidget(tf, 1); v.addLayout(mid)
+
+        # ---- آخر الفواتير
+        rf, rl = theme.card(); rh = QHBoxLayout(); rh.addWidget(theme.h2("آخر الفواتير")); rh.addStretch()
+        rh.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.recent, "آخر الفواتير")))
+        lk = theme.btn("كل الفواتير", "link", lambda: self.main and self.main.go("فواتير المبيعات")); rh.addWidget(lk); rl.addLayout(rh)
+        self.recent = QTableWidget(0, 7)
+        self.recent.setHorizontalHeaderLabels(["رقم الفاتورة", "العميل", "التاريخ", "النوع", "الدفع", "الإجمالي", "حالة الضرائب"])
+        self.recent.verticalHeader().setVisible(False); self.recent.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.recent.setSelectionBehavior(QAbstractItemView.SelectRows); self.recent.setShowGrid(False)
+        self.recent.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch); self.recent.verticalHeader().setDefaultSectionSize(46)
+        for i, w in enumerate((120, 0, 120, 80, 70, 150, 170)):
+            if w: self.recent.setColumnWidth(i, w)
+        self.recent.setMinimumHeight(330); self.recent.doubleClicked.connect(self.open_recent); rl.addWidget(self.recent); v.addWidget(rf)
+        self.refresh()
+
+    # ---------- بيانات
+    def kpi_card(self, col, title, value, sub, sub_color, tint, color, ic):
+        f, l = theme.card(); top = QHBoxLayout(); t = QLabel(title); t.setStyleSheet(f"color:#475569;font-size:10.5pt"); top.addWidget(t); top.addStretch()
+        b = QLabel(); b.setFixedSize(40, 40); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 22))
+        b.setStyleSheet(f"background:{tint};border-radius:11px"); top.addWidget(b); l.addLayout(top)
+        val = QLabel(value); val.setStyleSheet("font-size:21pt;font-weight:bold;color:#0F172A"); l.addWidget(val)
+        s = QLabel(sub); s.setStyleSheet(f"color:{sub_color};font-weight:600"); l.addWidget(s)
+        self.kpi.addWidget(f, 0, col)
 
     def refresh(self):
-        while self.g.count(): self.g.takeAt(0).widget().deleteLater()
-        today = dt.date.today(); month = today.replace(day=1)
-        with db.session() as s:
-            def tot(since):
-                return s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(Invoice.date >= since, Invoice.status != "ملغاة", Invoice.kind == "sale")) or 0
-            n_today = s.scalar(select(func.count(Invoice.id)).where(Invoice.date == today, Invoice.status != "ملغاة", Invoice.kind == "sale"))
-            vals = [("مبيعات النهارده", f"{tot(today):,.2f}"), ("فواتير النهارده", str(n_today)), ("مبيعات الشهر", f"{tot(month):,.2f}"),
-                    ("مسودات مفتوحة", str(s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "مسودة")))),
-                    ("العملاء", f"{s.scalar(select(func.count(Customer.id))):,}"), ("الأصناف النشطة", f"{s.scalar(select(func.count(Item.id)).where(Item.active == True)):,}")]  # noqa
-        for i, (a, b) in enumerate(vals): self.card(i // 3, i % 3, a, b)
+        while self.kpi.count(): self.kpi.takeAt(0).widget().deleteLater()
+        st = sv.dashboard_stats()
+        pct = st["pct"]
+        trend = ("—" if pct is None else (f"▲ {pct:.0f}% عن امبارح" if pct >= 0 else f"▼ {abs(pct):.0f}% عن امبارح"))
+        self.kpi_card(0, "مبيعات النهارده", f"{st['sales_today']:,.0f} ج.م", trend, theme.GREEN if (pct or 0) >= 0 else theme.RED, "#CCFBF1", theme.PRIMARY, "invoice")
+        self.kpi_card(1, "فواتير النهارده", f"{st['inv_today']} فاتورة", f"{st['sent_today']} مرسلة للضرائب" + (f" · {st['pending_eta']} في الانتظار" if st["pending_eta"] else ""),
+                      "#475569", "#DBEAFE", "#2563EB", "tax")
+        d = st["customers_diff"]
+        self.kpi_card(2, "عملاء اتعاملوا الشهر ده", f"{st['customers_month']} عميل", (f"▲ {d} عن الشهر اللي فات" if d >= 0 else f"▼ {-d} عن الشهر اللي فات"),
+                      theme.GREEN if d >= 0 else theme.RED, "#EDE9FE", "#7C3AED", "users2")
+        self.kpi_card(3, "أصناف قاربت على النفاد", f"{st['low_items']} صنف", f"رصيد أقل من {st['low_limit']} م2", theme.AMBER, "#FFEDD5", "#C2410C", "box")
+        self.load_chart(next((b.text() for b in self.segs.buttons() if b.isChecked()), "سنوي"))
+        while self.top_box.count():
+            it = self.top_box.takeAt(0)
+            if it.widget(): it.widget().deleteLater()
+        tops = sv.top_items(5); mx = max([t[3] for t in tops] + [1])
+        if not tops: self.top_box.addWidget(theme.hint("لسه مفيش مبيعات السنة دي"))
+        for code, desc, size, qty in tops:
+            w = QWidget(); w.setStyleSheet("background:transparent"); wl = QVBoxLayout(w); wl.setContentsMargins(0, 0, 0, 0); wl.setSpacing(4)
+            r = QHBoxLayout(); a = QLabel(f"{desc} {size}".strip() or code); a.setStyleSheet("font-weight:600"); r.addWidget(a); r.addStretch()
+            q = QLabel(f"{qty:,.0f} م2"); q.setStyleSheet(f"color:{theme.MUTED}"); r.addWidget(q); wl.addLayout(r)
+            pb = QProgressBar(); pb.setTextVisible(False); pb.setRange(0, 1000); pb.setValue(int(max(0, qty) / mx * 1000)); pb.setLayoutDirection(Qt.RightToLeft); wl.addWidget(pb)
+            self.top_box.addWidget(w)
+        rows = sv.recent_invoices(6); self.recent.setRowCount(len(rows))
+        for r, i in enumerate(rows):
+            vals = (i["number"], i["customer"], f"{i['date']:%Y-%m-%d}", "مرتجع" if i["kind"] == "return" else "محلية", i["payment"], f"{i['total']:,.2f} ج.م")
+            for c, val in enumerate(vals):
+                it = QTableWidgetItem(val)
+                if c == 0 or c == 5: f = it.font(); f.setBold(True); it.setFont(f)
+                self.recent.setItem(r, c, it)
+            self.recent.item(r, 0).setData(Qt.UserRole, i["id"])
+            pi = QTableWidgetItem(theme.PILL.get(i["eta"], (i["eta"],))[0]); pi.setForeground(Qt.transparent); self.recent.setItem(r, 6, pi)
+            self.recent.setCellWidget(r, 6, theme.pill(i["status"] if i["status"] == "ملغاة" else i["eta"]))
+
+    def load_chart(self, mode):
+        self.chart_mode = mode; self.chart.set_data(sv.sales_series(mode))
+
+    def export_chart(self):
+        p, _ = QFileDialog.getSaveFileName(self, "تصدير Excel", f"المبيعات_{self.chart_mode}.xlsx", "Excel (*.xlsx)")
+        if p: tt.write_xlsx(p, "المبيعات", ["الفترة", "صافي المبيعات (ج.م)"], self.chart.data); theme.info(self, "اتصدّر:\n" + p, "تم")
+
+    def export_top(self):
+        p, _ = QFileDialog.getSaveFileName(self, "تصدير Excel", "الأصناف_الأكثر_مبيعا.xlsx", "Excel (*.xlsx)")
+        if p: tt.write_xlsx(p, "الأصناف", ["الكود", "الصنف", "المقاس", "الكمية م2"], sv.top_items(50)); theme.info(self, "اتصدّر:\n" + p, "تم")
+
+    def new_invoice(self):
+        InvoiceEditor(self.user, None, self).exec(); self.refresh()
+
+    def open_recent(self, idx):
+        iid = self.recent.item(idx.row(), 0).data(Qt.UserRole)
+        InvoiceEditor(self.user, iid, self).exec(); self.refresh()
+
+    def do_search(self):
+        if self.main: self.main.go("فواتير المبيعات", self.search.text().strip())
+
+
+# ------------------------------------------------------------------ النافذة الرئيسية
+NAV = [("الرئيسية", "home"), ("فواتير المبيعات", "invoice"), ("المرتجعات", "return"), ("العملاء", "users2"), ("الأصناف", "box"),
+       ("أرصدة المخزون", "stock"), ("التقارير", "report"), ("حسابات الضرائب", "tax"), ("المستخدمين والصلاحيات", "user"), ("الإعدادات", "settings")]
 
 
 class MainWindow(QMainWindow):
     def __init__(self, user):
-        super().__init__(); self.user = user; self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')}"); self.resize(1380, 800)
+        super().__init__(); self.user = user
+        self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self.resize(1440, 860)
         root = QWidget(); self.setCentralWidget(root); h = QHBoxLayout(root); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
-        side = QFrame(); side.setObjectName("side"); side.setFixedWidth(210); sv_ = QVBoxLayout(side); sv_.setContentsMargins(0, 10, 0, 10); sv_.setSpacing(0); h.addWidget(side)
-        self.stack = QStackedWidget(); h.addWidget(self.stack, 1)
-        pm = QPixmap(db.resource("assets", "logo.png"))
-        if not pm.isNull():
-            lg = QLabel(); lg.setPixmap(pm.scaledToHeight(90, Qt.SmoothTransformation)); lg.setAlignment(Qt.AlignCenter)
-            lg.setStyleSheet("background:white;border-radius:8px;margin:6px 28px 10px 28px;padding:4px"); sv_.addWidget(lg)
-        self.group = QButtonGroup(self); self.group.setExclusive(True)
-        inv_ok = sv.can(user, "inv_view") or sv.can(user, "inv_edit")
-        pages = [("الرئيسية", Dashboard, True), ("فواتير المبيعات", InvoicesPage, inv_ok), ("المرتجعات", ReturnsPage, inv_ok),
-                 ("العملاء", CustomersPage, True), ("الأصناف", ItemsPage, True), ("أرصدة المخزون", StockPage, True),
-                 ("المخازن", WarehousesPage, True), ("التقارير", ReportsPage, sv.can(user, "reports") or inv_ok),
-                 ("المستخدمين", UsersPage, sv.can(user, "users")), ("الإعدادات", SettingsPage, sv.can(user, "settings"))]
-        self.pages = {}
-        for name, cls, ok in pages:
-            if not ok: continue
-            w = cls(user); self.stack.addWidget(w)
-            b = QPushButton(name); b.setCheckable(True); sv_.addWidget(b); self.group.addButton(b); self.pages[name] = w
-            b.clicked.connect(lambda _=False, w=w: self.show_page(w))
-        sv_.addStretch(); who = QLabel(f"المستخدم: {user.username}"); who.setAlignment(Qt.AlignCenter); sv_.addWidget(who)
-        self.group.buttons()[0].setChecked(True)
+        side = QFrame(); side.setObjectName("side"); side.setFixedWidth(270); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)
+        h.addWidget(side); self.stack = QStackedWidget(); h.addWidget(self.stack, 1)
 
-    def show_page(self, w):
+        lg = QLabel(); pm = QPixmap(db.resource("assets", "logo_white.png"))
+        if not pm.isNull(): lg.setPixmap(pm.scaledToWidth(220, Qt.SmoothTransformation))
+        lg.setAlignment(Qt.AlignCenter); sl.addWidget(lg); sl.addSpacing(16)
+
+        inv_ok = sv.can(user, "inv_view") or sv.can(user, "inv_edit")
+        allowed = {"الرئيسية": True, "فواتير المبيعات": inv_ok, "المرتجعات": inv_ok, "العملاء": True, "الأصناف": True, "أرصدة المخزون": True,
+                   "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
+                   "المستخدمين والصلاحيات": sv.can(user, "users"), "الإعدادات": sv.can(user, "settings")}
+        classes = {"الرئيسية": lambda u: Dashboard(u, self), "فواتير المبيعات": InvoicesPage, "المرتجعات": ReturnsPage, "العملاء": CustomersPage,
+                   "الأصناف": ItemsPage, "أرصدة المخزون": StockPage, "التقارير": ReportsPage, "حسابات الضرائب": EtaAccountsPage,
+                   "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}
+        self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
+        for name, ic in NAV:
+            if not allowed[name]: continue
+            w = classes[name](user); self.stack.addWidget(w)
+            if name not in ("الرئيسية", "حسابات الضرائب") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
+            b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(20, 20)); b.setCheckable(True)
+            b.setLayoutDirection(Qt.RightToLeft); sl.addWidget(b); self.group.addButton(b); self.pages[name] = w; self.buttons[name] = b
+            b.clicked.connect(lambda _=False, n=name: self.go(n))
+        if not sv.single_warehouse():           # المخازن بتظهر بس لو فيه أكتر من مخزن
+            w = WarehousesPage(user); self.stack.addWidget(w); self.pages["المخازن"] = w
+        sl.addStretch()
+
+        # ---- كارت الضرائب
+        ec = QFrame(); ec.setObjectName("sidecard"); el = QVBoxLayout(ec); el.setContentsMargins(14, 12, 14, 12); el.setSpacing(4)
+        a = QLabel("الربط مع مصلحة الضرائب"); a.setStyleSheet("color:white;font-weight:bold"); el.addWidget(a)
+        self.eta_lbl = QLabel(""); self.eta_lbl.setStyleSheet("color:#94A3B8;font-size:9pt"); el.addWidget(self.eta_lbl)
+        self.eta_dot = QLabel(""); self.eta_dot.setStyleSheet("color:#5EEAD4;font-size:9pt"); el.addWidget(self.eta_dot)
+        sl.addWidget(ec); sl.addSpacing(10)
+
+        # ---- المستخدم الحالي
+        uc = QHBoxLayout(); ini = QLabel("".join(x[0] for x in (user.full_name or user.username).split()[:2])); ini.setFixedSize(38, 38); ini.setAlignment(Qt.AlignCenter)
+        ini.setStyleSheet("background:#CCFBF1;color:#115E59;border-radius:19px;font-weight:bold")
+        un = QVBoxLayout(); un.setSpacing(0); n1 = QLabel(user.full_name or user.username); n1.setStyleSheet("color:white;font-weight:bold")
+        n2 = QLabel(("مدير" if user.is_admin else "مستخدم") + f" · {user.username}"); n2.setStyleSheet("color:#94A3B8;font-size:9pt")
+        un.addWidget(n1); un.addWidget(n2); uc.addWidget(ini); uc.addLayout(un, 1); sl.addLayout(uc); sl.addSpacing(8)
+
+        # ---- اتعمل بواسطة
+        line = QFrame(); line.setFixedHeight(1); line.setStyleSheet("background:#1E3A5F"); sl.addWidget(line); sl.addSpacing(6)
+        dv = QHBoxLayout(); ph = QLabel(); ph.setPixmap(theme.round_pixmap(db.resource("assets", "me_round.png"), 34)); dv.addWidget(ph)
+        dl = QVBoxLayout(); dl.setSpacing(0); d1 = QLabel("البرنامج اتعمل بواسطة"); d1.setStyleSheet("color:#64748B;font-size:8.5pt")
+        d2 = QLabel(DEV_NAME); d2.setStyleSheet("color:#E2E8F0;font-weight:bold;font-size:9.5pt"); dl.addWidget(d1); dl.addWidget(d2)
+        dv.addLayout(dl, 1); ver = QLabel(f"v{APP_VERSION}"); ver.setStyleSheet("color:#475569;font-size:8.5pt"); dv.addWidget(ver); sl.addLayout(dv)
+
+        self.buttons["الرئيسية"].setChecked(True); self.update_eta()
+
+    def update_eta(self):
+        try:
+            c = sv.eta_counts(); q = c.get("في الانتظار", 0) + c.get("جاري الإرسال", 0)
+            self.eta_lbl.setText(f"مقبولة: {c.get('Valid', 0)} · مستلمة: {c.get('Submitted', 0)} · مرفوضة: {c.get('Invalid', 0) + c.get('Rejected', 0)}")
+            self.eta_dot.setText(f"● {q} في انتظار وسيط التوقيع" if q else "● كل الفواتير المطلوبة اتبعتت")
+            self.eta_dot.setStyleSheet(f"color:{'#FCD34D' if q else '#5EEAD4'};font-size:9pt")
+        except Exception:
+            pass
+
+    def go(self, name, search=None):
+        w = self.pages.get(name)
+        if not w: return
+        if name in self.buttons: self.buttons[name].setChecked(True)
         self.stack.setCurrentWidget(w)
+        if search is not None and hasattr(w, "q"): w.q.setText(search)
         if hasattr(w, "refresh"): w.refresh()
         elif hasattr(w, "reload"): w.reload()
+        self.update_eta()
+
+    def show_page(self, w):
+        for n, p in self.pages.items():
+            if p is w: return self.go(n)

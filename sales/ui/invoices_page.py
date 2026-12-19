@@ -2,12 +2,13 @@ import datetime as dt
 from PySide6.QtCore import Qt, QDate, QTimer
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout, QComboBox,
-                               QDateEdit, QAbstractItemView, QLabel, QGroupBox, QHeaderView, QCompleter, QGridLayout, QFileDialog)
+                               QDateEdit, QAbstractItemView, QLabel, QGroupBox, QHeaderView, QCompleter, QGridLayout, QFileDialog, QFrame)
 from sqlalchemy import select, func
 from sqlalchemy.orm import joinedload
 from .. import db, services as sv
 from ..models import Invoice, Customer, Item, Warehouse
 from . import theme, table_tools as tt
+from .icons import icon
 from .items_page import ItemPicker
 from .customers_page import CustomerDialog
 from .print_invoice import print_invoice
@@ -33,11 +34,30 @@ class InvoiceEditor(QDialog):
         super().__init__(parent); self.user = user; self.inv_id = invoice_id; self.rows = []; self._busy = False
         self.vat_rate = float(sv.get_setting("vat_rate", "14") or 14)
         self.can_price = sv.can(user, "price_edit"); self.status = "مسودة"; self.number = ""
-        self.resize(1250, 720); self.setWindowTitle("فاتورة مبيعات")
-        v = QVBoxLayout(self)
-        self.hdr = theme.title("فاتورة مبيعات جديدة"); v.addWidget(self.hdr)
+        self.resize(1400, 860); self.setWindowTitle("فاتورة مبيعات")
+        root = QVBoxLayout(self); root.setContentsMargins(24, 18, 24, 18); root.setSpacing(14)
 
-        top = QGroupBox("بيانات الفاتورة"); g = QGridLayout(top)
+        # ---------- الهيدر: المسار + العنوان + الأزرار
+        hd = QHBoxLayout(); tc = QVBoxLayout(); tc.setSpacing(2)
+        cr = QLabel("لوحة التحكم  /  فواتير المبيعات  /  فاتورة"); cr.setObjectName("crumb"); tc.addWidget(cr)
+        tr = QHBoxLayout(); self.hdr = theme.title("فاتورة مبيعات جديدة"); tr.addWidget(self.hdr)
+        self.badge = QLabel("مسودة"); self.badge.setStyleSheet("background:#F1F5F9;color:#334155;border-radius:11px;padding:4px 12px;font-weight:600")
+        tr.addWidget(self.badge); tr.addStretch(); tc.addLayout(tr); hd.addLayout(tc); hd.addStretch()
+        self.b_xls = theme.btn("تصدير الفاتورة Excel", "excel", self.do_export); self.b_xls.setIcon(icon("download", "#15803D"))
+        self.b_print = theme.btn("طباعة", "", self.do_print); self.b_print.setIcon(icon("print", "#334155"))
+        self.b_save = theme.btn("حفظ كمسودة", "", lambda: self.save("مسودة"))
+        self.b_final = theme.btn("اعتماد نهائي", "", self.finalize)
+        self.b_send = theme.btn("حفظ وإرسال للضرائب", "primary", self.finalize_send); self.b_send.setIcon(icon("send", "white"))
+        for b in (self.b_xls, self.b_print, self.b_save, self.b_final, self.b_send): b.setMinimumHeight(44); hd.addWidget(b)
+        root.addLayout(hd)
+
+        body = QHBoxLayout(); body.setSpacing(18); root.addLayout(body, 1)
+        main = QVBoxLayout(); main.setSpacing(16); body.addLayout(main, 3)
+        sidew = QWidget(); sidew.setFixedWidth(340); side = QVBoxLayout(sidew); side.setContentsMargins(0, 0, 0, 0); side.setSpacing(16); body.addWidget(sidew)
+
+        # ---------- بيانات الفاتورة
+        df, dl = theme.card(); dh = QHBoxLayout(); dh.addWidget(theme.h2("بيانات الفاتورة")); dh.addStretch(); dl.addLayout(dh)
+        g = QGridLayout(); g.setHorizontalSpacing(14); g.setVerticalSpacing(6)
         self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setInsertPolicy(QComboBox.NoInsert)
         self.cust.completer().setFilterMode(Qt.MatchContains); self.cust.completer().setCaseSensitivity(Qt.CaseInsensitive)
         self.cust.setMinimumWidth(320); self.load_customers()
@@ -47,43 +67,71 @@ class InvoiceEditor(QDialog):
         self.wh = QComboBox()
         with db.session() as s:
             for w in s.scalars(select(Warehouse).where(Warehouse.active == True).order_by(Warehouse.id)): self.wh.addItem(w.name, w.id)  # noqa
-        self.notes = QLineEdit(); self.notes.setPlaceholderText("ملاحظات")
-        g.addWidget(QLabel("العميل"), 0, 0); g.addWidget(self.cust, 0, 1); g.addWidget(self.add_cust, 0, 2)
-        g.addWidget(QLabel("التاريخ"), 0, 3); g.addWidget(self.date, 0, 4)
-        g.addWidget(QLabel("الدفع"), 0, 5); g.addWidget(self.pay, 0, 6)
-        g.addWidget(QLabel("المخزن"), 1, 0); g.addWidget(self.wh, 1, 1); g.addWidget(QLabel("ملاحظات"), 1, 3); g.addWidget(self.notes, 1, 4, 1, 3)
-        v.addWidget(top)
+        self.notes = QLineEdit(); self.notes.setPlaceholderText("مثال: التسليم في موقع العميل…")
+        lab = lambda t: (lambda l: (l.setStyleSheet("color:#334155;font-weight:600"), l)[1])(QLabel(t))
+        ch = QHBoxLayout(); ch.addWidget(self.cust, 1); ch.addWidget(self.add_cust)
+        g.addWidget(lab("العميل"), 0, 0, 1, 2); g.addLayout(ch, 1, 0, 1, 2)
+        g.addWidget(lab("تاريخ الفاتورة"), 0, 2); g.addWidget(self.date, 1, 2)
+        g.addWidget(lab("طريقة الدفع"), 2, 0); g.addWidget(self.pay, 3, 0)
+        self.wh_lbl = lab("المخزن"); g.addWidget(self.wh_lbl, 2, 1); g.addWidget(self.wh, 3, 1)
+        g.addWidget(lab("ملاحظات على الفاتورة"), 2, 2); g.addWidget(self.notes, 3, 2)
+        if self.wh.count() <= 1: self.wh_lbl.hide(); self.wh.hide()
+        dl.addLayout(g); main.addWidget(df)
 
+        # ---------- الأصناف
+        itf, il = theme.card(); ih = QHBoxLayout(); self.items_title = theme.h2("الأصناف"); ih.addWidget(self.items_title); ih.addStretch()
+        self.b_imp_lines = theme.btn("استيراد أصناف Excel", "excel", self.import_lines); self.b_imp_lines.setIcon(icon("upload", "#15803D"))
+        ih.addWidget(self.b_imp_lines)
+        self.scan = QLineEdit(); self.scan.setObjectName("scan"); self.scan.setPlaceholderText("امسح الباركود أو اكتب كود الصنف… (F2 للبحث)")
+        self.scan.addAction(icon("barcode", theme.PRIMARY), QLineEdit.LeadingPosition); self.scan.setMinimumWidth(340); self.scan.setMinimumHeight(40)
+        self.scan.returnPressed.connect(self.scan_add); ih.addWidget(self.scan); il.addLayout(ih)
         bar = QHBoxLayout()
         self.b_add = theme.btn("+ سطر", "", lambda: self.add_row()); self.b_find = theme.btn("بحث عن صنف (F2)", "", self.find_item)
-        self.b_del = theme.btn("حذف السطر", "", self.del_row)
+        self.b_del = theme.btn("حذف السطر", "danger", self.del_row)
         for b in (self.b_add, self.b_find, self.b_del): bar.addWidget(b)
-        bar.addStretch(); hl = QLabel("اكتب كود الصنف واضغط Enter — أو F2 للبحث. اكتب الكراتين أو المتر والتاني يتحسب لوحده."); hl.setObjectName("hint"); bar.addWidget(hl)
-        v.addLayout(bar)
-
+        bar.addStretch(); hl = QLabel("اكتب الكراتين أو المتر والتاني يتحسب لوحده."); hl.setObjectName("hint"); bar.addWidget(hl); il.addLayout(bar)
         self.t = QTableWidget(0, len(H)); self.t.setHorizontalHeaderLabels(H); self.t.setAlternatingRowColors(True)
-        self.t.verticalHeader().setVisible(False); self.t.setSelectionBehavior(QAbstractItemView.SelectRows)
-        for i, w in enumerate((40, 140, 240, 70, 70, 80, 95, 90, 70, 110, 100, 120)): self.t.setColumnWidth(i, w)
-        self.t.horizontalHeader().setSectionResizeMode(C_DESC, QHeaderView.Stretch)
-        self.t.itemChanged.connect(self.changed); v.addWidget(self.t, 1)
+        self.t.verticalHeader().setVisible(False); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.verticalHeader().setDefaultSectionSize(40)
+        for i, w in enumerate((34, 140, 180, 58, 58, 66, 76, 76, 52, 92, 82, 98)): self.t.setColumnWidth(i, w)
+        self.t.horizontalHeader().setSectionResizeMode(C_DESC, QHeaderView.Stretch); self.t.horizontalHeader().setMinimumSectionSize(34)
+        self.t.itemChanged.connect(self.changed); il.addWidget(self.t, 1); main.addWidget(itf, 1)
         from PySide6.QtGui import QShortcut, QKeySequence
         QShortcut(QKeySequence("F2"), self, self.find_item)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:600"); self.err.setWordWrap(True); main.addWidget(self.err)
 
-        foot = QHBoxLayout(); self.lbl = {}
-        for k, t in (("sub", "الإجمالي قبل الخصم"), ("disc", "الخصم"), ("vat", f"الضريبة {self.vat_rate:g}%"), ("tot", "الإجمالي النهائي")):
-            card = QGroupBox(t); cl = QVBoxLayout(card); l = QLabel("0.00"); l.setStyleSheet("font-size:14pt;font-weight:bold;color:#312e81"); l.setAlignment(Qt.AlignCenter)
-            cl.addWidget(l); self.lbl[k] = l; foot.addWidget(card)
-        foot.addStretch(); v.addLayout(foot)
-        act = QHBoxLayout()
-        self.b_save = theme.btn("حفظ كمسودة", "", lambda: self.save("مسودة")); self.b_final = theme.btn("اعتماد نهائي", "green", self.finalize)
-        self.b_print = theme.btn("طباعة / PDF", "", self.do_print)
-        self.b_xls = theme.btn("تصدير الفاتورة Excel", "excel", self.do_export)
-        for b in (self.b_save, self.b_final, self.b_print, self.b_xls): act.addWidget(b)
-        act.addStretch(); act.addWidget(theme.btn("إغلاق", "", self.close)); v.addLayout(act)
-        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(self.err)
+        # ---------- ملخص الفاتورة
+        sf, sl = theme.card(); sl.addWidget(theme.h2("ملخص الفاتورة")); self.lbl = {}
+        for k, t in (("sub", "الإجمالي قبل الخصم"), ("disc", "الخصم"), ("net", "الصافي"), ("vat", f"ضريبة القيمة المضافة {self.vat_rate:g}%")):
+            r = QHBoxLayout(); a = QLabel(t); a.setStyleSheet("color:#475569"); r.addWidget(a); r.addStretch()
+            l = QLabel("0.00"); l.setStyleSheet("font-weight:600" + (f";color:{theme.RED}" if k == "disc" else "")); r.addWidget(l); self.lbl[k] = l; sl.addLayout(r)
+        ln = QFrame(); ln.setFixedHeight(1); ln.setStyleSheet("background:#CBD5E1"); sl.addWidget(ln)
+        r = QHBoxLayout(); a = QLabel("الإجمالي المستحق"); a.setStyleSheet("font-weight:bold;font-size:12pt"); r.addWidget(a); r.addStretch()
+        self.lbl["tot"] = QLabel("0.00"); self.lbl["tot"].setStyleSheet(f"font-weight:bold;font-size:17pt;color:{theme.PRIMARY}"); r.addWidget(self.lbl["tot"]); sl.addLayout(r)
+        self.b_send2 = theme.btn("حفظ وإرسال للضرائب", "primary", self.finalize_send); self.b_send2.setMinimumHeight(46); sl.addWidget(self.b_send2)
+        side.addWidget(sf)
+
+        # ---------- كارت العميل
+        cf, cl = theme.card(); top = QHBoxLayout()
+        self.c_av = QLabel(""); self.c_av.setFixedSize(44, 44); self.c_av.setAlignment(Qt.AlignCenter)
+        self.c_av.setStyleSheet("background:#DBEAFE;color:#1D4ED8;border-radius:12px;font-weight:bold;font-size:13pt"); top.addWidget(self.c_av)
+        nc = QVBoxLayout(); nc.setSpacing(0); self.c_name = QLabel("اختار العميل"); self.c_name.setStyleSheet("font-weight:bold")
+        self.c_since = theme.hint(""); nc.addWidget(self.c_name); nc.addWidget(self.c_since); top.addLayout(nc, 1); cl.addLayout(top)
+        self.c_bal = QLabel(""); self.c_lim = QLabel("")
+        for t, l in (("الرصيد الحالي (آجل)", self.c_bal), ("حد الائتمان", self.c_lim)):
+            r = QHBoxLayout(); a = QLabel(t); a.setStyleSheet("color:#475569"); r.addWidget(a); r.addStretch(); l.setStyleSheet("font-weight:600"); r.addWidget(l); cl.addLayout(r)
+        from PySide6.QtWidgets import QProgressBar
+        self.c_bar = QProgressBar(); self.c_bar.setTextVisible(False); self.c_bar.setRange(0, 1000); self.c_bar.setLayoutDirection(Qt.RightToLeft); cl.addWidget(self.c_bar)
+        self.c_warn = QLabel(""); self.c_warn.setWordWrap(True); self.c_warn.setStyleSheet(f"color:{theme.RED};font-size:9pt"); cl.addWidget(self.c_warn)
+        side.addWidget(cf)
+
+        # ---------- ملاحظة GS1
+        self.gs1_box, gl = theme.card("note"); self.gs1_lbl = QLabel(""); self.gs1_lbl.setWordWrap(True); gl.addWidget(self.gs1_lbl); side.addWidget(self.gs1_box)
+        side.addStretch()
+        self.cust.currentIndexChanged.connect(self.update_customer)
 
         if invoice_id: self.load(invoice_id)
         else: self.add_row(); self.b_print.setEnabled(False); self.b_xls.setEnabled(False)
+        self.update_customer()
 
     # ---------------- بيانات
     def load_customers(self, select_id=None):
@@ -104,7 +152,7 @@ class InvoiceEditor(QDialog):
         with db.session() as s:
             inv = s.scalar(select(Invoice).options(joinedload(Invoice.lines)).where(Invoice.id == inv_id))
             self.number, self.status = inv.number, inv.status
-            self.hdr.setText(f"فاتورة مبيعات {inv.number} — {inv.status}")
+            self.hdr.setText(f"فاتورة مبيعات {inv.number}"); self.set_badge(inv.status, inv.eta_status)
             self.cust.setCurrentIndex(self.cust.findData(inv.customer_id))
             if self.cust.currentIndex() < 0:                                   # عميل متوقف
                 c = s.get(Customer, inv.customer_id); self.cust.addItem(c.name, c.id); self.cust.setCurrentIndex(self.cust.count() - 1)
@@ -123,11 +171,16 @@ class InvoiceEditor(QDialog):
         self.totals()
         if self.status != "مسودة":
             self.set_readonly()
-        self.b_print.setEnabled(True)
+        self.b_print.setEnabled(True); self.b_xls.setEnabled(True)
 
     def set_readonly(self):
-        for w in (self.cust, self.date, self.pay, self.wh, self.notes, self.add_cust, self.b_add, self.b_find, self.b_del, self.b_save, self.b_final):
+        for w in (self.cust, self.date, self.pay, self.wh, self.notes, self.add_cust, self.b_add, self.b_find, self.b_del, self.b_save, self.b_final,
+                  self.scan, self.b_imp_lines):
             w.setEnabled(False)
+        with db.session() as s: eta = s.get(Invoice, self.inv_id).eta_status if self.inv_id else ""
+        can_send = self.status == "نهائية" and eta in ("", "Invalid", "Rejected", "Error")
+        self.b_send.setEnabled(can_send); self.b_send2.setEnabled(can_send)
+        if can_send: self.b_send.setText("إرسال للضرائب"); self.b_send2.setText("إرسال للضرائب")
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
 
     # ---------------- الجدول
@@ -220,7 +273,16 @@ class InvoiceEditor(QDialog):
         for l in self.line_data():
             if l["code"].strip() and l["qty"] > 0: calc.append(sv.calc_line(l["qty"], l["unit_price"], l["discount_pct"], l["vat_rate"]))
         t = sv.calc_totals(calc)
-        self.lbl["sub"].setText(fmt(t["subtotal"])); self.lbl["disc"].setText(fmt(t["discount"])); self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]))
+        self.lbl["sub"].setText(fmt(t["subtotal"])); self.lbl["disc"].setText(("− " + fmt(t["discount"])) if t["discount"] else "0.00")
+        self.lbl["net"].setText(fmt(t["net"])); self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " ج.م")
+        n = sum(1 for l in self.line_data() if l["code"].strip()); miss = [l["code"] for l in self.line_data() if l["code"].strip() and not (l.get("gs1") or "").strip()]
+        self.items_title.setText(f"الأصناف  ({n} صنف)")
+        if miss:
+            self.gs1_box.setObjectName("warnnote"); self.gs1_lbl.setText("⚠ أصناف من غير كود GS1 (مش هتتبعت للضرائب): " + "، ".join(miss[:6]))
+        else:
+            self.gs1_box.setObjectName("note"); self.gs1_lbl.setText("✓ كل الأصناف ليها كود GS1، والفاتورة جاهزة للإرسال لمنظومة الفاتورة الإلكترونية." if n else "ضيف الأصناف بالباركود أو بالكود.")
+        self.gs1_box.style().unpolish(self.gs1_box); self.gs1_box.style().polish(self.gs1_box)
+        self.check_credit(t["total"])
 
     # ---------------- حفظ
     def save(self, status="مسودة", quiet=False):
@@ -233,9 +295,74 @@ class InvoiceEditor(QDialog):
             self.err.setText(str(e)); return False
         self.inv_id = iid
         with db.session() as s: inv = s.get(Invoice, iid); self.number, self.status = inv.number, inv.status
-        self.hdr.setText(f"فاتورة مبيعات {self.number} — {self.status}"); self.b_print.setEnabled(True)
+        self.hdr.setText(f"فاتورة مبيعات {self.number}"); self.set_badge(self.status); self.b_print.setEnabled(True); self.b_xls.setEnabled(True)
         if not quiet: theme.info(self, f"اتحفظت الفاتورة {self.number} ({self.status})", "تم")
         return True
+
+    def set_badge(self, status, eta=""):
+        txt, bg, fg = theme.PILL.get(status, (status, "#F1F5F9", "#334155"))
+        extra = ("  ·  " + theme.PILL.get(eta, (eta,))[0]) if eta else ""
+        self.badge.setText(f"{self.number}  ·  {txt}{extra}"); self.badge.setStyleSheet(f"background:{bg};color:{fg};border-radius:11px;padding:4px 12px;font-weight:600")
+
+    def update_customer(self, *_):
+        cid = self.cust.currentData()
+        if not cid:
+            self.c_name.setText("اختار العميل"); self.c_since.setText(""); self.c_av.setText(""); self.c_bal.setText("—"); self.c_lim.setText("—"); self.c_bar.setValue(0); self.c_warn.setText(""); return
+        self.cinfo = sv.customer_balance(cid)
+        self.c_name.setText(self.cinfo["name"]); w0 = (self.cinfo["name"].replace("شركة", "").replace("مؤسسة", "").strip().split() or [""])[0]; self.c_av.setText((w0[2:] if w0.startswith("ال") and len(w0) > 2 else w0)[:1])
+        self.c_since.setText((f"عميل منذ {self.cinfo['since']}" if self.cinfo["since"] else "عميل جديد") + (f" · {self.cinfo['tax_id']}" if self.cinfo["tax_id"] else ""))
+        self.c_bal.setText(f"{self.cinfo['balance']:,.2f} ج.م"); self.c_lim.setText(f"{self.cinfo['limit']:,.2f} ج.م" if self.cinfo["limit"] else "مفيش حد")
+        self.totals() if self.t.rowCount() else None
+
+    def check_credit(self, total):
+        ci = getattr(self, "cinfo", None)
+        if not ci or not ci["limit"]: self.c_bar.setValue(0); self.c_warn.setText(""); return
+        after = ci["balance"] + (total if self.status == "مسودة" and self.pay.currentText() == "آجل" else 0)
+        self.c_bar.setValue(int(min(1.0, ci["balance"] / ci["limit"]) * 1000))
+        self.c_warn.setText(f"⚠ بعد الفاتورة دي الرصيد ({after:,.0f}) هيعدّي حد الائتمان" if after > ci["limit"] else "")
+
+    def scan_add(self):
+        text = self.scan.text().strip()
+        if not text: return
+        with db.session() as s:
+            found = s.scalar(select(Item.id).where((func.upper(Item.code) == text.upper()) | (Item.gs1 == text)))
+        r = next((i for i in range(self.t.rowCount()) if not self.t.item(i, C_CODE).text().strip()), None)
+        if r is None: r = self.add_row()
+        if found: self.fill_item(r, found)
+        else: self.pick_for(r, text)
+        self.scan.clear(); self.scan.setFocus()
+
+    def import_lines(self):
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الأصناف (كود الصنف + الكمية + السعر اختياري)", "", "Excel (*.xlsx *.xlsm)")
+        if not p: return
+        try: rows = list(sv._rows(p))
+        except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return
+        bad = []
+        for row in rows:
+            code = sv._t(row.get("كود الصنف") or row.get("الكود") or row.get("الباركود"))
+            with db.session() as s:
+                iid = s.scalar(select(Item.id).where((Item.code == code) | (Item.gs1 == code)))
+            if not iid: bad.append(code); continue
+            r = next((i for i in range(self.t.rowCount()) if not self.t.item(i, C_CODE).text().strip()), None)
+            if r is None: r = self.add_row()
+            self.fill_item(r, iid)
+            q = row.get("الكمية م2") or row.get("الكمية"); pr = row.get("السعر")
+            if q: self.t.item(r, C_QTY).setText(fmt(sv._f(q), 3))
+            if pr and self.can_price: self.t.item(r, C_PRICE).setText(fmt(sv._f(pr)))
+        self.totals()
+        if bad: theme.warn(self, "أصناف مش موجودة: " + "، ".join(bad[:15]))
+
+    def finalize_send(self):
+        if self.status == "مسودة":
+            if not theme.ask(self, "هتعتمد الفاتورة نهائياً وتتحط في طابور الإرسال للضرائب؟"): return
+            if not self.save("نهائية", quiet=True): return
+            self.set_readonly()
+        r = sv.queue_eta([self.inv_id])
+        if r["queued"]:
+            self.set_badge(self.status, "في الانتظار"); self.b_send.setEnabled(False); self.b_send2.setEnabled(False)
+            theme.info(self, f"الفاتورة {self.number} اتعتمدت واتحطت في طابور الضرائب.\nوسيط التوقيع هيبعتها لوحده.", "تم")
+        else:
+            theme.warn(self, "اتعتمدت بس متبعتتش:\n" + "\n".join(r["errors"]))
 
     def finalize(self):
         if not theme.ask(self, "هتعتمد الفاتورة نهائياً؟ بعد كده مش هتقدر تعدّلها (تقدر تلغيها بس)."): return

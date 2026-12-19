@@ -38,8 +38,8 @@ def test_permissions_hide_pages():
     from sales.ui.main_window import MainWindow
     sv.create_user("boss", "1234", is_admin=True); sv.create_user("emp", "1234", perms=["inv_view"])
     w1 = MainWindow(sv.login("boss", "1234")); w2 = MainWindow(sv.login("emp", "1234"))
-    assert "المستخدمين" in w1.pages and "الإعدادات" in w1.pages
-    assert "المستخدمين" not in w2.pages and "الإعدادات" not in w2.pages
+    assert "المستخدمين والصلاحيات" in w1.pages and "الإعدادات" in w1.pages
+    assert "المستخدمين والصلاحيات" not in w2.pages and "الإعدادات" not in w2.pages
 
 
 def test_editor_roundtrip_and_lock():
@@ -51,7 +51,7 @@ def test_editor_roundtrip_and_lock():
     e.t.item(0, 5).setText("10"); app.processEvents()                  # 10 كراتين → 15 م²
     assert e.t.item(0, 6).text() == "15" and e.t.item(0, 9).text() == "1,500.00" and e.t.item(0, 11).text() == "1,710.00"
     e.t.item(0, 6).setText("30"); assert e.t.item(0, 5).text() == "20"
-    assert e.lbl["tot"].text() == "3,420.00"
+    assert e.lbl["tot"].text() == "3,420.00 ج.م"
     assert e.save("مسودة", quiet=True) and e.number == "A-1"
     e2 = InvoiceEditor(u, e.inv_id); assert e2.t.item(0, 11).text() == "3,420.00" and e2.lbl["vat"].text() == "420.00"
     assert e2.save("نهائية", quiet=True) and e2.status == "نهائية"

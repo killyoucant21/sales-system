@@ -579,3 +579,91 @@ def report(name, d1, d2, warehouse_id=None, item_code=""):
         head = ["الرقم", "النوع", "التاريخ", "العميل", "الإجمالي", "حالة الضرائب", "البيئة", "UUID", "ملاحظات الرد"]
         return head, rows, None
     raise ValueError("تقرير مش معروف")
+
+
+
+# ------------------------------------------------------------------ لوحة التحكم
+def single_warehouse() -> bool:
+    with db.session() as s:
+        return (s.scalar(select(func.count(Warehouse.id)).where(Warehouse.active == True)) or 0) <= 1  # noqa
+
+
+def customer_balance(customer_id):
+    """رصيد العميل = فواتير الآجل النهائية − مرتجعات الآجل (لسه مفيش موديول تحصيل)"""
+    with db.session() as s:
+        q = lambda kind: s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(
+            Invoice.customer_id == customer_id, Invoice.kind == kind, Invoice.status == "نهائية", Invoice.payment == "آجل")) or 0
+        c = s.get(Customer, customer_id)
+        first = s.scalar(select(func.min(Invoice.date)).where(Invoice.customer_id == customer_id))
+        return dict(balance=r2(q("sale") - q("return")), limit=r2(c.credit_limit or 0) if c else 0,
+                    since=(c.since if c and c.since else (str(first.year) if first else "")), name=c.name if c else "",
+                    tax_id=c.tax_id if c else "")
+
+
+def dashboard_stats():
+    today = dt.date.today(); yday = today - dt.timedelta(days=1); month = today.replace(day=1)
+    prev_month = (month - dt.timedelta(days=1)).replace(day=1)
+    with db.session() as s:
+        live = (Invoice.status == "نهائية", Invoice.kind == "sale")
+        tot = lambda a, b=None: s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(*live, Invoice.date >= a, Invoice.date <= (b or a))) or 0
+        cnt = lambda *w: s.scalar(select(func.count(Invoice.id)).where(*w)) or 0
+        t_today, t_yday = tot(today), tot(yday)
+        n_today = cnt(*live, Invoice.date == today)
+        sent_today = cnt(*live, Invoice.date == today, Invoice.eta_status.in_(["Valid", "Submitted"]))
+        cust_m = s.scalar(select(func.count(func.distinct(Invoice.customer_id))).where(*live, Invoice.date >= month)) or 0
+        cust_pm = s.scalar(select(func.count(func.distinct(Invoice.customer_id))).where(*live, Invoice.date >= prev_month, Invoice.date < month)) or 0
+        drafts = cnt(Invoice.status == "مسودة")
+        pending_eta = cnt(Invoice.eta_status.in_(["في الانتظار", "جاري الإرسال"]))
+    low = int(float(get_setting("low_stock", "50") or 50))
+    bal = stock_balances(only_nonzero=False)
+    low_items = sum(1 for r in bal if (r[6] or 0) < low)
+    pct = ((t_today - t_yday) / t_yday * 100) if t_yday else None
+    return dict(sales_today=r2(t_today), pct=pct, inv_today=n_today, sent_today=sent_today, customers_month=cust_m,
+                customers_diff=cust_m - cust_pm, low_items=low_items, low_limit=low, drafts=drafts, pending_eta=pending_eta)
+
+
+MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+
+
+def sales_series(mode="سنوي"):
+    """[(التسمية, القيمة)] — سنوي: شهور السنة / ربع سنوي: الأرباع / شهري: أيام الشهر"""
+    today = dt.date.today()
+    with db.session() as s:
+        rows = s.execute(select(Invoice.date, Invoice.kind, Invoice.total).where(
+            Invoice.status == "نهائية", Invoice.date >= dt.date(today.year, 1, 1))).all()
+    val = lambda r: r[2] if r[1] == "sale" else -r[2]
+    if mode == "شهري":
+        days = [0.0] * 31
+        for r in rows:
+            if r[0].month == today.month: days[r[0].day - 1] += val(r)
+        n = (dt.date(today.year + (today.month == 12), today.month % 12 + 1, 1) - dt.timedelta(days=1)).day
+        return [(str(d + 1), r2(days[d])) for d in range(n)]
+    if mode == "ربع سنوي":
+        q = [0.0] * 4
+        for r in rows: q[(r[0].month - 1) // 3] += val(r)
+        return [(f"الربع {i + 1}", r2(q[i])) for i in range(4)]
+    m = [0.0] * 12
+    for r in rows: m[r[0].month - 1] += val(r)
+    return [(MONTHS_AR[i], r2(m[i])) for i in range(12)]
+
+
+def top_items(n=5, since=None):
+    since = since or dt.date.today().replace(month=1, day=1)
+    with db.session() as s:
+        rows = s.execute(select(InvoiceLine.code, InvoiceLine.description, InvoiceLine.size, Invoice.kind, InvoiceLine.qty)
+                         .join(Invoice, InvoiceLine.invoice_id == Invoice.id)
+                         .where(Invoice.status == "نهائية", Invoice.date >= since)).all()
+    by = {}
+    for code, desc, size, kind, qty in rows:
+        d = by.setdefault(code, [desc, size, 0.0]); d[2] += qty if kind == "sale" else -qty
+    out = sorted(((c, v[0], v[1], r2(v[2])) for c, v in by.items()), key=lambda x: -x[3])[:n]
+    return out
+
+
+def recent_invoices(n=6):
+    from sqlalchemy.orm import joinedload
+    with db.session() as s:
+        return [dict(id=i.id, number=i.number, customer=i.customer.name, date=i.date, kind=i.kind, total=i.total,
+                     status=i.status, eta=i.eta_status, payment=i.payment)
+                for i in s.scalars(select(Invoice).options(joinedload(Invoice.customer)).where(Invoice.status != "مسودة")
+                                   .order_by(Invoice.date.desc(), Invoice.id.desc()).limit(n))]

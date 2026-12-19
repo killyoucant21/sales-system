@@ -50,6 +50,8 @@ class Customer(Base):
     phone: Mapped[str] = mapped_column(String(60), default="")
     notes: Mapped[str] = mapped_column(String(300), default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    credit_limit: Mapped[float] = mapped_column(Float, default=0)              # حد الائتمان (0 = مفيش حد)
+    since: Mapped[str] = mapped_column(String(10), default="")                # عميل من سنة ...
 
 
 class Item(Base):

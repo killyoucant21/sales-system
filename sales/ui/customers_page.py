@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout,
-                               QComboBox, QCheckBox, QFileDialog, QAbstractItemView, QLabel)
+                               QComboBox, QCheckBox, QFileDialog, QAbstractItemView, QLabel, QDoubleSpinBox)
 from sqlalchemy import select
 from .. import db, services as sv
 from ..models import Customer
@@ -19,6 +19,9 @@ class CustomerDialog(QDialog):
         for lbl, w in (("الاسم", self.name), ("الرقم الضريبي / القومي", self.tax), ("نوع المستلم (للفاتورة الإلكترونية)", self.type),
                        ("المحافظة", self.gov), ("العنوان", self.addr), ("التليفون", self.phone), ("ملاحظات", self.notes)):
             f.addRow(lbl, w)
+        self.limit = QDoubleSpinBox(); self.limit.setRange(0, 1e11); self.limit.setDecimals(2); self.limit.setSuffix(" ج.م"); self.limit.setSpecialValueText("مفيش حد")
+        f.addRow("حد الائتمان", self.limit)
+        self.since = QLineEdit(); self.since.setPlaceholderText("مثلاً 2023"); f.addRow("عميل منذ سنة", self.since)
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
         f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
@@ -28,6 +31,7 @@ class CustomerDialog(QDialog):
                 self.name.setText(c.name); self.tax.setText(c.tax_id); self.gov.setText(c.governorate); self.addr.setText(c.address)
                 self.phone.setText(c.phone); self.notes.setText(c.notes); self.active.setChecked(c.active)
                 self.type.setCurrentIndex(max(0, self.type.findData(c.receiver_type)))
+                self.limit.setValue(c.credit_limit or 0); self.since.setText(c.since or "")
 
     def save(self):
         if not self.name.text().strip(): self.err.setText("الاسم مطلوب"); return
@@ -36,7 +40,8 @@ class CustomerDialog(QDialog):
             if not self.cid: s.add(c)
             c.name = self.name.text().strip(); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()
             c.governorate = self.gov.text().strip(); c.address = self.addr.text().strip(); c.phone = self.phone.text().strip()
-            c.notes = self.notes.text().strip(); c.active = self.active.isChecked(); s.commit()
+            c.notes = self.notes.text().strip(); c.active = self.active.isChecked()
+            c.credit_limit = self.limit.value(); c.since = self.since.text().strip(); s.commit()
         self.accept()
 
 
