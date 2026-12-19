@@ -13,7 +13,7 @@ Q = lambda x: f"{float(x or 0):,.2f}".rstrip("0").rstrip(".") if float(x or 0) %
 
 def invoice_html(inv_id) -> str:
     with db.session() as s:
-        inv = s.scalar(select(Invoice).options(joinedload(Invoice.customer), joinedload(Invoice.warehouse), joinedload(Invoice.lines)).where(Invoice.id == inv_id))
+        inv = s.scalar(select(Invoice).options(joinedload(Invoice.customer), joinedload(Invoice.warehouse), joinedload(Invoice.lines), joinedload(Invoice.ref_invoice)).where(Invoice.id == inv_id))
         g = lambda k, d="": sv.get_setting(k, d)
         logo = db.resource("assets", "logo.png"); logo_tag = f'<img src="{logo}" width="70">' if os.path.exists(logo) else ""
         rows = ""
@@ -30,9 +30,9 @@ def invoice_html(inv_id) -> str:
 <table width="100%"><tr><td width="75%"><h2 style="color:#312e81">{E(g('company_name_ar'))}</h2>
 <div>{E(g('company_name_en'))}</div><div>الرقم الضريبي: {E(g('tax_id'))}</div><div>{E(g('address'))} {E(g('phone'))}</div></td>
 <td align="left">{logo_tag}</td></tr></table>
-<h2 align="center">فاتورة مبيعات</h2>{status_note}
+<h2 align="center">{"مرتجع مبيعات (إشعار خصم)" if inv.kind == "return" else "فاتورة مبيعات"}</h2>{status_note}
 <table width="100%" border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse">
-<tr><td width="50%"><b>رقم الفاتورة:</b> {E(inv.number)}</td><td><b>التاريخ:</b> {inv.date:%Y-%m-%d}</td></tr>
+<tr><td width="50%"><b>{"رقم المرتجع" if inv.kind == "return" else "رقم الفاتورة"}:</b> {E(inv.number)}{(" — عن الفاتورة " + E(inv.ref_invoice.number)) if inv.kind == "return" and inv.ref_invoice else ""}</td><td><b>التاريخ:</b> {inv.date:%Y-%m-%d}</td></tr>
 <tr><td><b>العميل:</b> {E(c.name)}</td><td><b>الرقم الضريبي:</b> {E(c.tax_id)}</td></tr>
 <tr><td><b>العنوان:</b> {E(c.governorate)} {E(c.address)}</td><td><b>الدفع:</b> {E(inv.payment)} &nbsp; <b>المخزن:</b> {E(inv.warehouse.name if inv.warehouse else '')}</td></tr></table><br>
 <table width="100%" border="1" cellpadding="3" cellspacing="0" style="border-collapse:collapse; font-size:7.5pt">

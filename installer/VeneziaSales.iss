@@ -1,7 +1,7 @@
 ﻿; ===== مُثبّت برنامج المبيعات =====
 ; بيتبني أوتوماتيك على GitHub Actions (.github/workflows/build.yml)
 #ifndef AppVer
-  #define AppVer "0.2.0"
+  #define AppVer "0.3.0"
 #endif
 #define AppName "برنامج المبيعات"
 [Setup]
@@ -24,9 +24,16 @@ CloseApplications=yes
 [Files]
 Source: "..\dist\VeneziaSales.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\IT_Setup_Guide.pdf"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+; ملف حسابات الفاتورة الإلكترونية (مشفّر بباسورد): لو موجود جنب ملف التسطيب بيتنسخ جوه البرنامج — مش بيترفع على GitHub
+Source: "{src}\eta_initial.etacfg"; DestDir: "{app}"; Flags: external skipifsourcedoesntexist ignoreversion
+[Tasks]
+Name: "agent"; Description: "الجهاز ده عليه التوكن: شغّل «وسيط التوقيع» مع الويندوز"; Flags: unchecked
 [Icons]
 Name: "{commondesktop}\{#AppName}"; Filename: "{app}\VeneziaSales.exe"
 Name: "{group}\{#AppName}"; Filename: "{app}\VeneziaSales.exe"
+Name: "{commondesktop}\وسيط التوقيع"; Filename: "{app}\VeneziaSales.exe"; Parameters: "--agent"; IconFilename: "{app}\VeneziaSales.exe"
+Name: "{group}\وسيط التوقيع"; Filename: "{app}\VeneziaSales.exe"; Parameters: "--agent"
+Name: "{userstartup}\وسيط التوقيع"; Filename: "{app}\VeneziaSales.exe"; Parameters: "--agent --minimized"; Tasks: agent
 Name: "{group}\دليل التركيب لقسم IT"; Filename: "{app}\IT_Setup_Guide.pdf"
 [Run]
 Filename: "{app}\VeneziaSales.exe"; Description: "تشغيل البرنامج الآن"; Flags: nowait postinstall skipifsilent

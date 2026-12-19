@@ -1,3 +1,4 @@
+import os
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout,
@@ -23,7 +24,7 @@ class WarehousesPage(QWidget):
         tt.bar_buttons(bar, self, self.t, "المخازن", self.imp, self.can_edit)
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True); v.addWidget(self.t)
-        v.addWidget(theme.hint("أرصدة المخزون وحركته هتتضاف في المرحلة الجاية (دلوقتي المخزن بيتسجّل على الفاتورة بس).")); self.reload()
+        v.addWidget(theme.hint("الأرصدة والحركة في قسم «أرصدة المخزون».")); self.reload()
 
     def reload(self):
         with db.session() as s: rows = list(s.scalars(select(Warehouse).order_by(Warehouse.id)))
@@ -148,11 +149,22 @@ class SettingsPage(QWidget):
         self.path = QLabel(db.describe()); self.path.setWordWrap(True); self.path.setTextInteractionFlags(Qt.TextSelectableByMouse); f3.addWidget(self.path)
         h3 = QHBoxLayout(); h3.addWidget(theme.btn("تغيير الاتصال (SQL Server / محلي)", "", self.change_db)); h3.addStretch(); f3.addLayout(h3)
         f3.addWidget(theme.hint("بعد تغيير الاتصال لازم تقفل البرنامج وتفتحه تاني. البيانات مش بتتنقل لوحدها من القاعدة القديمة للجديدة."))
-        v.addWidget(g3); v.addStretch()
+        v.addWidget(g3)
+        g4 = QGroupBox("الفاتورة الإلكترونية"); f4 = QVBoxLayout(g4)
+        f4.addWidget(theme.hint("«إرسال للضرائب» من الفواتير والمرتجعات بيحط المستند في الطابور، و«وسيط التوقيع» على جهاز التوكن بيمضيه ويبعته. "
+                                "الوسيط بيتفتح من اختصار «وسيط التوقيع» على سطح المكتب، أو من هنا لو التوكن في الجهاز ده."))
+        h4 = QHBoxLayout(); h4.addWidget(theme.btn("فتح وسيط التوقيع على الجهاز ده", "green", self.open_agent)); h4.addStretch(); f4.addLayout(h4)
+        v.addWidget(g4); v.addStretch()
 
     def save(self):
         vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value()
         sv.set_settings(vals); theme.info(self, "اتحفظت الإعدادات")
+
+    def open_agent(self):
+        import sys, subprocess
+        args = [sys.executable, "--agent"] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0]), "--agent"]
+        try: subprocess.Popen(args)
+        except Exception as e: theme.warn(self, f"مقدرتش أفتح الوسيط: {e}")
 
     def change_db(self):
         from .connection_dialog import ConnectionDialog

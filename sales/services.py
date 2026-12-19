@@ -4,7 +4,7 @@ import datetime as dt
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select, func
 from . import db
-from .models import Setting, User, Customer, Item, Invoice, InvoiceLine, Warehouse
+from .models import Setting, User, Customer, Item, Invoice, InvoiceLine, Warehouse, StockMove
 from .security import hash_password, check_password, PERMS
 
 
@@ -174,9 +174,11 @@ def calc_totals(lines):
     return dict(subtotal=sub, discount=r2(sub - net), net=net, vat=vat, total=r2(net + vat))
 
 
-def next_number(s) -> str:
-    prefix = (s.get(Setting, "inv_prefix").value if s.get(Setting, "inv_prefix") else "A-")
-    o = s.get(Setting, "inv_next")
+def next_number(s, prefix_key="inv_prefix", next_key="inv_next", default_prefix="A-") -> str:
+    prefix = (s.get(Setting, prefix_key).value if s.get(Setting, prefix_key) else default_prefix)
+    o = s.get(Setting, next_key)
+    if o is None:
+        o = Setting(key=next_key, value="1"); s.add(o); s.flush()
     n = int(o.value or 1)
     while s.scalar(select(Invoice.id).where(Invoice.number == f"{prefix}{n}")):
         n += 1
@@ -210,15 +212,27 @@ def save_invoice(data: dict, lines: list, user_name="", invoice_id=None):
                                          net=c["net"], vat_rate=vr, vat=c["vat"], total=c["total"]))
         t = calc_totals(calc)
         inv.subtotal, inv.discount, inv.vat, inv.total = t["subtotal"], t["discount"], t["vat"], t["total"]
+        s.flush()
+        if inv.status == "نهائية": _post_stock(s, inv, user_name)
         s.commit()
         return inv.id
 
 
-def set_status(invoice_id, status):
+def set_status(invoice_id, status, user_name=""):
     with db.session() as s:
         inv = s.get(Invoice, invoice_id)
         if inv.status == "ملغاة": raise ValueError("الفاتورة ملغاة بالفعل")
-        inv.status = status; s.commit()
+        if status == "ملغاة" and inv.eta_status in ("Valid", "Submitted", "في الانتظار"):
+            raise ValueError("الفاتورة دي متبعتة لمصلحة الضرائب (" + inv.eta_status + ").\n"
+                             "مينفعش تتلغي من هنا: اعمل لها مرتجع، أو ألغيها من بوابة المصلحة الأول.")
+        if status == "ملغاة" and inv.kind == "sale":
+            rets = s.scalar(select(func.count(Invoice.id)).where(Invoice.ref_invoice_id == inv.id, Invoice.status != "ملغاة"))
+            if rets: raise ValueError("الفاتورة عليها مرتجعات — ألغي المرتجعات الأول")
+        was_final = inv.status == "نهائية"
+        inv.status = status; s.flush()
+        if status == "نهائية" and not was_final: _post_stock(s, inv, user_name)
+        if status == "ملغاة" and was_final: _post_stock(s, inv, user_name, reverse=True)
+        s.commit()
 
 
 def delete_draft(invoice_id):
@@ -325,3 +339,243 @@ def invoices_export_data(invoice_ids):
         lines = [[i.number, l.line_no, l.code, l.gs1, l.description, l.size, l.sorting, l.color, l.boxes, l.qty,
                   l.unit_price, l.discount_pct, l.net, l.vat, l.total] for i in invs for l in i.lines]
     return heads, lines
+
+
+
+# ------------------------------------------------------------------ المخزون
+def default_warehouse_id(s):
+    return s.scalar(select(Warehouse.id).where(Warehouse.active == True).order_by(Warehouse.id).limit(1))  # noqa
+
+
+def _post_stock(s, inv, user_name="", reverse=False):
+    """الفاتورة النهائية بتخصم من المخزن، والمرتجع بيرجّع للمخزن، والإلغاء بيعكس الحركة"""
+    sign = -1 if inv.kind == "sale" else 1
+    if reverse: sign = -sign
+    kind = "إلغاء " + ("فاتورة" if inv.kind == "sale" else "مرتجع") if reverse else ("مبيعات" if inv.kind == "sale" else "مرتجع مبيعات")
+    wh = inv.warehouse_id or default_warehouse_id(s)
+    for l in inv.lines:
+        if not l.item_id: continue
+        s.add(StockMove(date=inv.date, item_id=l.item_id, warehouse_id=wh, qty=sign * (l.qty or 0), boxes=sign * (l.boxes or 0),
+                        kind=kind, invoice_id=inv.id, notes=inv.number, created_by=user_name))
+
+
+def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=None, notes="", user_name=""):
+    """إضافة رصيد يدوي: «رصيد افتتاحي» / «وارد» / «تسوية» (التسوية ممكن تكون بالسالب)"""
+    if not item_id or not warehouse_id: raise ValueError("اختار الصنف والمخزن")
+    if not _f(qty) and not _f(boxes): raise ValueError("اكتب الكمية")
+    with db.session() as s:
+        s.add(StockMove(date=date or dt.date.today(), item_id=item_id, warehouse_id=warehouse_id, qty=_f(qty), boxes=_f(boxes),
+                        kind=kind, notes=notes, created_by=user_name)); s.commit()
+
+
+def stock_balances(warehouse_id=None, q="", only_nonzero=True):
+    """[(item_id, code, name, size, sorting, warehouse, qty, boxes)]"""
+    with db.session() as s:
+        sel = (select(Item.id, Item.code, Item.name, Item.size, Item.sorting, Warehouse.name,
+                      func.sum(StockMove.qty), func.sum(StockMove.boxes))
+               .join(Item, StockMove.item_id == Item.id).join(Warehouse, StockMove.warehouse_id == Warehouse.id)
+               .group_by(Item.id, Item.code, Item.name, Item.size, Item.sorting, Warehouse.name)
+               .order_by(Item.code, Warehouse.name))
+        if warehouse_id: sel = sel.where(StockMove.warehouse_id == warehouse_id)
+        if q: sel = sel.where(Item.code.contains(q) | Item.name.contains(q) | Item.gs1.contains(q))
+        rows = [tuple(r) for r in s.execute(sel)]
+    if only_nonzero: rows = [r for r in rows if abs(r[6] or 0) > 0.0001 or abs(r[7] or 0) > 0.0001]
+    return [r[:6] + (r2(r[6]), r2(r[7])) for r in rows]
+
+
+def item_balance(item_id, warehouse_id=None):
+    with db.session() as s:
+        sel = select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == item_id)
+        if warehouse_id: sel = sel.where(StockMove.warehouse_id == warehouse_id)
+        return r2(s.scalar(sel))
+
+
+def stock_moves(item_code="", warehouse_id=None, d1=None, d2=None):
+    with db.session() as s:
+        sel = (select(StockMove.date, Item.code, Item.name, Warehouse.name, StockMove.kind, StockMove.qty, StockMove.boxes,
+                      StockMove.notes, StockMove.created_by)
+               .join(Item, StockMove.item_id == Item.id).join(Warehouse, StockMove.warehouse_id == Warehouse.id)
+               .order_by(StockMove.date, StockMove.id))
+        if item_code: sel = sel.where(Item.code == item_code)
+        if warehouse_id: sel = sel.where(StockMove.warehouse_id == warehouse_id)
+        if d1: sel = sel.where(StockMove.date >= d1)
+        if d2: sel = sel.where(StockMove.date <= d2)
+        return [tuple(r) for r in s.execute(sel.limit(20000))]
+
+
+def import_stock(path, kind="رصيد افتتاحي", user_name=""):
+    """ملف فيه: كود الصنف، المخزن، الكمية م2 (واختياري الكراتين). المخزن الفاضي = المخزن الرئيسي."""
+    pick = lambda row, *names: next((row[c] for c in names if c in row and row[c] not in (None, "")), None)
+    added, errors = 0, []
+    with db.session() as s:
+        items = {i.code: i.id for i in s.scalars(select(Item))}
+        whs = {w.name: w.id for w in s.scalars(select(Warehouse))}; dflt = default_warehouse_id(s)
+        for n, row in enumerate(_rows(path), start=2):
+            code = _t(pick(row, "كود الصنف", "الكود")); iid = items.get(code)
+            if not iid: errors.append(f"صف {n}: الصنف «{code}» مش موجود"); continue
+            wn = _t(pick(row, "المخزن")); wid = whs.get(wn) if wn else dflt
+            if not wid: errors.append(f"صف {n}: المخزن «{wn}» مش موجود"); continue
+            qty, boxes = _f(pick(row, "الكمية م2", "الكمية", "الرصيد")), _f(pick(row, "الكراتين"))
+            if not qty and not boxes: continue
+            s.add(StockMove(date=_date(pick(row, "التاريخ")) if pick(row, "التاريخ") else dt.date.today(), item_id=iid, warehouse_id=wid,
+                            qty=qty, boxes=boxes, kind=kind, notes=_t(pick(row, "ملاحظات")), created_by=user_name)); added += 1
+        s.commit()
+    return dict(added=added, errors=errors)
+
+
+STOCK_IMPORT_COLS = ["كود الصنف", "المخزن", "الكمية م2", "الكراتين", "التاريخ", "ملاحظات"]
+
+
+# ------------------------------------------------------------------ المرتجعات
+def returnable_lines(invoice_id):
+    """بنود الفاتورة الأصلية مع الكمية اللي لسه ممكن ترجع"""
+    with db.session() as s:
+        inv = s.get(Invoice, invoice_id)
+        if inv is None or inv.kind != "sale": raise ValueError("اختار فاتورة مبيعات")
+        if inv.status != "نهائية": raise ValueError("المرتجع بيتعمل على فاتورة نهائية بس")
+        done = {}
+        for r in s.scalars(select(Invoice).where(Invoice.ref_invoice_id == inv.id, Invoice.status != "ملغاة")):
+            for l in r.lines: done[l.code] = done.get(l.code, 0) + l.qty
+        out = []
+        for l in inv.lines:
+            used = min(l.qty, done.get(l.code, 0)); done[l.code] = done.get(l.code, 0) - used; left = r2(l.qty - used)
+            out.append(dict(line_id=l.id, item_id=l.item_id, code=l.code, gs1=l.gs1, description=l.description, size=l.size,
+                            sorting=l.sorting, color=l.color, sold=l.qty, left=max(0.0, left), unit_price=l.unit_price,
+                            discount_pct=l.discount_pct, vat_rate=l.vat_rate,
+                            boxes_per_m=(l.boxes / l.qty) if l.qty else 0))
+        return dict(number=inv.number, customer_id=inv.customer_id, customer=inv.customer.name, warehouse_id=inv.warehouse_id,
+                    payment=inv.payment, date=inv.date, eta_status=inv.eta_status, lines=out)
+
+
+def create_return(invoice_id, qtys: dict, user_name="", date=None, notes="", status="مسودة", return_id=None):
+    """qtys: {line_id: الكمية المرتجعة}. المرتجع بياخد أسعار وخصم الفاتورة الأصلية."""
+    info = returnable_lines(invoice_id)
+    lines = []
+    for l in info["lines"]:
+        q = _f(qtys.get(l["line_id"]))
+        if q <= 0: continue
+        if return_id is None and q > l["left"] + 0.0001:
+            raise ValueError(f"الصنف {l['code']}: المتاح للمرتجع {l['left']:g} بس")
+        lines.append(dict(item_id=l["item_id"], code=l["code"], gs1=l["gs1"], description=l["description"], size=l["size"],
+                          sorting=l["sorting"], color=l["color"], boxes=r2(q * l["boxes_per_m"]), qty=q,
+                          unit_price=l["unit_price"], discount_pct=l["discount_pct"], vat_rate=l["vat_rate"]))
+    if not lines: raise ValueError("اكتب كمية مرتجعة لصنف واحد على الأقل")
+    clean = [l for l in lines]
+    with db.session() as s:
+        if return_id:
+            ret = s.get(Invoice, return_id)
+            if ret.status != "مسودة": raise ValueError("المرتجع ده مش مسودة")
+            ret.lines.clear(); s.flush()
+        else:
+            number, n, cnt = next_number(s, "ret_prefix", "ret_next", "R-")
+            ret = Invoice(number=number, created_by=user_name, kind="return", ref_invoice_id=invoice_id); s.add(ret)
+            cnt.value = str(n + 1)
+        ret.date = date or dt.date.today(); ret.customer_id = info["customer_id"]; ret.warehouse_id = info["warehouse_id"]
+        ret.payment = info["payment"]; ret.notes = notes or f"مرتجع من الفاتورة {info['number']}"; ret.status = status
+        calc = []
+        for i, l in enumerate(clean, 1):
+            c = calc_line(l["qty"], l["unit_price"], l["discount_pct"], l["vat_rate"]); calc.append(c)
+            ret.lines.append(InvoiceLine(line_no=i, net=c["net"], vat=c["vat"], total=c["total"], **l))
+        t = calc_totals(calc)
+        ret.subtotal, ret.discount, ret.vat, ret.total = t["subtotal"], t["discount"], t["vat"], t["total"]
+        s.flush()
+        if status == "نهائية": _post_stock(s, ret, user_name)
+        s.commit(); return ret.id
+
+
+# ------------------------------------------------------------------ الفاتورة الإلكترونية (طابور وسيط التوقيع)
+ETA_QUEUED = "في الانتظار"
+
+
+def queue_eta(invoice_ids):
+    """بيعلّم الفواتير إنها «في الانتظار» — وسيط التوقيع على جهاز التوكن بيلقطها ويبعتها"""
+    ok, errors = 0, []
+    with db.session() as s:
+        for iid in invoice_ids:
+            inv = s.get(Invoice, iid)
+            if inv.status != "نهائية": errors.append(f"{inv.number}: لازم تكون نهائية"); continue
+            if inv.eta_status in ("Valid", "Submitted", ETA_QUEUED): errors.append(f"{inv.number}: حالتها {inv.eta_status}"); continue
+            if inv.kind == "return":
+                ref = inv.ref_invoice
+                if not ref or ref.eta_status != "Valid" or not ref.eta_uuid:
+                    errors.append(f"{inv.number}: الفاتورة الأصلية {ref.number if ref else ''} لازم تكون Valid عند المصلحة الأول"); continue
+            missing = [l.code for l in inv.lines if not (l.gs1 or "").strip()]
+            if missing: errors.append(f"{inv.number}: أصناف من غير كود GS1: {', '.join(missing[:5])}"); continue
+            inv.eta_status = ETA_QUEUED; inv.eta_error = ""; ok += 1
+        s.commit()
+    return dict(queued=ok, errors=errors)
+
+
+def eta_counts():
+    with db.session() as s:
+        return dict(s.execute(select(Invoice.eta_status, func.count(Invoice.id)).where(Invoice.eta_status != "")
+                              .group_by(Invoice.eta_status)).all())
+
+
+# ------------------------------------------------------------------ التقارير
+REPORTS = ["المبيعات اليومية", "المبيعات حسب العميل", "المبيعات حسب الصنف", "المرتجعات", "أرصدة المخزون",
+           "حركة صنف", "الفاتورة الإلكترونية"]
+
+
+def report(name, d1, d2, warehouse_id=None, item_code=""):
+    """بيرجّع (العناوين, الصفوف, سطر الإجمالي أو None)"""
+    from sqlalchemy.orm import selectinload
+    with db.session() as s:
+        base = select(Invoice).where(Invoice.date >= d1, Invoice.date <= d2, Invoice.status == "نهائية")
+        if warehouse_id: base = base.where(Invoice.warehouse_id == warehouse_id)
+        invs = list(s.scalars(base.options(selectinload(Invoice.lines), selectinload(Invoice.customer))))
+    sales = [i for i in invs if i.kind == "sale"]; rets = [i for i in invs if i.kind == "return"]
+    if name == "المبيعات اليومية":
+        days = {}
+        for i in invs:
+            d = days.setdefault(i.date, [0, 0.0, 0.0, 0.0, 0.0])
+            if i.kind == "sale": d[0] += 1; d[1] += i.subtotal - i.discount; d[2] += i.vat; d[3] += i.total
+            else: d[4] += i.total
+        rows = [[k.isoformat(), v[0], r2(v[1]), r2(v[2]), r2(v[3]), r2(v[4]), r2(v[3] - v[4])] for k, v in sorted(days.items())]
+        head = ["اليوم", "عدد الفواتير", "الصافي قبل الضريبة", "الضريبة", "إجمالي المبيعات", "المرتجعات", "الصافي بعد المرتجعات"]
+        tot = ["الإجمالي"] + [r2(sum(r[c] for r in rows)) for c in range(1, 7)]
+        return head, rows, tot
+    if name == "المبيعات حسب العميل":
+        by = {}
+        for i in invs:
+            d = by.setdefault(i.customer.name, [i.customer.tax_id, 0, 0.0, 0.0])
+            if i.kind == "sale": d[1] += 1; d[2] += i.total
+            else: d[3] += i.total
+        rows = sorted(([k, v[0], v[1], r2(v[2]), r2(v[3]), r2(v[2] - v[3])] for k, v in by.items()), key=lambda r: -r[5])
+        head = ["العميل", "الرقم الضريبي", "عدد الفواتير", "المبيعات", "المرتجعات", "الصافي"]
+        return head, rows, ["الإجمالي", "", sum(r[2] for r in rows), r2(sum(r[3] for r in rows)), r2(sum(r[4] for r in rows)), r2(sum(r[5] for r in rows))]
+    if name == "المبيعات حسب الصنف":
+        by = {}
+        for i in invs:
+            for l in i.lines:
+                d = by.setdefault(l.code, [l.description, l.size, 0.0, 0.0, 0.0])
+                if i.kind == "sale": d[2] += l.qty; d[4] += l.net
+                else: d[3] += l.qty; d[4] -= l.net
+        rows = sorted(([k, v[0], v[1], r2(v[2]), r2(v[3]), r2(v[2] - v[3]), r2(v[4])] for k, v in by.items()), key=lambda r: -r[6])
+        head = ["كود الصنف", "الصنف", "المقاس", "الكمية المباعة م2", "المرتجع م2", "الصافي م2", "القيمة قبل الضريبة"]
+        return head, rows, ["الإجمالي", "", ""] + [r2(sum(r[c] for r in rows)) for c in range(3, 7)]
+    if name == "المرتجعات":
+        with db.session() as s:
+            refs = {i.id: i.number for i in s.scalars(select(Invoice).where(Invoice.id.in_([r.ref_invoice_id for r in rets if r.ref_invoice_id])))}
+        rows = [[r.number, r.date.isoformat(), refs.get(r.ref_invoice_id, ""), r.customer.name, r2(r.subtotal - r.discount), r2(r.vat), r2(r.total), r.eta_status]
+                for r in sorted(rets, key=lambda x: (x.date, x.id))]
+        head = ["رقم المرتجع", "التاريخ", "الفاتورة الأصلية", "العميل", "الصافي", "الضريبة", "الإجمالي", "حالة الضرائب"]
+        return head, rows, ["الإجمالي", "", "", "", r2(sum(r[4] for r in rows)), r2(sum(r[5] for r in rows)), r2(sum(r[6] for r in rows)), ""]
+    if name == "أرصدة المخزون":
+        rows = [list(r[1:]) for r in stock_balances(warehouse_id, item_code)]
+        head = ["كود الصنف", "الصنف", "المقاس", "الفرز", "المخزن", "الرصيد م2", "الكراتين"]
+        return head, rows, ["الإجمالي", "", "", "", "", r2(sum(r[5] for r in rows)), r2(sum(r[6] for r in rows))]
+    if name == "حركة صنف":
+        if not item_code: raise ValueError("اكتب كود الصنف في خانة البحث")
+        rows, bal = [], 0.0
+        for r in stock_moves(item_code, warehouse_id, None, d2):
+            bal += r[5] or 0
+            if r[0] >= d1: rows.append([r[0].isoformat(), r[3], r[4], r[7], r2(r[5]) if r[5] > 0 else "", r2(-r[5]) if r[5] < 0 else "", r2(bal), r[8]])
+        head = ["التاريخ", "المخزن", "الحركة", "المرجع", "وارد م2", "منصرف م2", "الرصيد", "المستخدم"]
+        return head, rows, None
+    if name == "الفاتورة الإلكترونية":
+        rows = [[i.number, "مرتجع" if i.kind == "return" else "فاتورة", i.date.isoformat(), i.customer.name, r2(i.total),
+                 i.eta_status or "لم ترسل", i.eta_env, i.eta_uuid, i.eta_error] for i in sorted(invs, key=lambda x: (x.date, x.id))]
+        head = ["الرقم", "النوع", "التاريخ", "العميل", "الإجمالي", "حالة الضرائب", "البيئة", "UUID", "ملاحظات الرد"]
+        return head, rows, None
+    raise ValueError("تقرير مش معروف")

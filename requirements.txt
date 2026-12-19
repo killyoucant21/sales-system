@@ -3,3 +3,6 @@ SQLAlchemy>=2.0
 openpyxl
 pyodbc
 pyinstaller
+requests
+cryptography
+PyKCS11

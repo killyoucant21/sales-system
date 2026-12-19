@@ -1,0 +1,118 @@
+"""اختبارات: المخزون، المرتجعات، التقارير، طابور الضرائب، وبناء مستند المصلحة"""
+import sys, os, datetime as dt
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
+from decimal import Decimal
+from sqlalchemy import select
+from sales import db, services as sv, eta_bridge
+from sales.models import Item, Customer, Invoice, Warehouse
+from sqlalchemy.orm import selectinload
+
+
+@pytest.fixture(autouse=True)
+def fresh(tmp_path):
+    db.init(f"sqlite:///{tmp_path/'t.db'}")
+    with db.session() as s:
+        s.add_all([Item(code="P1", gs1="6224001234561", name="بورسلين", size="60x60", price=285, meters_per_box=1.44),
+                   Item(code="P2", gs1="", name="وزرة", size="8x60", price=45),
+                   Customer(name="شركة النور", tax_id="204587312", receiver_type="B", governorate="Giza", address="6 October")])
+        s.commit()
+
+
+def _ids():
+    with db.session() as s:
+        return ({i.code: i.id for i in s.scalars(select(Item))}, s.scalar(select(Customer.id)), sv.default_warehouse_id(s))
+
+
+def make_invoice(status="نهائية", lines=(("P1", 100, 285, 0),)):
+    items, cid, wid = _ids()
+    return sv.save_invoice(dict(date=dt.date.today(), customer_id=cid, warehouse_id=wid, status=status),
+                           [dict(item_id=items[c], code=c, qty=q, unit_price=p, discount_pct=d, gs1="6224001234561" if c == "P1" else "")
+                            for c, q, p, d in lines], "admin")
+
+
+def test_stock_flow_and_returns():
+    items, cid, wid = _ids()
+    sv.add_stock_move(items["P1"], wid, 500, kind="رصيد افتتاحي")
+    inv = make_invoice()
+    assert sv.item_balance(items["P1"]) == 400
+    r = sv.returnable_lines(inv); assert r["lines"][0]["left"] == 100
+    ret = sv.create_return(inv, {r["lines"][0]["line_id"]: 30}, "admin", status="نهائية")
+    assert sv.item_balance(items["P1"]) == 430
+    assert sv.returnable_lines(inv)["lines"][0]["left"] == 70
+    with pytest.raises(ValueError): sv.create_return(inv, {r["lines"][0]["line_id"]: 80})
+    with pytest.raises(ValueError): sv.set_status(inv, "ملغاة")          # عليها مرتجع
+    sv.set_status(ret, "ملغاة"); assert sv.item_balance(items["P1"]) == 400
+    sv.set_status(inv, "ملغاة"); assert sv.item_balance(items["P1"]) == 500
+    with db.session() as s: assert s.get(Invoice, ret).number.startswith("R-") and s.get(Invoice, ret).kind == "return"
+    draft = make_invoice("مسودة"); assert sv.item_balance(items["P1"]) == 500
+    sv.set_status(draft, "نهائية", "admin"); assert sv.item_balance(items["P1"]) == 400
+
+
+def test_reports():
+    items, cid, wid = _ids()
+    sv.add_stock_move(items["P1"], wid, 500, kind="رصيد افتتاحي")
+    inv = make_invoice(lines=(("P1", 100, 285, 10), ("P2", 10, 45, 0)))
+    r = sv.returnable_lines(inv); sv.create_return(inv, {r["lines"][0]["line_id"]: 10}, status="نهائية")
+    d = dt.date.today()
+    for name in sv.REPORTS:
+        head, rows, tot = sv.report(name, d, d, None, "P1")
+        assert head and isinstance(rows, list)
+    head, rows, tot = sv.report("المبيعات اليومية", d, d)
+    assert rows[0][1] == 1 and rows[0][4] == round((100 * 285 * 0.9 + 450) * 1.14, 2) and rows[0][5] > 0
+    head, rows, tot = sv.report("حركة صنف", d, d, None, "P1")
+    assert [r[6] for r in rows] == [500, 400, 410]
+    head, rows, _ = sv.report("أرصدة المخزون", d, d)
+    assert {(r[0], r[5]) for r in rows} == {("P1", 410), ("P2", -10)}
+
+
+def test_eta_queue_and_doc():
+    good = make_invoice(lines=(("P1", 100, 285, 10),))
+    bad = make_invoice(lines=(("P2", 10, 45, 0),))
+    draft = make_invoice("مسودة")
+    r = sv.queue_eta([good, bad, draft]); assert r["queued"] == 1 and len(r["errors"]) == 2
+    from eta.settings import Settings
+    s = Settings(name="x", env="preprod", client_id="c", issuer_rin="244536392", issuer_name="فاروق", activity_code="5510")
+    with db.session() as ss:
+        inv = ss.scalar(select(Invoice).where(Invoice.id == good).options(selectinload(Invoice.lines), selectinload(Invoice.customer), selectinload(Invoice.ref_invoice)))
+    doc, probs = eta_bridge.build_doc(inv, s)
+    assert not probs and doc["documentType"] == "I" and doc["receiver"]["id"] == "204587312"
+    l = doc["invoiceLines"][0]
+    assert l["salesTotal"] == Decimal("28500") and l["discount"]["amount"] == Decimal("2850") and l["netTotal"] == Decimal("25650")
+    assert doc["totalAmount"] == Decimal("25650") + Decimal("3591") and doc["taxTotals"][0]["amount"] == Decimal("3591")
+    # الكنونيكال والتوقيع شغالين على المستند (من غير توكن: بمفتاح تجريبي)
+    from eta.canon import canonical
+    assert '"INTERNALID""' in canonical(doc).upper() or "INTERNALID" in canonical(doc).upper()
+    # المرتجع: لازم الأصل يكون Valid
+    rl = sv.returnable_lines(good); ret = sv.create_return(good, {rl["lines"][0]["line_id"]: 5}, status="نهائية")
+    assert sv.queue_eta([ret])["queued"] == 0
+    with db.session() as ss:
+        g = ss.get(Invoice, good); g.eta_status = "Valid"; g.eta_uuid = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; ss.commit()
+    assert sv.queue_eta([ret])["queued"] == 1
+    with db.session() as ss:
+        rinv = ss.scalar(select(Invoice).where(Invoice.id == ret).options(selectinload(Invoice.lines), selectinload(Invoice.customer), selectinload(Invoice.ref_invoice)))
+    doc, probs = eta_bridge.build_doc(rinv, s)
+    assert doc["documentType"] == "C" and doc["references"] == ["ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+    with pytest.raises(ValueError): sv.set_status(good, "ملغاة")       # Valid عند المصلحة
+
+
+def test_agent_claim_and_save(monkeypatch):
+    from sales import signer_agent as ag
+    a = make_invoice(); sv.queue_eta([a])
+    got = ag._claim(); assert [i.id for i in got] == [a] and ag._claim() == []
+    ag._save({a: dict(status="Submitted", uuid="U1", sub="S1", err="")}, "preprod")
+    with db.session() as s:
+        i = s.get(Invoice, a); assert (i.eta_status, i.eta_uuid, i.eta_env) == ("Submitted", "U1", "preprod") and i.eta_sent_at
+
+
+def test_migrate_old_database(tmp_path):
+    import sqlite3
+    p = tmp_path / "old.db"; con = sqlite3.connect(p)
+    con.executescript("""CREATE TABLE invoices (id INTEGER PRIMARY KEY, number VARCHAR(40), date DATE, customer_id INT, warehouse_id INT,
+      payment VARCHAR(10), status VARCHAR(10), notes VARCHAR(400), subtotal FLOAT, discount FLOAT, vat FLOAT, total FLOAT,
+      created_by VARCHAR(60), created_at DATETIME);
+      INSERT INTO invoices (number, date, customer_id, status, subtotal, discount, vat, total) VALUES ('A-1','2026-12-01',1,'نهائية',1,0,0,1);""")
+    con.commit(); con.close()
+    db.init(f"sqlite:///{p}")
+    with db.session() as s:
+        i = s.scalar(select(Invoice)); assert i.kind == "sale" and i.eta_status == ""

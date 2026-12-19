@@ -41,6 +41,8 @@ def init(url=None):
     kw = {"future": True}
     if url.startswith("mssql"):
         kw.update(pool_pre_ping=True)
+    elif url.startswith("sqlite"):
+        kw.update(connect_args={"check_same_thread": False, "timeout": 30})   # وسيط التوقيع بيشتغل في thread تاني
     _engine = create_engine(url, **kw)
     if _engine.url.get_backend_name() == "sqlite":
         from sqlalchemy import event
@@ -48,6 +50,7 @@ def init(url=None):
         def _fk(dbapi_con, _):
             dbapi_con.execute("PRAGMA foreign_keys=ON")
     Base.metadata.create_all(_engine)
+    migrate(_engine)
     with Session(_engine) as s:
         if not s.scalar(select(Warehouse).limit(1)):
             s.add(Warehouse(name="المخزن الرئيسي")); s.commit()
@@ -57,6 +60,29 @@ def init(url=None):
             if not s.get(Setting, k): s.add(Setting(key=k, value=v))
         s.commit()
     return _engine
+
+
+def migrate(engine):
+    """بيضيف الأعمدة الجديدة لقاعدة اتعملت بإصدار أقدم (create_all مش بيضيف أعمدة لجدول موجود)"""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    with engine.begin() as con:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name): continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have: continue
+                typ = col.type.compile(dialect=engine.dialect)
+                default = col.default.arg if col.default is not None and not callable(col.default.arg) else None
+                q = engine.dialect.identifier_preparer
+                sql = f"ALTER TABLE {q.quote(table.name)} ADD {q.quote(col.name)} {typ}"
+                if default is not None:
+                    lit = (("N" if engine.dialect.name == "mssql" else "") + "'" + default.replace("'", "''") + "'") if isinstance(default, str) else str(int(default) if isinstance(default, bool) else default)
+                    sql += f" NOT NULL DEFAULT {lit}" if engine.dialect.name == "sqlite" else f" NOT NULL CONSTRAINT DF_{table.name}_{col.name} DEFAULT {lit} WITH VALUES"
+                    sql = sql.replace(" WITH VALUES", "")
+                else:
+                    sql += " NULL"
+                con.execute(text(sql))
 
 
 def describe() -> str:

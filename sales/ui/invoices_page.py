@@ -261,7 +261,12 @@ def export_invoices(parent, ids, name):
     theme.info(parent, f"اتصدّر {len(heads)} فاتورة ({len(lines)} سطر) في:\n{p}", "تم التصدير")
 
 
+ETA_COLOR = {"Valid": "#166534", "Submitted": "#1d4ed8", "في الانتظار": "#b45309", "Invalid": "#b91c1c", "Rejected": "#b91c1c", "Error": "#b91c1c"}
+
+
 class InvoicesPage(QWidget):
+    KIND = "sale"
+
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_edit = sv.can(user, "inv_edit"); self.can_cancel = sv.can(user, "inv_cancel")
         v = QVBoxLayout(self); v.addWidget(theme.title("فواتير المبيعات"))
@@ -276,6 +281,7 @@ class InvoicesPage(QWidget):
         bar2 = QHBoxLayout()
         if self.can_edit: bar2.addWidget(theme.btn("+ فاتورة جديدة", "primary", self.new))
         bar2.addWidget(theme.btn("فتح", "", self.open)); bar2.addWidget(theme.btn("طباعة الفاتورة / PDF", "", self.printit))
+        if self.can_edit: bar2.addWidget(theme.btn("إرسال للضرائب", "green", self.send_eta))
         if self.can_cancel: bar2.addWidget(theme.btn("إلغاء الفاتورة", "danger", self.cancel))
         if self.can_edit: bar2.addWidget(theme.btn("حذف مسودة", "", self.delete))
         bar2.addStretch(); self.sum = QLabel(""); self.sum.setObjectName("hint"); bar2.addWidget(self.sum); v.addLayout(bar2)
@@ -287,10 +293,11 @@ class InvoicesPage(QWidget):
         bar3.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, "فواتير المبيعات",
                                                                           f"من {self.d1.date().toString('yyyy-MM-dd')} إلى {self.d2.date().toString('yyyy-MM-dd')}")))
         bar3.addStretch(); v.addLayout(bar3)
-        self.t = QTableWidget(0, 7); self.t.setHorizontalHeaderLabels(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي"])
+        self.t = QTableWidget(0, 8); self.t.setHorizontalHeaderLabels(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب"])
         self.t.setAlternatingRowColors(True); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
-        for i, w in enumerate((130, 100, 300, 70, 80, 140)): self.t.setColumnWidth(i, w)
+        for i, w in enumerate((130, 100, 300, 70, 80, 140, 120)): self.t.setColumnWidth(i, w)
         v.addWidget(self.t)
         for w in (self.q,): w.textChanged.connect(self.reload)
         self.st.currentIndexChanged.connect(self.reload); self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload)
@@ -299,16 +306,18 @@ class InvoicesPage(QWidget):
     def reload(self, *_):
         q = self.q.text().strip()
         with db.session() as s:
-            sel = select(Invoice).options(joinedload(Invoice.customer)).where(Invoice.date >= self.d1.date().toPython(), Invoice.date <= self.d2.date().toPython())
+            sel = select(Invoice).options(joinedload(Invoice.customer)).where(Invoice.kind == self.KIND, Invoice.date >= self.d1.date().toPython(), Invoice.date <= self.d2.date().toPython())
             if self.st.currentIndex() > 0: sel = sel.where(Invoice.status == self.st.currentText())
             if q: sel = sel.join(Customer).where((Invoice.number.contains(q)) | (Customer.name.contains(q)))
             rows = list(s.scalars(sel.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(3000)))
         self.t.setRowCount(len(rows)); total = 0
         for r, i in enumerate(rows):
-            vals = (i.number, f"{i.date:%Y-%m-%d}", i.customer.name, i.payment, i.status, f"{i.subtotal - i.discount:,.2f}", f"{i.total:,.2f}")
+            vals = (i.number, f"{i.date:%Y-%m-%d}", i.customer.name, i.payment, i.status, f"{i.subtotal - i.discount:,.2f}", f"{i.total:,.2f}", i.eta_status or "—")
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(val); it.setTextAlignment(Qt.AlignCenter if c != 2 else Qt.AlignVCenter | Qt.AlignRight); self.t.setItem(r, c, it)
             self.t.item(r, 0).setData(Qt.UserRole, i.id); self.t.item(r, 4).setForeground(QBrush(QColor(STATUS_COLOR.get(i.status, "#000"))))
+            self.t.item(r, 7).setForeground(QBrush(QColor(ETA_COLOR.get(i.eta_status, "#6b7280"))))
+            if i.eta_error: self.t.item(r, 7).setToolTip(i.eta_error)
             if i.status != "ملغاة": total += i.total
         self.sum.setText(f"{len(rows)} فاتورة — إجمالي (من غير الملغي): {total:,.2f} ج.م")
 
@@ -329,6 +338,18 @@ class InvoicesPage(QWidget):
         if i:
             try: theme.info(self, "اتحفظ الـ PDF في:\n" + print_invoice(i), "تم")
             except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
+
+    def _selected_ids(self):
+        rows = sorted({i.row() for i in self.t.selectedIndexes()})
+        return [self.t.item(r, 0).data(Qt.UserRole) for r in rows]
+
+    def send_eta(self):
+        ids = self._selected_ids()
+        if not ids: theme.info(self, "اختار فاتورة أو أكتر (Ctrl أو Shift للتحديد المتعدد)"); return
+        r = sv.queue_eta(ids)
+        msg = f"اتحطّت {r['queued']} في طابور الإرسال.\nوسيط التوقيع (على جهاز التوكن) هيمضيها ويبعتها ويحدّث حالتها لوحده."
+        if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])
+        theme.info(self, msg, "إرسال للضرائب"); self.reload()
 
     def _all_ids(self):
         return [self.t.item(r, 0).data(Qt.UserRole) for r in range(self.t.rowCount())]
@@ -360,7 +381,7 @@ class InvoicesPage(QWidget):
     def cancel(self):
         i = self._id()
         if i and theme.ask(self, "تلغي الفاتورة دي؟ الإلغاء مينفعش يترجع."):
-            try: sv.set_status(i, "ملغاة")
+            try: sv.set_status(i, "ملغاة", self.user.username)
             except ValueError as e: theme.warn(self, str(e))
             self.reload()
 

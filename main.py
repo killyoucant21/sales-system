@@ -1,6 +1,6 @@
 import sys, os, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 from sales import db, dbconfig, __version__
@@ -28,6 +28,12 @@ def main():
     app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))
     if not open_database(): return 0
+    if "--agent" in sys.argv:                      # وسيط التوقيع (جهاز التوكن)
+        from sales.ui.agent_window import AgentWindow
+        app.setQuitOnLastWindowClosed(False)
+        w = AgentWindow(); w.show()
+        if "--minimized" in sys.argv: QTimer.singleShot(1500, w.hide)
+        return app.exec()
     from sales import services; services.seed_customers_if_empty()
     dlg = LoginDialog()
     if not dlg.exec(): return 0
