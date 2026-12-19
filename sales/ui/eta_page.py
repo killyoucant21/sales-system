@@ -128,9 +128,26 @@ class EtaPage(QWidget):
         rows = sorted({i.row() for i in self.t.selectedIndexes()})
         return [self.t.item(r, 0).data(Qt.UserRole + 1) for r in rows]
 
+    def check_gs1(self, ids):
+        """قبل الإرسال: لو فيه أصناف من غير GS1 تظهر كلها مرة واحدة تكمّلها، وبعدين الإرسال"""
+        miss = sv.missing_gs1(ids)
+        if not miss: return True
+        from .gs1_dialog import Gs1Dialog
+        rows = [(code, f"{desc}   —   في: {'، '.join(nums[:4])}{' …' if len(nums) > 4 else ''}", "") for code, (desc, nums) in miss.items()]
+        nf = len({n for _, nums in miss.values() for n in nums})
+        d = Gs1Dialog(rows, self, f"قبل الإرسال: {len(miss)} صنف من غير GS1 في {nf} فاتورة")
+        if d.exec() and d.result:
+            sv.apply_gs1_to_invoices(ids, d.result)
+        left = sv.missing_gs1(ids)
+        if left:
+            bad = len({n for _, nums in left.values() for n in nums})
+            return theme.ask(self, f"لسه فيه {len(left)} صنف من غير GS1 في {bad} فاتورة — الفواتير دي مش هتتبعت.\nتبعت الباقي؟")
+        return True
+
     def send(self):
         ds = self.selected()
         if not ds: theme.info(self, "اختار فاتورة أو أكتر (Ctrl أو Shift للتحديد المتعدد)"); return
+        if not self.check_gs1([d["id"] for d in ds]): return
         r = sv.queue_eta([d["id"] for d in ds])
         msg = f"اتحطّت {r['queued']} في طابور الإرسال — وسيط التوقيع هيبعتها."
         if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])
@@ -140,6 +157,7 @@ class EtaPage(QWidget):
         rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), "لم ترسل", self.kind.currentData())
         if not rows: theme.info(self, "مفيش فواتير «لم ترسل» في الفترة دي"); return
         if not theme.ask(self, f"تبعت {len(rows)} مستند للضرائب؟"): return
+        if not self.check_gs1([d["id"] for d in rows]): return
         r = sv.queue_eta([d["id"] for d in rows])
         msg = f"اتحطّت {r['queued']} في طابور الإرسال."
         if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])

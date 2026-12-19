@@ -282,7 +282,7 @@ class InvoiceEditor(QDialog):
         self.items_title.setText(f"الأصناف  ({n} صنف)")
         self.b_gs1.setVisible(bool(miss) and self.status in ("مسودة", "نهائية"))
         if miss:
-            self.gs1_box.setObjectName("warnnote"); self.gs1_lbl.setText("⚠ أصناف من غير كود GS1 (مش هتتبعت للضرائب): " + "، ".join(miss[:6]))
+            self.gs1_box.setObjectName("warnnote"); self.gs1_lbl.setText("⚠ أصناف من غير كود GS1: " + "، ".join(miss[:6]) + "\nتقدر تحفظ الفاتورة عادي، والكود يتكمّل قبل الإرسال للضرائب.")
         else:
             self.gs1_box.setObjectName("note"); self.gs1_lbl.setText("✓ كل الأصناف ليها كود GS1، والفاتورة جاهزة للإرسال لمنظومة الفاتورة الإلكترونية." if n else "ضيف الأصناف بالباركود أو بالكود.")
         self.gs1_box.style().unpolish(self.gs1_box); self.gs1_box.style().polish(self.gs1_box)
@@ -385,6 +385,13 @@ class InvoiceEditor(QDialog):
             if not theme.ask(self, "هتعتمد الفاتورة نهائياً وتتحط في طابور الإرسال للضرائب؟"): return
             if not self.save("نهائية", quiet=True): return
             self.set_readonly()
+        from .eta_page import EtaPage
+        if not EtaPage.check_gs1(self, [self.inv_id]): return
+        info = sv.invoice_gs1_lines(self.inv_id); m = {c: g for c, _, g in info["lines"]}
+        for r_ in range(self.t.rowCount()):
+            c = self.t.item(r_, C_CODE).text().strip()
+            if c in m: self.rows[r_]["gs1"] = m[c]
+        self.totals()
         r = sv.queue_eta([self.inv_id])
         if r["queued"]:
             self.set_badge(self.status, "في الانتظار"); self.b_send.setEnabled(False); self.b_send2.setEnabled(False)
@@ -501,6 +508,8 @@ class InvoicesPage(QWidget):
     def send_eta(self):
         ids = self._selected_ids()
         if not ids: theme.info(self, "اختار فاتورة أو أكتر (Ctrl أو Shift للتحديد المتعدد)"); return
+        from .eta_page import EtaPage
+        if not EtaPage.check_gs1(self, ids): return
         r = sv.queue_eta(ids)
         msg = f"اتحطّت {r['queued']} في طابور الإرسال.\nوسيط التوقيع (على جهاز التوكن) هيمضيها ويبعتها ويحدّث حالتها لوحده."
         if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])

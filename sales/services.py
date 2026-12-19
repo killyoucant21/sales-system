@@ -794,3 +794,35 @@ def set_invoice_gs1(invoice_id, mapping: dict, save_catalog=True) -> int:
         s.commit()
     if save_catalog: set_items_gs1(mapping)
     return n
+
+
+def missing_gs1(invoice_ids):
+    """قبل الإرسال: بيكمّل اللي يتكمّل من الكتالوج، وبيرجّع الناقص {كود: (وصف, [أرقام الفواتير])}"""
+    out = {}
+    with db.session() as s:
+        for iid in invoice_ids:
+            inv = s.get(Invoice, iid)
+            if inv is None or inv.eta_status in ETA_LOCKED: continue
+            _fill_gs1_from_catalog(s, inv)
+            for l in inv.lines:
+                if not (l.gs1 or "").strip():
+                    d = out.setdefault(l.code, [" ".join(x for x in (l.description, l.size, l.sorting) if x), []])
+                    if inv.number not in d[1]: d[1].append(inv.number)
+        s.commit()
+    return {k: (v[0], v[1]) for k, v in out.items()}
+
+
+def apply_gs1_to_invoices(invoice_ids, mapping: dict) -> int:
+    """بيحط الأكواد في كل الفواتير المختارة (اللي مش مقفولة) + الكتالوج"""
+    n = 0
+    with db.session() as s:
+        for iid in invoice_ids:
+            inv = s.get(Invoice, iid)
+            if inv is None or inv.eta_status in ETA_LOCKED: continue
+            for l in inv.lines:
+                g = mapping.get(l.code)
+                if g and l.gs1 != g:
+                    l.gs1 = g; n += 1
+        s.commit()
+    set_items_gs1(mapping)
+    return n

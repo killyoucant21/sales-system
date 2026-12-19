@@ -138,3 +138,14 @@ def test_gs1_autofill_from_catalog():
                           [dict(item_id=items["P1"], code="P1", qty=5, unit_price=285, gs1="")], "admin")
     assert sv.queue_eta([inv])["queued"] == 1                       # اتكمّل من الكتالوج
     with db.session() as s: assert s.get(Invoice, inv).lines[0].gs1 == "6224001234561"
+
+
+def test_missing_gs1_before_send():
+    items, cid, wid = _ids()
+    mk = lambda code, gs1="": sv.save_invoice(dict(date=dt.date.today(), customer_id=cid, warehouse_id=wid, status="نهائية"),
+                                              [dict(item_id=items[code], code=code, qty=3, unit_price=10, gs1=gs1)], "admin")
+    a, b, c = mk("P2"), mk("P2"), mk("P1")                        # P1 بيتكمّل من الكتالوج
+    miss = sv.missing_gs1([a, b, c])
+    assert list(miss) == ["P2"] and len(miss["P2"][1]) == 2
+    sv.apply_gs1_to_invoices([a, b, c], {"P2": "6224001234608"})
+    assert sv.missing_gs1([a, b, c]) == {} and sv.queue_eta([a, b, c])["queued"] == 3
