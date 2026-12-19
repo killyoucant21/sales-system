@@ -48,7 +48,7 @@ class CustomerDialog(QDialog):
 class CustomersPage(QWidget):
     def __init__(self, user):
         super().__init__(); v = QVBoxLayout(self); self.can_edit = sv.can(user, "customers")
-        v.addWidget(theme.title("العملاء"))
+        v.addWidget(theme.title("دليل الوكلاء والعملاء المحليين"))
         bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / اسم الشهرة / الرقم الضريبي / المحافظة / الكود القديم ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         if self.can_edit:

@@ -441,7 +441,10 @@ class InvoicesPage(QWidget):
         self.st = QComboBox(); self.st.addItems(["كل الحالات", "مسودة", "نهائية", "ملغاة"]); bar.addWidget(self.st)
         v.addLayout(bar)
         bar2 = QHBoxLayout()
-        if self.can_edit: bar2.addWidget(theme.btn("+ فاتورة جديدة", "primary", self.new))
+        self.b_issue = None
+        if self.KIND == "sale" and sv.can(user, "invoice_issue"):
+            self.b_issue = theme.btn("إصدار فواتير إذون التسليم", "primary", self.issue_from_deliveries); bar2.addWidget(self.b_issue)
+        if self.can_edit: bar2.addWidget(theme.btn("+ فاتورة جديدة", "" if self.b_issue else "primary", self.new))
         bar2.addWidget(theme.btn("فتح", "", self.open)); bar2.addWidget(theme.btn("طباعة الفاتورة / PDF", "", self.printit))
         if self.can_edit: bar2.addWidget(theme.btn("إرسال للضرائب", "green", self.send_eta))
         if self.can_cancel: bar2.addWidget(theme.btn("إلغاء الفاتورة", "danger", self.cancel))
@@ -482,6 +485,15 @@ class InvoicesPage(QWidget):
             if i.eta_error: self.t.item(r, 7).setToolTip(i.eta_error)
             if i.status != "ملغاة": total += i.total
         self.sum.setText(f"{len(rows)} فاتورة — إجمالي (من غير الملغي): {total:,.2f} ج.م")
+        if getattr(self, "b_issue", None):
+            from .. import cycle as cy
+            n = cy.delivery_stats()["approved"]; self.b_issue.setText(f"إصدار فواتير إذون التسليم ({n})"); self.b_issue.setEnabled(n > 0)
+
+    def issue_from_deliveries(self):
+        from .deliveries_page import issue_invoices
+        if issue_invoices(self, self.user):
+            self.d2.setDate(QDate.currentDate())
+        self.reload()
 
     def _id(self):
         r = self.t.currentRow()

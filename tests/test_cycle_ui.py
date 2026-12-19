@@ -1,0 +1,55 @@
+import os, sys
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+from sales import db, services as sv, cycle as cy
+from sales.models import Customer, Item
+from sales.ui import theme
+
+app = QApplication.instance() or QApplication([])
+app.setLayoutDirection(Qt.RightToLeft); app.setStyleSheet(theme.QSS)
+
+
+@pytest.fixture()
+def boss(tmp_path, monkeypatch):
+    db.init("sqlite:///" + str(tmp_path / "u.db"))
+    with db.session() as s:
+        s.add(Customer(name="سيراميك ستورز", governorate="أسيوط", credit_limit=10000))
+        s.add(Item(code="F31", name="فاشون 106", size="60.5x60.5", sorting="تجاري", kind="أرضيات", meters_per_box=1.46, price=100)); s.commit()
+    for n in ("info", "warn"): monkeypatch.setattr(theme, n, lambda *a, **k: None)
+    monkeypatch.setattr(theme, "ask", lambda *a, **k: False)
+    sv.create_user("boss", "1234", full_name="محمد حازم", is_admin=True)
+    return sv.login("boss", "1234")
+
+
+def test_cycle_screens(boss):
+    from sales.ui.main_window import MainWindow
+    from sales.ui.permits_page import PermitEditor
+    from sales.ui.deliveries_page import DeliveryDialog
+    w = MainWindow(boss)
+    for name in ("تصاريح البيع", "اعتماد التصاريح", "المخزن: الصرف والتسليم", "بوابة الأمن", "مراجعة إذون التسليم", "استعلام منصرف الأصناف",
+                 "أرشيف النظام القديم", "المبيعات النقدية", "مبيعات التصدير", "تعديل أسعار الأصناف", "دليل الأصناف", "الوكلاء والعملاء"):
+        assert name in w.pages, name
+        w.go(name)
+    e = PermitEditor(boss); e.cust.setCurrentIndex(0); e.scan.setText("F31"); e.scan_add()
+    e.t.item(0, 8).setText("315"); e.t.item(0, 6).setText("A56")
+    assert e.t.item(0, 9).text() == "459.90"
+    e.save(True)
+    p = cy.get_permit(e.pid); assert p.status == cy.P_PENDING and p.lines[0].tone == "A56" and p.meters == 459.9
+    ap = w.pages["اعتماد التصاريح"]; ap.reload(); assert ap.t.rowCount() == 1
+    assert ap.t.item(0, 8).toolTip()      # فوق حد الائتمان
+    cy.approve_permits([p.id], "boss")
+    wh = w.pages["المخزن: الصرف والتسليم"]; wh.reload(); assert wh.t1.rowCount() == 1
+    d = DeliveryDialog(boss, p.id); d.car.setText("ن ب 123"); d.t.item(0, 11).setText("100"); assert d.t.item(0, 12).text() == "146.00"
+    d.save(); assert d.did
+    sec = w.pages["بوابة الأمن"]; sec.reload(); assert sec.t.rowCount() == 1
+    sec.t.setCurrentCell(0, 0); monkeypatch_ask = lambda *a, **k: True
+    theme.ask = monkeypatch_ask; sec.do_exit(); assert cy.get_delivery(d.did).status == cy.D_OUT
+    rv = w.pages["مراجعة إذون التسليم"]; rv.reload(); assert rv.t.rowCount() == 1
+    rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_APPROVED
+    rv.issue(); assert cy.get_delivery(d.did).invoice_id
+    inq = w.pages["استعلام منصرف الأصناف"]; inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
+    pr = w.pages["تعديل أسعار الأصناف"]; pr.method.setCurrentIndex(0); pr.value.setValue(5); pr.do_preview(); assert pr.t.rowCount() == 1
+    pr.apply(); assert pr.lt.rowCount() == 1

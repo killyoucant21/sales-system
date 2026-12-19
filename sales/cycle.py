@@ -1,0 +1,552 @@
+"""الدورة المستندية للمبيعات (محلي آجل — ونفس الجداول للنقدي والتصدير بعدين):
+تصريح بيع (Pe) ← اعتماد الحسابات ← إذن مخزن CP + إذن تسليم De ← بوابة الأمن (خروج) ← مراجعة ← فاتورة"""
+from __future__ import annotations
+import datetime as dt
+import uuid
+from sqlalchemy import select, func, or_
+from sqlalchemy.orm import selectinload
+from . import db
+from .models import (Setting, Customer, Item, Invoice, InvoiceLine, StockMove, Permit, PermitLine, Delivery,
+                     DeliveryLine, PriceLog, ArchiveDelivery)
+from .services import r2, _f, _t, calc_line, calc_totals, next_number, default_warehouse_id, _rows, _date
+
+# حالات التصريح
+P_DRAFT, P_PENDING, P_APPROVED, P_REJECTED = "مسودة", "بانتظار الاعتماد", "معتمد", "مرفوض"
+P_PARTIAL, P_DONE, P_CANCEL = "مصروف جزئي", "مصروف بالكامل", "ملغى"
+# حالات إذن التسليم
+D_WAIT, D_OUT, D_APPROVED, D_INVOICED, D_CANCEL = "بانتظار الخروج", "خرجت", "معتمد للفوترة", "تمت الفوترة", "ملغى"
+EVENING_HOUR = 15
+CHANNELS = {"local": "محلي", "cash": "نقدي", "export": "تصدير"}
+
+
+def _counter(s, key, prefix, model, start=1):
+    o = s.get(Setting, key)
+    if o is None:
+        o = Setting(key=key, value=str(start)); s.add(o); s.flush()
+    n = int(o.value or start)
+    col = model.cp_number if key == "cp_next" else model.number
+    while s.scalar(select(model.id).where(col == f"{prefix}{n}")):
+        n += 1
+    o.value = str(n + 1)
+    return f"{prefix}{n}"
+
+
+def _pref(s, key, default):
+    o = s.get(Setting, key)
+    return o.value if o and o.value else default
+
+
+def m2(boxes, m_per_box):
+    return r2(_f(boxes) * _f(m_per_box))
+
+
+# ====================================================================== تصاريح البيع
+def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=False):
+    """data: date, customer_id, payment, notes, channel — lines: item_id/code, tone, boxes, qty, unit_price, discount_pct"""
+    if not data.get("customer_id"): raise ValueError("اختار العميل")
+    with db.session() as s:
+        clean = []
+        for l in lines:
+            code = _t(l.get("code"))
+            if not code: continue
+            it = s.get(Item, l["item_id"]) if l.get("item_id") else s.scalar(select(Item).where(Item.code == code))
+            mpb = _f(l.get("m_per_box")) or (it.meters_per_box if it else 0)
+            boxes = _f(l.get("boxes")); qty = _f(l.get("qty")) or m2(boxes, mpb)
+            if qty <= 0: continue
+            clean.append((l, it, mpb, boxes, r2(qty)))
+        if not clean: raise ValueError("التصريح فاضي — ضيف صنف بعدد كراتين")
+        if permit_id:
+            p = s.get(Permit, permit_id)
+            if p.status not in (P_DRAFT, P_REJECTED): raise ValueError(f"التصريح حالته «{p.status}» — مينفعش يتعدّل")
+            p.lines.clear(); s.flush()
+        else:
+            p = Permit(number=_counter(s, "pe_next", _pref(s, "pe_prefix", "Pe-"), Permit), created_by=user_name)
+            s.add(p)
+        p.date = data.get("date") or dt.date.today(); p.customer_id = data["customer_id"]
+        p.payment = data.get("payment", "آجل"); p.notes = data.get("notes", ""); p.channel = data.get("channel", "local")
+        p.status = P_DRAFT; p.reject_reason = ""
+        calc = []
+        for i, (l, it, mpb, boxes, qty) in enumerate(clean, 1):
+            price = _f(l.get("unit_price")) if l.get("unit_price") not in (None, "") else (it.price if it else 0)
+            vr = _f(l.get("vat_rate", 14)); c = calc_line(qty, price, l.get("discount_pct", 0), vr); calc.append(c)
+            p.lines.append(PermitLine(
+                line_no=i, item_id=it.id if it else None, code=_t(l.get("code")),
+                description=l.get("description") or (it.name if it else ""), size=l.get("size") or (it.size if it else ""),
+                sorting=l.get("sorting") or (it.sorting if it else ""), color=l.get("color") or (it.color if it else ""),
+                tone=_t(l.get("tone")), m_per_box=mpb, boxes=boxes, qty=qty, unit_price=price,
+                discount_pct=_f(l.get("discount_pct")), net=c["net"], vat_rate=vr, vat=c["vat"], total=c["total"]))
+        t = calc_totals(calc)
+        p.subtotal, p.discount, p.vat, p.total = t["subtotal"], t["discount"], t["vat"], t["total"]
+        p.boxes = r2(sum(x[3] for x in clean)); p.meters = r2(sum(x[4] for x in clean))
+        if submit:
+            p.status = P_PENDING; p.submitted_at = dt.datetime.now()
+        s.commit()
+        return p.id
+
+
+def get_permit(permit_id):
+    with db.session() as s:
+        return s.scalar(select(Permit).options(selectinload(Permit.lines), selectinload(Permit.customer))
+                        .where(Permit.id == permit_id))
+
+
+def submit_permits(ids, user_name=""):
+    n = 0
+    with db.session() as s:
+        for p in s.scalars(select(Permit).where(Permit.id.in_(ids))):
+            if p.status in (P_DRAFT, P_REJECTED):
+                p.status = P_PENDING; p.submitted_at = dt.datetime.now(); n += 1
+        s.commit()
+    return n
+
+
+def approve_permits(ids, user_name=""):
+    n = 0
+    with db.session() as s:
+        for p in s.scalars(select(Permit).where(Permit.id.in_(ids))):
+            if p.status == P_PENDING:
+                p.status = P_APPROVED; p.approved_by = user_name; p.approved_at = dt.datetime.now(); n += 1
+        s.commit()
+    return n
+
+
+def reject_permit(permit_id, reason, user_name=""):
+    with db.session() as s:
+        p = s.get(Permit, permit_id)
+        if p.status not in (P_PENDING, P_APPROVED): raise ValueError(f"التصريح حالته «{p.status}»")
+        if _delivered_any(s, p): raise ValueError("التصريح اتصرف عليه — مينفعش يترفض")
+        p.status = P_REJECTED; p.reject_reason = reason or ""; p.approved_by = user_name; p.approved_at = dt.datetime.now()
+        s.commit()
+
+
+def _delivered_any(s, p):
+    return (s.scalar(select(func.count(Delivery.id)).where(Delivery.permit_id == p.id, Delivery.status != D_CANCEL)) or 0) > 0
+
+
+def cancel_permit(permit_id, user_name=""):
+    with db.session() as s:
+        p = s.get(Permit, permit_id)
+        if p.status in (P_CANCEL,): raise ValueError("التصريح ملغى بالفعل")
+        if _delivered_any(s, p):
+            if p.status == P_PARTIAL:      # إقفال الباقي: التصريح يتقفل على اللي اتصرف
+                p.status = P_DONE; s.commit(); return "closed"
+            raise ValueError("التصريح اتصرف بالكامل — مينفعش يتلغي")
+        p.status = P_CANCEL; s.commit(); return "cancelled"
+
+
+def delete_permit(permit_id):
+    with db.session() as s:
+        p = s.get(Permit, permit_id)
+        if p.status not in (P_DRAFT, P_REJECTED): raise ValueError("الحذف للمسودات بس")
+        s.delete(p); s.commit()
+
+
+def _permit_row(p):
+    c = p.customer
+    return dict(id=p.id, number=p.number, date=p.date, customer=c.name if c else "", customer_id=p.customer_id,
+                governorate=c.governorate if c else "", status=p.status, boxes=p.boxes, meters=p.meters,
+                before_tax=r2(p.subtotal - p.discount), vat=p.vat, total=p.total, payment=p.payment,
+                created_by=p.created_by, created_at=p.created_at, submitted_at=p.submitted_at,
+                approved_by=p.approved_by, approved_at=p.approved_at, reject_reason=p.reject_reason, channel=p.channel)
+
+
+def permits_list(d1=None, d2=None, status="", q="", channel="local", evening=None, statuses=None):
+    with db.session() as s:
+        st = select(Permit).options(selectinload(Permit.customer)).join(Customer).where(Permit.channel == channel)
+        if d1: st = st.where(Permit.date >= d1)
+        if d2: st = st.where(Permit.date <= d2)
+        if status: st = st.where(Permit.status == status)
+        if statuses: st = st.where(Permit.status.in_(statuses))
+        if q:
+            like = f"%{q.strip()}%"
+            st = st.where(or_(Permit.number.like(like), Customer.name.like(like), Customer.nickname.like(like)))
+        rows = [_permit_row(p) for p in s.scalars(st.order_by(Permit.id.desc()))]
+    if evening is not None:
+        def ev(r):
+            t = r["submitted_at"] or r["created_at"]
+            return bool(t and t.hour >= EVENING_HOUR)
+        rows = [r for r in rows if ev(r) == evening]
+    return rows
+
+
+def permit_stats(channel="local"):
+    today = dt.date.today()
+    with db.session() as s:
+        base = select(func.count(Permit.id)).where(Permit.channel == channel)
+        cnt = lambda *w: s.scalar(base.where(*w)) or 0
+        tb = s.execute(select(func.coalesce(func.sum(Permit.boxes), 0), func.coalesce(func.sum(Permit.meters), 0))
+                       .where(Permit.channel == channel, Permit.date == today, Permit.status != P_CANCEL)).one()
+        return dict(total=cnt(), draft=cnt(Permit.status == P_DRAFT), pending=cnt(Permit.status == P_PENDING),
+                    approved=cnt(Permit.status.in_((P_APPROVED, P_PARTIAL, P_DONE))),
+                    today_boxes=r2(tb[0]), today_meters=r2(tb[1]))
+
+
+# ====================================================================== إذن المخزن + إذن التسليم
+def permit_remaining(permit_id):
+    p = get_permit(permit_id)
+    out = []
+    for l in p.lines:
+        rb = r2(l.boxes - l.delivered_boxes); rq = r2(l.qty - l.delivered_qty)
+        out.append(dict(id=l.id, item_id=l.item_id, code=l.code, description=l.description, size=l.size, sorting=l.sorting, color=l.color,
+                        tone=l.tone, m_per_box=l.m_per_box, boxes=l.boxes, qty=l.qty, rem_boxes=max(rb, 0),
+                        rem_qty=max(rq, 0), unit_price=l.unit_price))
+    return p, out
+
+
+def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", driver_phone="", notes="",
+                    date=None, tones: dict | None = None):
+    """boxes: {permit_line_id: عدد الكراتين المصروفة} — بيعمل إذن مخزن CP وإذن تسليم De ويخصم من المخزون"""
+    tones = tones or {}
+    with db.session() as s:
+        p = s.scalar(select(Permit).options(selectinload(Permit.lines)).where(Permit.id == permit_id))
+        if p.status not in (P_APPROVED, P_PARTIAL): raise ValueError(f"التصريح حالته «{p.status}» — لازم يكون معتمد من الحسابات")
+        d = Delivery(number=_counter(s, "de_next", _pref(s, "de_prefix", "De-"), Delivery),
+                     cp_number=_counter(s, "cp_next", _pref(s, "cp_prefix", "CP-"), Delivery),
+                     permit_id=p.id, customer_id=p.customer_id, warehouse_id=default_warehouse_id(s),
+                     date=date or dt.date.today(), car=car, driver=driver, driver_phone=driver_phone, notes=notes,
+                     created_by=user_name)
+        calc = []; tb = tq = 0; i = 0
+        for l in p.lines:
+            b = _f(boxes.get(l.id))
+            if b <= 0: continue
+            rem = r2(l.boxes - l.delivered_boxes)
+            if b > rem + 1e-6: raise ValueError(f"الصنف {l.code}: المطلوب {b:g} كرتونة والباقي في التصريح {rem:g} بس")
+            q = l.qty - l.delivered_qty if abs(b - rem) < 1e-6 else m2(b, l.m_per_box)
+            q = r2(q); i += 1
+            c = calc_line(q, l.unit_price, l.discount_pct, l.vat_rate); calc.append(c)
+            d.lines.append(DeliveryLine(line_no=i, permit_line_id=l.id, item_id=l.item_id, code=l.code,
+                                        description=l.description, size=l.size, sorting=l.sorting, color=l.color,
+                                        tone=_t(tones.get(l.id)) or l.tone, m_per_box=l.m_per_box, boxes=b, qty=q,
+                                        unit_price=l.unit_price, discount_pct=l.discount_pct, net=c["net"],
+                                        vat_rate=l.vat_rate, vat=c["vat"], total=c["total"]))
+            l.delivered_boxes = r2(l.delivered_boxes + b); l.delivered_qty = r2(l.delivered_qty + q)
+            tb += b; tq += q
+        if not d.lines: raise ValueError("مفيش كميات للصرف")
+        t = calc_totals(calc)
+        d.subtotal, d.discount, d.vat, d.total = t["subtotal"], t["discount"], t["vat"], t["total"]
+        d.boxes, d.meters = r2(tb), r2(tq)
+        s.add(d); s.flush()
+        for dl in d.lines:
+            if dl.item_id:
+                s.add(StockMove(date=d.date, item_id=dl.item_id, warehouse_id=d.warehouse_id, qty=-dl.qty, boxes=-dl.boxes,
+                                kind="صرف تسليم", notes=f"{d.cp_number} / {d.number} / {p.number}", created_by=user_name))
+        done = all(l.delivered_boxes >= l.boxes - 1e-6 for l in p.lines)
+        p.status = P_DONE if done else P_PARTIAL
+        s.commit()
+        return d.id
+
+
+def get_delivery(delivery_id):
+    with db.session() as s:
+        return s.scalar(select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.customer),
+                                                 selectinload(Delivery.permit), selectinload(Delivery.invoice))
+                        .where(Delivery.id == delivery_id))
+
+
+def cancel_delivery(delivery_id, user_name=""):
+    with db.session() as s:
+        d = s.scalar(select(Delivery).options(selectinload(Delivery.lines)).where(Delivery.id == delivery_id))
+        if d.status != D_WAIT: raise ValueError(f"الإذن حالته «{d.status}» — الإلغاء قبل خروج العربية بس")
+        p = s.scalar(select(Permit).options(selectinload(Permit.lines)).where(Permit.id == d.permit_id))
+        pl = {l.id: l for l in p.lines}
+        for dl in d.lines:
+            l = pl.get(dl.permit_line_id)
+            if l: l.delivered_boxes = r2(l.delivered_boxes - dl.boxes); l.delivered_qty = r2(l.delivered_qty - dl.qty)
+            if dl.item_id:
+                s.add(StockMove(date=dt.date.today(), item_id=dl.item_id, warehouse_id=d.warehouse_id, qty=dl.qty,
+                                boxes=dl.boxes, kind="إلغاء صرف", notes=f"{d.cp_number} / {d.number}", created_by=user_name))
+        d.status = D_CANCEL
+        any_left = any(l.delivered_boxes > 1e-6 for l in p.lines)
+        p.status = P_PARTIAL if any_left else P_APPROVED
+        s.commit()
+
+
+def _delivery_row(d):
+    c = d.customer
+    return dict(id=d.id, number=d.number, cp_number=d.cp_number, permit=d.permit.number if d.permit else "",
+                permit_id=d.permit_id, date=d.date, customer=c.name if c else "", governorate=c.governorate if c else "",
+                tax_id=c.tax_id if c else "", status=d.status, boxes=d.boxes, meters=d.meters,
+                before_tax=r2(d.subtotal - d.discount), vat=d.vat, total=d.total, car=d.car, driver=d.driver,
+                created_by=d.created_by, created_at=d.created_at, exit_by=d.exit_by, exit_at=d.exit_at,
+                reviewed_by=d.reviewed_by, reviewed_at=d.reviewed_at,
+                invoice=d.invoice.number if d.invoice else "", invoice_id=d.invoice_id)
+
+
+def deliveries_list(d1=None, d2=None, status="", q="", statuses=None, channel="local"):
+    with db.session() as s:
+        st = (select(Delivery).options(selectinload(Delivery.customer), selectinload(Delivery.permit),
+                                       selectinload(Delivery.invoice))
+              .join(Customer, Delivery.customer_id == Customer.id).join(Permit, Delivery.permit_id == Permit.id)
+              .where(Permit.channel == channel))
+        if d1: st = st.where(Delivery.date >= d1)
+        if d2: st = st.where(Delivery.date <= d2)
+        if status: st = st.where(Delivery.status == status)
+        if statuses: st = st.where(Delivery.status.in_(statuses))
+        if q:
+            like = f"%{q.strip()}%"
+            st = st.where(or_(Delivery.number.like(like), Delivery.cp_number.like(like), Permit.number.like(like),
+                              Customer.name.like(like), Delivery.car.like(like), Delivery.driver.like(like)))
+        return [_delivery_row(d) for d in s.scalars(st.order_by(Delivery.id.desc()))]
+
+
+def delivery_stats(d1=None, d2=None, channel="local"):
+    with db.session() as s:
+        st = select(Delivery.status, func.count(Delivery.id)).join(Permit, Delivery.permit_id == Permit.id) \
+            .where(Permit.channel == channel, Delivery.status != D_CANCEL)
+        if d1: st = st.where(Delivery.date >= d1)
+        if d2: st = st.where(Delivery.date <= d2)
+        c = dict(s.execute(st.group_by(Delivery.status)).all())
+    return dict(total=sum(c.values()), wait=c.get(D_WAIT, 0), out=c.get(D_OUT, 0), approved=c.get(D_APPROVED, 0),
+                invoiced=c.get(D_INVOICED, 0))
+
+
+# ---------------------------------------------------------------- بوابة الأمن
+def gate_exit(ids, user_name=""):
+    n = 0
+    with db.session() as s:
+        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+            if d.status == D_WAIT:
+                d.status = D_OUT; d.exit_by = user_name; d.exit_at = dt.datetime.now(); n += 1
+        s.commit()
+    return n
+
+
+# ---------------------------------------------------------------- المراجعة
+def review_approve(ids, user_name="", notes=""):
+    n = 0
+    with db.session() as s:
+        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+            if d.status == D_OUT:
+                d.status = D_APPROVED; d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
+                if notes: d.review_notes = notes
+                n += 1
+        s.commit()
+    return n
+
+
+def review_undo(ids):
+    n = 0
+    with db.session() as s:
+        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+            if d.status == D_APPROVED:
+                d.status = D_OUT; d.reviewed_by = ""; d.reviewed_at = None; n += 1
+        s.commit()
+    return n
+
+
+# ---------------------------------------------------------------- إصدار الفواتير
+def issue_invoices(ids=None, user_name=""):
+    """فاتورة نهائية لكل إذن تسليم معتمد للفوترة — بترجّع أرقام الفواتير"""
+    out = []
+    with db.session() as s:
+        st = select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit)).where(Delivery.status == D_APPROVED)
+        if ids is not None: st = st.where(Delivery.id.in_(ids))
+        for d in s.scalars(st.order_by(Delivery.id)):
+            number, n, cnt = next_number(s); cnt.value = str(n + 1)
+            p = d.permit
+            inv = Invoice(number=number, date=dt.date.today(), customer_id=d.customer_id, warehouse_id=d.warehouse_id,
+                          payment=p.payment if p else "آجل", status="نهائية", created_by=user_name,
+                          notes=f"إذن تسليم {d.number} / إذن مخزن {d.cp_number} / تصريح {p.number if p else ''}",
+                          delivery_id=d.id, channel=p.channel if p else "local",
+                          subtotal=d.subtotal, discount=d.discount, vat=d.vat, total=d.total)
+            for l in d.lines:
+                inv.lines.append(InvoiceLine(line_no=l.line_no, item_id=l.item_id, code=l.code,
+                                             gs1=(s.get(Item, l.item_id).gs1 if l.item_id else ""),
+                                             description=l.description, size=l.size, sorting=l.sorting, color=l.color,
+                                             tone=l.tone, boxes=l.boxes, qty=l.qty, unit_price=l.unit_price,
+                                             discount_pct=l.discount_pct, net=l.net, vat_rate=l.vat_rate, vat=l.vat,
+                                             total=l.total))
+            s.add(inv); s.flush()
+            d.invoice_id = inv.id; d.status = D_INVOICED
+            out.append(number)
+            s.flush()
+        s.commit()
+    return out
+
+
+# ====================================================================== استعلام منصرف الأصناف
+def items_inquiry(item_q="", d1=None, d2=None, q="", sorting="", status="", channel="local"):
+    with db.session() as s:
+        st = (select(DeliveryLine, Delivery, Customer.name, Permit.number)
+              .join(Delivery, DeliveryLine.delivery_id == Delivery.id)
+              .join(Customer, Delivery.customer_id == Customer.id).join(Permit, Delivery.permit_id == Permit.id)
+              .where(Delivery.status != D_CANCEL, Permit.channel == channel))
+        if item_q:
+            like = f"%{item_q.strip()}%"
+            st = st.where(or_(DeliveryLine.code.like(like), DeliveryLine.description.like(like)))
+        if d1: st = st.where(Delivery.date >= d1)
+        if d2: st = st.where(Delivery.date <= d2)
+        if sorting: st = st.where(DeliveryLine.sorting == sorting)
+        if status: st = st.where(Delivery.status == status)
+        if q:
+            like = f"%{q.strip()}%"
+            st = st.where(or_(Customer.name.like(like), Delivery.number.like(like), Delivery.car.like(like),
+                              Delivery.cp_number.like(like), Permit.number.like(like)))
+        rows = []
+        for l, d, cname, pnum in s.execute(st.order_by(Delivery.id.desc(), DeliveryLine.line_no)):
+            rows.append(dict(de=d.number, cp=d.cp_number, pe=pnum, customer=cname, code=l.code, name=l.description,
+                             size=l.size, sorting=l.sorting, color=l.color, tone=l.tone, m_per_box=l.m_per_box,
+                             boxes=l.boxes, qty=l.qty, status=d.status, date=d.date,
+                             at=d.exit_at or d.created_at, by=d.exit_by or d.created_by))
+    stats = dict(meters=r2(sum(r["qty"] for r in rows)), boxes=r2(sum(r["boxes"] for r in rows)),
+                 deliveries=len({r["de"] for r in rows}), customers=len({r["customer"] for r in rows}), lines=len(rows))
+    return rows, stats
+
+
+# ====================================================================== الأصناف: كروت وتعديل الأسعار
+def item_stats():
+    with db.session() as s:
+        cnt = lambda *w: s.scalar(select(func.count(Item.id)).where(*w)) or 0
+        kinds = dict(s.execute(select(Item.kind, func.count(Item.id)).group_by(Item.kind)).all())
+    total = cnt(); active = cnt(Item.active == True)  # noqa
+    pick = lambda *keys: sum(v for k, v in kinds.items() if k and any(x in k for x in keys))
+    return dict(total=total, active=active, disabled=total - active, floors=pick("أرض", "ارض"),
+                walls=pick("حوائط", "حائط"), decor=pick("ديكور"))
+
+
+def item_filter_values():
+    with db.session() as s:
+        col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
+        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting))
+
+
+def _item_query(kind="", size="", sorting="", q="", active_only=True):
+    st = select(Item)
+    if active_only: st = st.where(Item.active == True)  # noqa
+    if kind: st = st.where(Item.kind == kind)
+    if size: st = st.where(Item.size == size)
+    if sorting: st = st.where(Item.sorting == sorting)
+    if q:
+        like = f"%{q.strip()}%"
+        st = st.where(or_(Item.code.like(like), Item.name.like(like), Item.gs1.like(like)))
+    return st
+
+
+METHODS = {"inc": "زيادة مبلغ", "dec": "تخفيض مبلغ", "inc_pct": "زيادة نسبة %", "dec_pct": "تخفيض نسبة %", "set": "سعر جديد مباشر"}
+
+
+def new_price(old, method, value):
+    v = _f(value)
+    if method == "inc": return r2(old + v)
+    if method == "dec": return r2(max(old - v, 0))
+    if method == "inc_pct": return r2(old * (1 + v / 100))
+    if method == "dec_pct": return r2(max(old * (1 - v / 100), 0))
+    if method == "set": return r2(v)
+    raise ValueError("طريقة التعديل مش معروفة")
+
+
+def price_preview(method, value, kind="", size="", sorting="", q="", limit=None):
+    if method not in METHODS: raise ValueError("اختار طريقة التعديل")
+    if _f(value) <= 0 and method != "set": raise ValueError("اكتب قيمة التعديل")
+    with db.session() as s:
+        st = _item_query(kind, size, sorting, q).order_by(Item.code)
+        items = s.scalars(st.limit(limit) if limit else st).all()
+    return [dict(id=i.id, code=i.code, name=i.name, kind=i.kind, size=i.size, sorting=i.sorting, old=r2(i.price),
+                 new=new_price(i.price or 0, method, value)) for i in items]
+
+
+def price_apply(rows, method, value, user_name=""):
+    batch = dt.datetime.now().strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:4]
+    label = f"{METHODS.get(method, method)} {value}"
+    n = 0
+    with db.session() as s:
+        for r in rows:
+            it = s.get(Item, r["id"])
+            if not it or r2(it.price) == r2(r["new"]): continue
+            s.add(PriceLog(batch=batch, item_id=it.id, code=it.code, name=it.name, old_price=r2(it.price),
+                           new_price=r2(r["new"]), method=label, user=user_name))
+            it.price = r2(r["new"]); n += 1
+        s.commit()
+    return n, batch
+
+
+def price_log(q="", d1=None, d2=None, limit=3000):
+    with db.session() as s:
+        st = select(PriceLog)
+        if q:
+            like = f"%{q.strip()}%"
+            st = st.where(or_(PriceLog.code.like(like), PriceLog.name.like(like), PriceLog.user.like(like)))
+        if d1: st = st.where(PriceLog.at >= dt.datetime.combine(d1, dt.time.min))
+        if d2: st = st.where(PriceLog.at <= dt.datetime.combine(d2, dt.time.max))
+        return [dict(at=l.at, code=l.code, name=l.name, old=l.old_price, new=l.new_price, diff=r2(l.new_price - l.old_price),
+                     method=l.method, user=l.user, batch=l.batch)
+                for l in s.scalars(st.order_by(PriceLog.id.desc()).limit(limit))]
+
+
+def price_log_count():
+    with db.session() as s:
+        return s.scalar(select(func.count(PriceLog.id))) or 0
+
+
+# ====================================================================== أرشيف النظام القديم
+ARCHIVE_COLS = {
+    "number": ["رقم الإذن", "رقم الاذن", "الإذن", "الاذن", "إذن التسليم", "رقم إذن التسليم"],
+    "ref": ["CPF", "التصريح", "رقم التصريح", "المرجع"],
+    "customer": ["العميل", "اسم العميل"],
+    "governorate": ["المحافظة"],
+    "date": ["التاريخ", "تاريخ التسليم"],
+    "boxes": ["الكراتين", "كراتين", "عدد الكراتين"],
+    "meters": ["الأمتار", "الامتار", "م2", "متر"],
+    "before_tax": ["قبل الضريبة", "القيمة قبل الضريبة"],
+    "total": ["الإجمالي", "الاجمالي", "القيمة الإجمالية", "الإجمالي شامل الضريبة", "بعد الضريبة"],
+    "exit_status": ["حالة الخروج", "الحالة"],
+    "responsible": ["المسؤول", "المسئول"],
+}
+
+
+def archive_template():
+    return [[v[0] for v in ARCHIVE_COLS.values()]]
+
+
+def import_archive(path, replace=False):
+    rows = _rows(path)
+    if not rows: raise ValueError("الملف فاضي")
+    head = [_t(h) for h in rows[0]]
+    idx = {}
+    for key, names in ARCHIVE_COLS.items():
+        for n in names:
+            if n in head: idx[key] = head.index(n); break
+    if "number" not in idx and "customer" not in idx:
+        raise ValueError("مش لاقي عمود «رقم الإذن» أو «العميل» في أول صف")
+    g = lambda r, k: r[idx[k]] if k in idx and idx[k] < len(r) else None
+    n = 0
+    with db.session() as s:
+        if replace: s.query(ArchiveDelivery).delete()
+        for r in rows[1:]:
+            if not any(v not in (None, "") for v in r): continue
+            s.add(ArchiveDelivery(number=_t(g(r, "number")), ref=_t(g(r, "ref")), customer=_t(g(r, "customer")),
+                                  governorate=_t(g(r, "governorate")), date=_date(g(r, "date")),
+                                  boxes=_f(g(r, "boxes")), meters=_f(g(r, "meters")), before_tax=_f(g(r, "before_tax")),
+                                  total=_f(g(r, "total")), exit_status=_t(g(r, "exit_status")),
+                                  responsible=_t(g(r, "responsible"))))
+            n += 1
+        s.commit()
+    return n
+
+
+def archive_list(q="", d1=None, d2=None, customer="", governorate="", limit=2000):
+    with db.session() as s:
+        st = select(ArchiveDelivery)
+        if q:
+            like = f"%{q.strip()}%"
+            st = st.where(or_(ArchiveDelivery.number.like(like), ArchiveDelivery.ref.like(like),
+                              ArchiveDelivery.customer.like(like)))
+        if d1: st = st.where(ArchiveDelivery.date >= d1)
+        if d2: st = st.where(ArchiveDelivery.date <= d2)
+        if customer: st = st.where(ArchiveDelivery.customer == customer)
+        if governorate: st = st.where(ArchiveDelivery.governorate == governorate)
+        sq = st.subquery()
+        agg = s.execute(select(func.count(sq.c.id), func.coalesce(func.sum(sq.c.boxes), 0),
+                               func.coalesce(func.sum(sq.c.meters), 0), func.coalesce(func.sum(sq.c.total), 0))).one()
+        out_cnt = s.scalar(select(func.count()).select_from(st.where(ArchiveDelivery.exit_status.like("%خرج%")).subquery())) or 0
+        rows = [dict(number=a.number, ref=a.ref, customer=a.customer, governorate=a.governorate, date=a.date,
+                     boxes=a.boxes, meters=a.meters, before_tax=a.before_tax, total=a.total, exit_status=a.exit_status,
+                     responsible=a.responsible)
+                for a in s.scalars(st.order_by(ArchiveDelivery.date.desc(), ArchiveDelivery.id.desc()).limit(limit))]
+    return rows, dict(count=agg[0], boxes=r2(agg[1]), meters=r2(agg[2]), total=r2(agg[3]), out=out_cnt)
+
+
+def archive_filter_values():
+    with db.session() as s:
+        col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
+        return dict(customers=col(ArchiveDelivery.customer), governorates=col(ArchiveDelivery.governorate))

@@ -17,6 +17,9 @@ from .stock_page import StockPage
 from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
+from .permits_page import PermitsPage, ApprovalPage
+from .deliveries_page import WarehousePage, SecurityPage, ReviewPage
+from .extra_pages import InquiryPage, PricesPage, ArchivePage, CashSalesPage, ExportSalesPage
 
 DEV_NAME = "محمد حازم نوار"
 
@@ -183,8 +186,16 @@ class Dashboard(QWidget):
 
 
 # ------------------------------------------------------------------ النافذة الرئيسية
-NAV = [("الرئيسية", "home"), ("فواتير المبيعات", "invoice"), ("المرتجعات", "return"), ("العملاء", "users2"), ("الأصناف", "box"),
-       ("أرصدة المخزون", "stock"), ("الفواتير الإلكترونية", "send"), ("التقارير", "report"), ("حسابات الضرائب", "tax"), ("المستخدمين والصلاحيات", "user"), ("الإعدادات", "settings")]
+NAV = [
+    (None, [("الرئيسية", "home")]),
+    ("المبيعات المحلية (آجل)", [("تصاريح البيع", "permit"), ("اعتماد التصاريح", "approve"), ("المخزن: الصرف والتسليم", "truck"),
+                                 ("بوابة الأمن", "gate"), ("مراجعة إذون التسليم", "review"), ("فواتير المبيعات", "invoice"),
+                                 ("المرتجعات", "return"), ("استعلام منصرف الأصناف", "search"), ("أرشيف النظام القديم", "archive")]),
+    ("النقدي والتصدير", [("المبيعات النقدية", "cash"), ("مبيعات التصدير", "globe")]),
+    ("الأصناف والعملاء", [("الوكلاء والعملاء", "users2"), ("دليل الأصناف", "box"), ("تعديل أسعار الأصناف", "tag"), ("أرصدة المخزون", "stock")]),
+    ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
+    ("الإدارة", [("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("الإعدادات", "settings")]),
+]
 
 
 class MainWindow(QMainWindow):
@@ -200,23 +211,46 @@ class MainWindow(QMainWindow):
         lg.setAlignment(Qt.AlignCenter); sl.addWidget(lg); sl.addSpacing(16)
 
         inv_ok = sv.can(user, "inv_view") or sv.can(user, "inv_edit")
-        allowed = {"الرئيسية": True, "فواتير المبيعات": inv_ok, "المرتجعات": inv_ok, "العملاء": True, "الأصناف": True, "أرصدة المخزون": True,
+        c = lambda *p: any(sv.can(user, x) for x in p)
+        allowed = {"الرئيسية": True, "تصاريح البيع": c("permits", "permit_approve", "warehouse_issue", "inv_view"),
+                   "اعتماد التصاريح": c("permit_approve"), "المخزن: الصرف والتسليم": c("warehouse_issue"), "بوابة الأمن": c("security_gate"),
+                   "مراجعة إذون التسليم": c("delivery_review", "invoice_issue"), "فواتير المبيعات": inv_ok, "المرتجعات": inv_ok,
+                   "استعلام منصرف الأصناف": c("inquiry", "reports", "warehouse_issue"), "أرشيف النظام القديم": c("inv_view", "reports"),
+                   "المبيعات النقدية": c("cash_sales"), "مبيعات التصدير": c("export_sales"),
+                   "الوكلاء والعملاء": True, "دليل الأصناف": True, "تعديل أسعار الأصناف": c("price_bulk"), "أرصدة المخزون": True,
                    "الفواتير الإلكترونية": inv_ok, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الإعدادات": sv.can(user, "settings")}
-        classes = {"الرئيسية": lambda u: Dashboard(u, self), "فواتير المبيعات": InvoicesPage, "المرتجعات": ReturnsPage, "العملاء": CustomersPage,
-                   "الأصناف": ItemsPage, "أرصدة المخزون": StockPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage, "حسابات الضرائب": EtaAccountsPage,
+        classes = {"الرئيسية": lambda u: Dashboard(u, self), "تصاريح البيع": PermitsPage, "اعتماد التصاريح": ApprovalPage,
+                   "المخزن: الصرف والتسليم": WarehousePage, "بوابة الأمن": SecurityPage, "مراجعة إذون التسليم": ReviewPage,
+                   "فواتير المبيعات": InvoicesPage, "المرتجعات": ReturnsPage, "استعلام منصرف الأصناف": InquiryPage, "أرشيف النظام القديم": ArchivePage,
+                   "المبيعات النقدية": CashSalesPage, "مبيعات التصدير": ExportSalesPage, "الوكلاء والعملاء": CustomersPage,
+                   "دليل الأصناف": ItemsPage, "تعديل أسعار الأصناف": PricesPage, "أرصدة المخزون": StockPage,
+                   "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage, "حسابات الضرائب": EtaAccountsPage,
                    "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
-        for name, ic in NAV:
-            if not allowed[name]: continue
-            w = classes[name](user); self.stack.addWidget(w)
-            if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
-            b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(20, 20)); b.setCheckable(True)
-            b.setLayoutDirection(Qt.RightToLeft); sl.addWidget(b); self.group.addButton(b); self.pages[name] = w; self.buttons[name] = b
-            b.clicked.connect(lambda _=False, n=name: self.go(n))
+        navw = QWidget(); navw.setStyleSheet("background:transparent"); nl = QVBoxLayout(navw); nl.setContentsMargins(0, 0, 0, 0); nl.setSpacing(2)
+        sc = QScrollArea(); sc.setWidget(navw); sc.setWidgetResizable(True); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sc.setStyleSheet("QScrollArea{background:transparent;border:none} QScrollBar:vertical{width:6px;background:transparent} "
+                         "QScrollBar::handle:vertical{background:#1E3A5F;border-radius:3px}")
+        sl.addWidget(sc, 1)
+        for head, entries in NAV:
+            shown = [(n, ic) for n, ic in entries if allowed.get(n)]
+            if not shown: continue
+            if head:
+                hl = QLabel(head); hl.setStyleSheet("color:#5EEAD4;font-size:8.5pt;font-weight:bold;padding:10px 14px 2px 0;background:transparent")
+                nl.addWidget(hl)
+            for name, ic in shown:
+                w = classes[name](user); self.stack.addWidget(w)
+                if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
+                b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(18, 18)); b.setCheckable(True)
+                b.setLayoutDirection(Qt.RightToLeft); nl.addWidget(b); self.group.addButton(b); self.pages[name] = w; self.buttons[name] = b
+                b.clicked.connect(lambda _=False, n=name: self.go(n))
+        nl.addStretch()
+        # أسماء قديمة (البحث من الرئيسية وغيره)
+        for old_name, new_name in (("العملاء", "الوكلاء والعملاء"), ("الأصناف", "دليل الأصناف")):
+            if new_name in self.pages: self.pages[old_name] = self.pages[new_name]; self.buttons[old_name] = self.buttons[new_name]
         if not sv.single_warehouse():           # المخازن بتظهر بس لو فيه أكتر من مخزن
             w = WarehousesPage(user); self.stack.addWidget(w); self.pages["المخازن"] = w
-        sl.addStretch()
 
         # ---- كارت الضرائب
         ec = QFrame(); ec.setObjectName("sidecard"); el = QVBoxLayout(ec); el.setContentsMargins(14, 12, 14, 12); el.setSpacing(4)

@@ -233,6 +233,10 @@ def set_status(invoice_id, status, user_name=""):
         inv.status = status; s.flush()
         if status == "نهائية" and not was_final: _post_stock(s, inv, user_name)
         if status == "ملغاة" and was_final: _post_stock(s, inv, user_name, reverse=True)
+        if status == "ملغاة" and inv.delivery_id:          # الإذن يرجع "معتمد للفوترة" عشان يتفوتر تاني
+            from .models import Delivery
+            d = s.get(Delivery, inv.delivery_id)
+            if d and d.invoice_id == inv.id: d.status = "معتمد للفوترة"; d.invoice_id = None
         s.commit()
 
 
@@ -359,6 +363,7 @@ def default_warehouse_id(s):
 
 def _post_stock(s, inv, user_name="", reverse=False):
     """الفاتورة النهائية بتخصم من المخزن، والمرتجع بيرجّع للمخزن، والإلغاء بيعكس الحركة"""
+    if getattr(inv, "delivery_id", None): return      # المخزون اتخصم وقت إذن المخزن
     sign = -1 if inv.kind == "sale" else 1
     if reverse: sign = -sign
     kind = "إلغاء " + ("فاتورة" if inv.kind == "sale" else "مرتجع") if reverse else ("مبيعات" if inv.kind == "sale" else "مرتجع مبيعات")

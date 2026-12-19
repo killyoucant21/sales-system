@@ -1,0 +1,68 @@
+import datetime as dt
+import pytest
+from sales import db, services as sv, cycle as cy
+from sales.models import Customer, Item
+
+
+@pytest.fixture()
+def env(tmp_path):
+    db.init("sqlite:///" + str(tmp_path / "t.db"))
+    with db.session() as s:
+        c = Customer(name="احمد عبد العزيز", governorate="القاهرة", credit_limit=100000); s.add(c)
+        i1 = Item(code="F31", name="فاشون 106", size="60.5x60.5", sorting="تجاري", kind="أرضيات", meters_per_box=1.46, price=100)
+        i2 = Item(code="V11", name="6064", size="60x60", sorting="أول", kind="حوائط", meters_per_box=1.44, price=200)
+        s.add_all([i1, i2]); s.commit()
+        cid, a, b = c.id, i1.id, i2.id
+    sv.add_stock_move(a, 1, 1000, 700, kind="رصيد افتتاحي")
+    return cid, a, b
+
+
+def test_full_cycle(env):
+    cid, a, b = env
+    pid = cy.save_permit(dict(customer_id=cid), [dict(code="F31", boxes=315, tone="A56"), dict(code="V11", boxes=10)], "sales")
+    p = cy.get_permit(pid)
+    assert p.number == "Pe-1" and p.lines[0].qty == 459.9 and p.meters == 474.3
+    assert p.total == round((459.9 * 100 + 14.4 * 200) * 1.14, 2)
+    with pytest.raises(ValueError): cy.create_delivery(pid, {p.lines[0].id: 5})   # لسه مش معتمد
+    cy.submit_permits([pid]); assert cy.approve_permits([pid], "acc") == 1
+    _, rem = cy.permit_remaining(pid)
+    did = cy.create_delivery(pid, {rem[0]["id"]: 100}, "store", car="ن ب 123")
+    d = cy.get_delivery(did)
+    assert d.number == "De-1" and d.cp_number == "CP-1" and d.lines[0].qty == 146.0
+    assert cy.get_permit(pid).status == cy.P_PARTIAL
+    assert sv.item_balance(a) == pytest.approx(1000 - 146)
+    with pytest.raises(ValueError): cy.create_delivery(pid, {rem[0]["id"]: 300})
+    did2 = cy.create_delivery(pid, {rem[0]["id"]: 215, rem[1]["id"]: 10}, "store")
+    assert cy.get_permit(pid).status == cy.P_DONE
+    assert cy.get_delivery(did2).lines[0].qty == round(459.9 - 146, 2)
+    cy.cancel_delivery(did2)
+    assert cy.get_permit(pid).status == cy.P_PARTIAL and sv.item_balance(a) == pytest.approx(854)
+    # الأمن ← المراجعة ← الفاتورة
+    assert cy.review_approve([did]) == 0           # لسه مخرجتش
+    assert cy.gate_exit([did], "gate") == 1
+    assert cy.review_approve([did], "rev") == 1
+    nums = cy.issue_invoices(None, "acc")
+    assert nums == ["A-1"]
+    d = cy.get_delivery(did); assert d.status == cy.D_INVOICED and d.invoice.number == "A-1"
+    assert sv.item_balance(a) == pytest.approx(854)          # مفيش خصم تاني
+    assert sv.customer_balance(cid)["balance"] == d.total
+    sv.set_status(d.invoice_id, "ملغاة")
+    assert cy.get_delivery(did).status == cy.D_APPROVED and sv.item_balance(a) == pytest.approx(854)
+    rows, st = cy.items_inquiry("F31")
+    assert st["boxes"] == 100 and st["deliveries"] == 1
+    assert cy.delivery_stats()["approved"] == 1
+
+
+def test_prices_and_reject(env):
+    cid, a, b = env
+    pv = cy.price_preview("inc_pct", 10, kind="أرضيات")
+    assert len(pv) == 1 and pv[0]["new"] == 110
+    n, _ = cy.price_apply(pv, "inc_pct", 10, "boss"); assert n == 1
+    assert cy.price_log()[0]["old"] == 100 and cy.price_log_count() == 1
+    pid = cy.save_permit(dict(customer_id=cid), [dict(code="F31", boxes=1)], submit=True)
+    assert cy.get_permit(pid).lines[0].unit_price == 110
+    cy.reject_permit(pid, "السعر غلط")
+    assert cy.get_permit(pid).status == cy.P_REJECTED
+    cy.save_permit(dict(customer_id=cid), [dict(code="F31", boxes=2)], permit_id=pid)
+    cy.delete_permit(pid)
+    st = cy.item_stats(); assert st["floors"] == 1 and st["walls"] == 1

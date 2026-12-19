@@ -101,6 +101,9 @@ class Invoice(Base):
     eta_error: Mapped[str] = mapped_column(Text, default="")
     eta_env: Mapped[str] = mapped_column(String(10), default="")              # prod / preprod
     eta_sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    # فاتورة طالعة من إذن تسليم (الدورة المستندية) — المخزون اتخصم وقت إذن المخزن، فمش بيتخصم تاني
+    delivery_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(10), default="local")        # local / cash / export
 
     customer: Mapped[Customer] = relationship()
     warehouse: Mapped[Warehouse | None] = relationship()
@@ -121,6 +124,7 @@ class InvoiceLine(Base):
     size: Mapped[str] = mapped_column(String(30), default="")
     sorting: Mapped[str] = mapped_column(String(20), default="")
     color: Mapped[str] = mapped_column(String(60), default="")
+    tone: Mapped[str] = mapped_column(String(30), default="")
     boxes: Mapped[float] = mapped_column(Float, default=0)
     qty: Mapped[float] = mapped_column(Float, default=0)                # بالمتر المربع
     unit_price: Mapped[float] = mapped_column(Float, default=0)
@@ -150,3 +154,158 @@ class StockMove(Base):
 
     item: Mapped[Item] = relationship()
     warehouse: Mapped[Warehouse] = relationship()
+
+
+# ====================================================================== الدورة المستندية للمبيعات المحلية
+# تصريح بيع (Pe) ← اعتماد الحسابات ← إذن مخزن (CP) + إذن تسليم (De) ← خروج من بوابة الأمن ← مراجعة ← فاتورة
+class Permit(Base):
+    __tablename__ = "permits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # Pe-4116
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(10), default="local")               # local / cash / export
+    payment: Mapped[str] = mapped_column(String(10), default="آجل")
+    # مسودة / بانتظار الاعتماد / معتمد / مرفوض / مصروف جزئي / مصروف بالكامل / ملغى
+    status: Mapped[str] = mapped_column(String(20), default="مسودة", index=True)
+    notes: Mapped[str] = mapped_column(String(400), default="")
+    subtotal: Mapped[float] = mapped_column(Float, default=0)
+    discount: Mapped[float] = mapped_column(Float, default=0)
+    vat: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    meters: Mapped[float] = mapped_column(Float, default=0)
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    submitted_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    approved_by: Mapped[str] = mapped_column(String(60), default="")
+    approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    reject_reason: Mapped[str] = mapped_column(String(300), default="")
+
+    customer: Mapped[Customer] = relationship()
+    lines: Mapped[list["PermitLine"]] = relationship(back_populates="permit", cascade="all, delete-orphan",
+                                                     order_by="PermitLine.line_no")
+
+
+class PermitLine(Base):
+    __tablename__ = "permit_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    permit_id: Mapped[int] = mapped_column(ForeignKey("permits.id"), index=True)
+    line_no: Mapped[int] = mapped_column(Integer, default=1)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("items.id"), nullable=True)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    description: Mapped[str] = mapped_column(String(300), default="")
+    size: Mapped[str] = mapped_column(String(30), default="")
+    sorting: Mapped[str] = mapped_column(String(20), default="")
+    color: Mapped[str] = mapped_column(String(60), default="")
+    tone: Mapped[str] = mapped_column(String(30), default="")
+    m_per_box: Mapped[float] = mapped_column(Float, default=0)
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)                 # م2
+    unit_price: Mapped[float] = mapped_column(Float, default=0)
+    discount_pct: Mapped[float] = mapped_column(Float, default=0)
+    net: Mapped[float] = mapped_column(Float, default=0)
+    vat_rate: Mapped[float] = mapped_column(Float, default=14)
+    vat: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)
+    delivered_boxes: Mapped[float] = mapped_column(Float, default=0)
+    delivered_qty: Mapped[float] = mapped_column(Float, default=0)
+
+    permit: Mapped[Permit] = relationship(back_populates="lines")
+    item: Mapped[Item | None] = relationship()
+
+
+class Delivery(Base):
+    """إذن المخزن (CP) وإذن التسليم (De) — اتنين أرقام لنفس الصرفة"""
+    __tablename__ = "deliveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # De-3070
+    cp_number: Mapped[str] = mapped_column(String(30), default="", index=True)      # CP-3096
+    permit_id: Mapped[int] = mapped_column(ForeignKey("permits.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    warehouse_id: Mapped[int | None] = mapped_column(ForeignKey("warehouses.id"), nullable=True)
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    car: Mapped[str] = mapped_column(String(60), default="")
+    driver: Mapped[str] = mapped_column(String(100), default="")
+    driver_phone: Mapped[str] = mapped_column(String(40), default="")
+    notes: Mapped[str] = mapped_column(String(400), default="")
+    # بانتظار الخروج / خرجت / معتمد للفوترة / تمت الفوترة / ملغى
+    status: Mapped[str] = mapped_column(String(20), default="بانتظار الخروج", index=True)
+    subtotal: Mapped[float] = mapped_column(Float, default=0)
+    discount: Mapped[float] = mapped_column(Float, default=0)
+    vat: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    meters: Mapped[float] = mapped_column(Float, default=0)
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    exit_by: Mapped[str] = mapped_column(String(60), default="")
+    exit_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    reviewed_by: Mapped[str] = mapped_column(String(60), default="")
+    reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    review_notes: Mapped[str] = mapped_column(String(300), default="")
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"), nullable=True)
+
+    permit: Mapped[Permit] = relationship()
+    customer: Mapped[Customer] = relationship()
+    invoice: Mapped[Invoice | None] = relationship(foreign_keys=[invoice_id])
+    lines: Mapped[list["DeliveryLine"]] = relationship(back_populates="delivery", cascade="all, delete-orphan",
+                                                       order_by="DeliveryLine.line_no")
+
+
+class DeliveryLine(Base):
+    __tablename__ = "delivery_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    delivery_id: Mapped[int] = mapped_column(ForeignKey("deliveries.id"), index=True)
+    permit_line_id: Mapped[int | None] = mapped_column(ForeignKey("permit_lines.id"), nullable=True)
+    line_no: Mapped[int] = mapped_column(Integer, default=1)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("items.id"), nullable=True, index=True)
+    code: Mapped[str] = mapped_column(String(40), default="", index=True)
+    description: Mapped[str] = mapped_column(String(300), default="")
+    size: Mapped[str] = mapped_column(String(30), default="")
+    sorting: Mapped[str] = mapped_column(String(20), default="")
+    color: Mapped[str] = mapped_column(String(60), default="")
+    tone: Mapped[str] = mapped_column(String(30), default="")
+    m_per_box: Mapped[float] = mapped_column(Float, default=0)
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    unit_price: Mapped[float] = mapped_column(Float, default=0)
+    discount_pct: Mapped[float] = mapped_column(Float, default=0)
+    net: Mapped[float] = mapped_column(Float, default=0)
+    vat_rate: Mapped[float] = mapped_column(Float, default=14)
+    vat: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)
+
+    delivery: Mapped[Delivery] = relationship(back_populates="lines")
+
+
+class PriceLog(Base):
+    """سجل تعديل الأسعار"""
+    __tablename__ = "price_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+    batch: Mapped[str] = mapped_column(String(40), default="", index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
+    code: Mapped[str] = mapped_column(String(40), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    old_price: Mapped[float] = mapped_column(Float, default=0)
+    new_price: Mapped[float] = mapped_column(Float, default=0)
+    method: Mapped[str] = mapped_column(String(80), default="")
+    user: Mapped[str] = mapped_column(String(60), default="")
+
+
+class ArchiveDelivery(Base):
+    """أرشيف إذون التسليم من النظام القديم (للعرض والطباعة بس)"""
+    __tablename__ = "archive_deliveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(40), default="", index=True)
+    ref: Mapped[str] = mapped_column(String(40), default="")              # CPF / التصريح
+    customer: Mapped[str] = mapped_column(String(200), default="", index=True)
+    governorate: Mapped[str] = mapped_column(String(60), default="")
+    date: Mapped[dt.date | None] = mapped_column(Date, nullable=True, index=True)
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    meters: Mapped[float] = mapped_column(Float, default=0)
+    before_tax: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)
+    exit_status: Mapped[str] = mapped_column(String(30), default="")
+    responsible: Mapped[str] = mapped_column(String(100), default="")

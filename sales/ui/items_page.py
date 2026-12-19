@@ -89,8 +89,10 @@ class ItemsPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user
         v = QVBoxLayout(self)
-        h = QHBoxLayout(); h.addWidget(theme.title("الأصناف (الكتالوج)")); h.addStretch()
+        h = QHBoxLayout(); h.addWidget(theme.title("دليل أصناف المبيعات")); h.addStretch()
         self.count = QLabel(""); self.count.setObjectName("hint"); h.addWidget(self.count); v.addLayout(h)
+        from .cycle_widgets import Kpis
+        self.kpis = Kpis(6); v.addWidget(self.kpis)
         bar = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث: كود / اسم / باركود / مقاس / لون ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
@@ -116,6 +118,10 @@ class ItemsPage(QWidget):
         if self.no_gs1.isChecked(): rows = [r for r in rows if not (r[2] or "").strip()]
         self.model.beginResetModel(); self.model.rows = rows; self.model.endResetModel()
         self.count.setText(f"{len(self.model.rows):,} صنف")
+        from .. import cycle as cy
+        st = cy.item_stats()
+        self.kpis.set([("إجمالي الأصناف", st["total"], "#0F172A"), ("أصناف نشطة", st["active"], theme.GREEN), ("أصناف موقوفة", st["disabled"], theme.RED),
+                       ("أرضيات", st["floors"], "#1D4ED8"), ("حوائط", st["walls"], "#7C3AED"), ("ديكور", st["decor"], theme.AMBER)])
 
     def _sel(self):
         i = self.table.currentIndex()

@@ -1,0 +1,173 @@
+"""عناصر مشتركة لشاشات الدورة المستندية: شريط العنوان الكحلي، كروت الأرقام، الجداول، الفلاتر، وطباعة المستندات."""
+import datetime as dt, html
+from PySide6.QtCore import Qt, QDate
+from PySide6.QtGui import QColor, QBrush
+from PySide6.QtWidgets import (QWidget, QFrame, QHBoxLayout, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
+                               QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView)
+from .. import services as sv
+from . import theme
+
+STATUS_STYLE = {
+    "مسودة": ("#F1F5F9", "#475569"), "بانتظار الاعتماد": ("#FEF3C7", "#B45309"), "معتمد": ("#D1FAE5", "#047857"),
+    "مرفوض": ("#FEE2E2", "#B91C1C"), "مصروف جزئي": ("#DBEAFE", "#1D4ED8"), "مصروف بالكامل": ("#E0E7FF", "#3730A3"),
+    "ملغى": ("#FEE2E2", "#B91C1C"), "بانتظار الخروج": ("#FEF3C7", "#B45309"), "خرجت": ("#D1FAE5", "#047857"),
+    "معتمد للفوترة": ("#CCFBF1", "#115E59"), "بانتظار المراجعة": ("#FEF3C7", "#B45309"), "تمت الفوترة": ("#E0E7FF", "#3730A3"),
+}
+
+
+def banner(title, subtitle="", buttons=(), color=None):
+    f = QFrame(); f.setObjectName("banner")
+    if color: f.setStyleSheet(f"QFrame#banner{{background:{color}}}")
+    h = QHBoxLayout(f); h.setContentsMargins(24, 16, 24, 16)
+    v = QVBoxLayout(); v.setSpacing(2)
+    t = QLabel(title); t.setStyleSheet("color:white;font-size:16pt;font-weight:bold;background:transparent"); v.addWidget(t)
+    if subtitle:
+        s = QLabel(subtitle); s.setStyleSheet("color:#CBD5E1;background:transparent"); s.setWordWrap(True); v.addWidget(s)
+    h.addLayout(v, 1)
+    for b in buttons:
+        if b is not None: b.setMinimumHeight(42); h.addWidget(b)
+    return f
+
+
+class Kpis(QWidget):
+    """صف كروت أرقام: set([(العنوان, القيمة, اللون), ...])"""
+    def __init__(self, n):
+        super().__init__(); self.setStyleSheet("background:transparent")
+        h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(12); self.cards = []
+        for _ in range(n):
+            f = QFrame(); f.setObjectName("kpi"); v = QVBoxLayout(f); v.setContentsMargins(16, 12, 16, 12); v.setSpacing(2)
+            val = QLabel("0"); val.setStyleSheet("font-size:17pt;font-weight:bold;background:transparent")
+            lbl = QLabel(""); lbl.setStyleSheet(f"color:{theme.MUTED};background:transparent"); lbl.setWordWrap(True)
+            v.addWidget(val); v.addWidget(lbl); h.addWidget(f, 1); self.cards.append((f, val, lbl))
+
+    def set(self, items):
+        for (f, val, lbl), (t, v, color) in zip(self.cards, items):
+            val.setText(v if isinstance(v, str) else (f"{v:,.2f}" if isinstance(v, float) and v % 1 else f"{v:,.0f}"))
+            val.setStyleSheet(f"font-size:17pt;font-weight:bold;background:transparent;color:{color}")
+            lbl.setText(t)
+            f.setStyleSheet(f"QFrame#kpi{{background:white;border:1px solid {theme.BORDER};border-right:5px solid {color};border-radius:14px}}")
+
+
+def table(headers, widths=(), multi=True):
+    t = QTableWidget(0, len(headers)); t.setHorizontalHeaderLabels(headers)
+    t.setAlternatingRowColors(True); t.setSelectionBehavior(QAbstractItemView.SelectRows)
+    t.setEditTriggers(QAbstractItemView.NoEditTriggers); t.verticalHeader().setVisible(False)
+    t.verticalHeader().setDefaultSectionSize(36)
+    t.setSelectionMode(QAbstractItemView.ExtendedSelection if multi else QAbstractItemView.SingleSelection)
+    t.horizontalHeader().setStretchLastSection(True)
+    for i, w in enumerate(widths): t.setColumnWidth(i, w)
+    return t
+
+
+def cell(text, align=Qt.AlignCenter, bold=False, color=None, bg=None):
+    it = QTableWidgetItem("" if text is None else str(text)); it.setTextAlignment(align)
+    if bold: f = it.font(); f.setBold(True); it.setFont(f)
+    if color: it.setForeground(QBrush(QColor(color)))
+    if bg: it.setBackground(QBrush(QColor(bg)))
+    return it
+
+
+def status_cell(status):
+    bg, fg = STATUS_STYLE.get(status, ("#F1F5F9", "#475569"))
+    return cell("● " + str(status), bold=True, color=fg, bg=bg)
+
+
+def fill(t, rows, cols, id_key="id"):
+    """cols: [(key أو دالة, نوع)] — النوع: "" نص / "m" فلوس / "n" رقم / "d" تاريخ / "t" وقت / "s" حالة / "r" نص يمين"""
+    t.setSortingEnabled(False); t.setRowCount(len(rows))
+    for r, row in enumerate(rows):
+        for c, (key, kind) in enumerate(cols):
+            v = key(row) if callable(key) else row.get(key)
+            if kind == "s": it = status_cell(v or "")
+            elif kind == "m": it = cell(f"{v or 0:,.2f}")
+            elif kind == "n": it = cell(f"{v or 0:,.2f}".rstrip("0").rstrip(".") if v else "0")
+            elif kind == "d": it = cell(f"{v:%Y-%m-%d}" if v else "")
+            elif kind == "t": it = cell(f"{v:%Y-%m-%d  %H:%M}" if v else "")
+            elif kind == "r": it = cell(v, Qt.AlignVCenter | Qt.AlignRight)
+            elif kind == "b": it = cell(v, bold=True, color=theme.PRIMARY_L)
+            else: it = cell(v)
+            t.setItem(r, c, it)
+        if t.item(r, 0) is not None: t.item(r, 0).setData(Qt.UserRole, row.get(id_key))
+
+
+def selected_ids(t):
+    rows = {i.row() for i in t.selectedIndexes()}
+    if not rows and t.currentRow() >= 0: rows = {t.currentRow()}
+    return sorted({t.item(r, 0).data(Qt.UserRole) for r in rows if t.item(r, 0)})
+
+
+def current_id(t):
+    r = t.currentRow()
+    return t.item(r, 0).data(Qt.UserRole) if r >= 0 and t.item(r, 0) else None
+
+
+def all_ids(t):
+    return [t.item(r, 0).data(Qt.UserRole) for r in range(t.rowCount()) if t.item(r, 0)]
+
+
+class DateRange(QWidget):
+    """من / إلى + «كل التواريخ»"""
+    def __init__(self, days_back=0, all_dates=False, on_change=None):
+        super().__init__(); self.setStyleSheet("background:transparent")
+        h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
+        today = QDate.currentDate()
+        self.d1 = QDateEdit(today.addDays(-days_back)); self.d2 = QDateEdit(today)
+        for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd")
+        self.all = QCheckBox("كل التواريخ"); self.all.setChecked(all_dates)
+        h.addWidget(QLabel("من")); h.addWidget(self.d1); h.addWidget(QLabel("إلى")); h.addWidget(self.d2); h.addWidget(self.all)
+        self.all.toggled.connect(self._sync); self._sync()
+        if on_change:
+            self.d1.dateChanged.connect(on_change); self.d2.dateChanged.connect(on_change); self.all.toggled.connect(on_change)
+
+    def _sync(self, *_):
+        for d in (self.d1, self.d2): d.setEnabled(not self.all.isChecked())
+
+    def today(self):
+        self.all.setChecked(False); self.d1.setDate(QDate.currentDate()); self.d2.setDate(QDate.currentDate())
+
+    def range(self):
+        if self.all.isChecked(): return None, None
+        return self.d1.date().toPython(), self.d2.date().toPython()
+
+    def text(self):
+        a, b = self.range()
+        return "كل التواريخ" if a is None else (f"يوم {a}" if a == b else f"من {a} إلى {b}")
+
+
+def combo(items, first="الكل"):
+    c = QComboBox()
+    if first is not None: c.addItem(first, "")
+    for x in items: c.addItem(x, x)
+    return c
+
+
+def search_box(placeholder, on_change=None):
+    q = QLineEdit(); q.setPlaceholderText(placeholder); q.setClearButtonEnabled(True); q.setMinimumHeight(38)
+    if on_change: q.textChanged.connect(on_change)
+    return q
+
+
+def page_layout(w):
+    v = QVBoxLayout(w); v.setSpacing(12)
+    return v
+
+
+# ---------------------------------------------------------------- طباعة المستندات (تصريح / إذن مخزن / إذن تسليم)
+def document_html(title, number, meta, head, rows, totals=(), signatures=(), note=""):
+    e = html.escape
+    company = e(sv.get_setting("company_name_ar")); tax = e(sv.get_setting("tax_id"))
+    mt = "".join(f"<tr><td style='color:#555;width:28%'>{e(a)}</td><td><b>{e(str(b or ''))}</b></td></tr>" for a, b in meta)
+    th = "".join(f"<th>{e(h)}</th>" for h in head)
+    tr = "".join("<tr>" + "".join(f"<td align='center'>{e('' if v is None else str(v))}</td>" for v in r) + "</tr>" for r in rows)
+    tt_ = "".join(f"<tr><td>{e(a)}</td><td align='left'><b>{e(str(b))}</b></td></tr>" for a, b in totals)
+    sg = "".join(f"<td align='center' style='padding-top:36px'>{e(s)}<br>.........................</td>" for s in signatures)
+    return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:10pt">
+<table width="100%"><tr><td><b style="font-size:15pt">{company}</b><br><span style="color:#555">رقم التسجيل الضريبي: {tax}</span></td>
+<td align="left"><b style="font-size:17pt;color:#0F766E">{e(title)}</b><br><b style="font-size:13pt">{e(number)}</b><br>
+<span style="color:#555">طُبع {dt.datetime.now():%Y-%m-%d %H:%M}</span></td></tr></table><hr>
+<table width="100%" cellpadding="3">{mt}</table><br>
+<table width="100%" cellspacing="0" cellpadding="5" border="1" style="border-collapse:collapse;border-color:#999">
+<thead><tr style="background:#0B1B2B;color:white">{th}</tr></thead><tbody>{tr}</tbody></table><br>
+<table width="45%" cellpadding="4" border="0">{tt_}</table>
+{f"<p style='color:#555'>{e(note)}</p>" if note else ""}
+<br><table width="100%"><tr>{sg}</tr></table></body></html>"""
