@@ -48,7 +48,8 @@ class InvoiceEditor(QDialog):
         self.b_save = theme.btn("حفظ كمسودة", "", lambda: self.save("مسودة"))
         self.b_final = theme.btn("اعتماد نهائي", "", self.finalize)
         self.b_send = theme.btn("حفظ وإرسال للضرائب", "primary", self.finalize_send); self.b_send.setIcon(icon("send", "white"))
-        for b in (self.b_xls, self.b_print, self.b_save, self.b_final, self.b_send): b.setMinimumHeight(44); hd.addWidget(b)
+        self.b_gs1h = theme.btn("تعديل GS1", "", self.edit_gs1_final); self.b_gs1h.hide()
+        for b in (self.b_gs1h, self.b_xls, self.b_print, self.b_save, self.b_final, self.b_send): b.setMinimumHeight(44); hd.addWidget(b)
         root.addLayout(hd)
 
         body = QHBoxLayout(); body.setSpacing(18); root.addLayout(body, 1)
@@ -106,7 +107,7 @@ class InvoiceEditor(QDialog):
             l = QLabel("0.00"); l.setStyleSheet("font-weight:600" + (f";color:{theme.RED}" if k == "disc" else "")); r.addWidget(l); self.lbl[k] = l; sl.addLayout(r)
         ln = QFrame(); ln.setFixedHeight(1); ln.setStyleSheet("background:#CBD5E1"); sl.addWidget(ln)
         r = QHBoxLayout(); a = QLabel("الإجمالي المستحق"); a.setStyleSheet("font-weight:bold;font-size:12pt"); r.addWidget(a); r.addStretch()
-        self.lbl["tot"] = QLabel("0.00"); self.lbl["tot"].setStyleSheet(f"font-weight:bold;font-size:17pt;color:{theme.PRIMARY}"); r.addWidget(self.lbl["tot"]); sl.addLayout(r)
+        self.lbl["tot"] = QLabel("0.00"); self.lbl["tot"].setStyleSheet(f"font-weight:bold;font-size:15pt;color:{theme.PRIMARY}"); r.addWidget(self.lbl["tot"]); sl.addLayout(r)
         self.b_send2 = theme.btn("حفظ وإرسال للضرائب", "primary", self.finalize_send); self.b_send2.setMinimumHeight(46); sl.addWidget(self.b_send2)
         side.addWidget(sf)
 
@@ -180,6 +181,7 @@ class InvoiceEditor(QDialog):
             w.setEnabled(False)
         with db.session() as s: eta = s.get(Invoice, self.inv_id).eta_status if self.inv_id else ""
         can_send = self.status == "نهائية" and eta in ("", "Invalid", "Rejected", "Error")
+        self.b_gs1h.setVisible(can_send)
         self.b_send.setEnabled(can_send); self.b_send2.setEnabled(can_send)
         if can_send: self.b_send.setText("إرسال للضرائب"); self.b_send2.setText("إرسال للضرائب")
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -278,7 +280,7 @@ class InvoiceEditor(QDialog):
         self.lbl["net"].setText(fmt(t["net"])); self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " ج.م")
         n = sum(1 for l in self.line_data() if l["code"].strip()); miss = [l["code"] for l in self.line_data() if l["code"].strip() and not (l.get("gs1") or "").strip()]
         self.items_title.setText(f"الأصناف  ({n} صنف)")
-        self.b_gs1.setVisible(bool(miss) and self.status == "مسودة")
+        self.b_gs1.setVisible(bool(miss) and self.status in ("مسودة", "نهائية"))
         if miss:
             self.gs1_box.setObjectName("warnnote"); self.gs1_lbl.setText("⚠ أصناف من غير كود GS1 (مش هتتبعت للضرائب): " + "، ".join(miss[:6]))
         else:
@@ -323,7 +325,17 @@ class InvoiceEditor(QDialog):
         self.c_bar.setValue(int(min(1.0, ci["balance"] / ci["limit"]) * 1000))
         self.c_warn.setText(f"⚠ بعد الفاتورة دي الرصيد ({after:,.0f}) هيعدّي حد الائتمان" if after > ci["limit"] else "")
 
+    def edit_gs1_final(self):
+        from .eta_page import edit_invoice_gs1
+        if edit_invoice_gs1(self, self.inv_id):
+            info = sv.invoice_gs1_lines(self.inv_id); m = {c: g for c, _, g in info["lines"]}
+            for r in range(self.t.rowCount()):
+                c = self.t.item(r, C_CODE).text().strip()
+                if c in m: self.rows[r]["gs1"] = m[c]
+            self.set_badge(self.status, info["eta"]); self.set_readonly(); self.totals()
+
     def fix_gs1(self):
+        if self.status != "مسودة": return self.edit_gs1_final()
         from .gs1_dialog import Gs1Dialog
         rows, seen = [], set()
         for l in self.line_data():

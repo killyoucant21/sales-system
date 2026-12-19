@@ -116,3 +116,25 @@ def test_migrate_old_database(tmp_path):
     db.init(f"sqlite:///{p}")
     with db.session() as s:
         i = s.scalar(select(Invoice)); assert i.kind == "sale" and i.eta_status == ""
+
+
+def test_gs1_fix_on_final_invoice():
+    items, cid, wid = _ids()
+    inv = sv.save_invoice(dict(date=dt.date.today(), customer_id=cid, warehouse_id=wid, status="نهائية"),
+                          [dict(item_id=items["P2"], code="P2", qty=10, unit_price=45, gs1="")], "admin")
+    assert sv.queue_eta([inv])["queued"] == 0                       # P2 مالوش GS1 لا في السطر ولا الكتالوج
+    with db.session() as s: total = s.get(Invoice, inv).total
+    assert sv.set_invoice_gs1(inv, {"P2": "6224001234608"}) == 1
+    with db.session() as s:
+        i = s.get(Invoice, inv); assert i.lines[0].gs1 == "6224001234608" and i.total == total and i.status == "نهائية"
+        assert s.get(Item, items["P2"]).gs1 == "6224001234608"     # اتحفظ في الكتالوج
+    assert sv.queue_eta([inv])["queued"] == 1
+    with pytest.raises(ValueError): sv.set_invoice_gs1(inv, {"P2": "1"})   # في الطابور: مقفول
+
+
+def test_gs1_autofill_from_catalog():
+    items, cid, wid = _ids()
+    inv = sv.save_invoice(dict(date=dt.date.today(), customer_id=cid, warehouse_id=wid, status="نهائية"),
+                          [dict(item_id=items["P1"], code="P1", qty=5, unit_price=285, gs1="")], "admin")
+    assert sv.queue_eta([inv])["queued"] == 1                       # اتكمّل من الكتالوج
+    with db.session() as s: assert s.get(Invoice, inv).lines[0].gs1 == "6224001234561"

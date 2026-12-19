@@ -509,8 +509,9 @@ def queue_eta(invoice_ids):
                 ref = inv.ref_invoice
                 if not ref or ref.eta_status != "Valid" or not ref.eta_uuid:
                     errors.append(f"{inv.number}: الفاتورة الأصلية {ref.number if ref else ''} لازم تكون Valid عند المصلحة الأول"); continue
+            _fill_gs1_from_catalog(s, inv)
             missing = [l.code for l in inv.lines if not (l.gs1 or "").strip()]
-            if missing: errors.append(f"{inv.number}: أصناف من غير كود GS1: {', '.join(missing[:5])}"); continue
+            if missing: errors.append(f"{inv.number}: أصناف من غير كود GS1: {', '.join(missing[:5])} — دوس «تعديل GS1» وكمّلها"); continue
             inv.eta_status = ETA_QUEUED; inv.eta_error = ""; ok += 1
         s.commit()
     return dict(queued=ok, errors=errors)
@@ -753,4 +754,43 @@ def set_items_gs1(mapping: dict) -> int:
             if it and g: it.gs1 = g; n += 1
         s.commit()
     _SUG = None
+    return n
+
+
+
+ETA_LOCKED = ("Valid", "Submitted", "في الانتظار", "جاري الإرسال")
+
+
+def _fill_gs1_from_catalog(s, inv):
+    """سطر من غير GS1 والكتالوج فيه كود للصنف ده: بيتكمّل لوحده (قبل الإرسال)"""
+    n = 0
+    for l in inv.lines:
+        if (l.gs1 or "").strip(): continue
+        it = s.get(Item, l.item_id) if l.item_id else s.scalar(select(Item).where(Item.code == l.code))
+        if it and (it.gs1 or "").strip(): l.gs1 = it.gs1.strip(); n += 1
+    return n
+
+
+def invoice_gs1_lines(invoice_id):
+    """[(كود, وصف, GS1)] لكل أصناف الفاتورة (من غير تكرار)"""
+    with db.session() as s:
+        inv = s.get(Invoice, invoice_id); out, seen = [], set()
+        for l in inv.lines:
+            if l.code not in seen: seen.add(l.code); out.append((l.code, " ".join(x for x in (l.description, l.size, l.sorting) if x), l.gs1 or ""))
+        return dict(number=inv.number, eta=inv.eta_status, status=inv.status, lines=out)
+
+
+def set_invoice_gs1(invoice_id, mapping: dict, save_catalog=True) -> int:
+    """بيعدّل كود GS1 بس في سطور الفاتورة (حتى لو نهائية) — الكميات والأسعار والإجمالي زي ما هم.
+    مش مسموح لو الفاتورة متبعتة أو في الطابور."""
+    with db.session() as s:
+        inv = s.get(Invoice, invoice_id)
+        if inv.eta_status in ETA_LOCKED:
+            raise ValueError(f"الفاتورة {inv.number} حالتها عند المصلحة «{inv.eta_status}» — مينفعش يتعدّل الـ GS1 بتاعها دلوقتي")
+        n = 0
+        for l in inv.lines:
+            g = mapping.get(l.code)
+            if g is not None and g != l.gs1: l.gs1 = g; n += 1
+        s.commit()
+    if save_catalog: set_items_gs1(mapping)
     return n

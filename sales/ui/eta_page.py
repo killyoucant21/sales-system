@@ -24,6 +24,23 @@ def account_box():
     return comp, env
 
 
+def edit_invoice_gs1(parent, invoice_id):
+    """تعديل GS1 لأصناف فاتورة (حتى لو نهائية أو مرفوضة) — وبعدها عرض الإرسال"""
+    info = sv.invoice_gs1_lines(invoice_id)
+    if info["eta"] in sv.ETA_LOCKED:
+        theme.warn(parent, f"الفاتورة {info['number']} حالتها «{info['eta']}» — مينفعش تتعدّل دلوقتي"); return False
+    from .gs1_dialog import Gs1Dialog
+    d = Gs1Dialog(info["lines"], parent, f"تعديل GS1 — {info['number']}", "احفظ الأكواد في كتالوج الأصناف كمان")
+    if not d.exec() or not d.result: return False
+    try: n = sv.set_invoice_gs1(invoice_id, d.result, d.extra_checked)
+    except ValueError as e: theme.warn(parent, str(e)); return False
+    if info["status"] == "نهائية" and theme.ask(parent, f"اتعدّل GS1 في {n} سطر.\nتبعت الفاتورة {info['number']} للضرائب دلوقتي؟"):
+        r = sv.queue_eta([invoice_id])
+        if r["queued"]: theme.info(parent, "اتحطّت في طابور الإرسال — وسيط التوقيع هيبعتها.", "تم")
+        else: theme.warn(parent, "\n".join(r["errors"]))
+    return True
+
+
 class EtaPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user
@@ -56,7 +73,7 @@ class EtaPage(QWidget):
         b2 = QHBoxLayout()
         sb = theme.btn("إرسال المحدد للضرائب", "primary", self.send); sb.setIcon(icon("send", "white")); b2.addWidget(sb)
         b2.addWidget(theme.btn("إرسال كل اللي «لم ترسل»", "", self.send_all))
-        b2.addWidget(theme.btn("شيل من الانتظار", "", self.unqueue)); b2.addWidget(theme.btn("فك «جاري الإرسال»", "", self.unstick))
+        b2.addWidget(theme.btn("تعديل GS1", "", self.edit_gs1)); b2.addWidget(theme.btn("شيل من الانتظار", "", self.unqueue)); b2.addWidget(theme.btn("فك «جاري الإرسال»", "", self.unstick))
         b2.addWidget(theme.btn("فتح على بوابة المصلحة", "", self.portal)); b2.addWidget(theme.btn("تحميل PDF من المصلحة", "", self.pdf))
         b2.addStretch()
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الفواتير الإلكترونية")))
@@ -127,6 +144,11 @@ class EtaPage(QWidget):
         msg = f"اتحطّت {r['queued']} في طابور الإرسال."
         if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])
         theme.info(self, msg, "إرسال للضرائب"); self.reload()
+
+    def edit_gs1(self):
+        ds = self.selected()
+        if len(ds) != 1: theme.info(self, "اختار فاتورة واحدة"); return
+        edit_invoice_gs1(self, ds[0]["id"]); self.reload()
 
     def unqueue(self):
         n = sv.eta_cancel_queue([d["id"] for d in self.selected()]); theme.info(self, f"اتشالت {n} من الانتظار"); self.reload()
