@@ -18,6 +18,7 @@ def boss(tmp_path, monkeypatch):
     with db.session() as s:
         s.add(Customer(name="سيراميك ستورز", governorate="أسيوط", credit_limit=10000))
         s.add(Item(code="F31", name="فاشون 106", size="60.5x60.5", sorting="تجاري", kind="أرضيات", meters_per_box=1.46, price=100)); s.commit()
+    sv.add_stock_move(1, 1, 5000, 3000, kind="رصيد افتتاحي")
     for n in ("info", "warn"): monkeypatch.setattr(theme, n, lambda *a, **k: None)
     monkeypatch.setattr(theme, "ask", lambda *a, **k: False)
     sv.create_user("boss", "1234", full_name="محمد حازم", is_admin=True)
