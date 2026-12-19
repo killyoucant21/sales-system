@@ -94,25 +94,51 @@ class ItemsPage(QWidget):
         bar = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث: كود / اسم / باركود / مقاس / لون ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
+        self.no_gs1 = QCheckBox("من غير GS1 بس"); bar.addWidget(self.no_gs1)
         self.can_edit = sv.can(user, "items")
         if self.can_edit:
             bar.addWidget(theme.btn("+ صنف جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
         v.addLayout(bar)
         self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
         tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit)
+        bar2 = QHBoxLayout(); bar2.addWidget(theme.btn("نسخ GS1", "", self.copy_gs1))
+        if self.can_edit: bar2.addWidget(theme.btn("تعديل / إضافة GS1", "", self.edit_gs1))
+        bar2.addStretch(); v.insertLayout(v.indexOf(self.table), bar2)
         hd = self.table.horizontalHeader(); hd.setSectionResizeMode(QHeaderView.Interactive)
         for i, w in enumerate((150, 130, 160, 80, 70, 70, 110, 90, 90, 70)): self.table.setColumnWidth(i, w)
-        self.q.textChanged.connect(self.proxy.setFilterFixedString); self.only.toggled.connect(self.reload)
+        self.q.textChanged.connect(self.proxy.setFilterFixedString); self.only.toggled.connect(self.reload); self.no_gs1.toggled.connect(self.reload)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.doubleClicked.connect(lambda *_: self.edit())
         self.reload()
 
     def reload(self, *_):
-        self.model.beginResetModel(); self.model.rows = load_items(self.only.isChecked()); self.model.endResetModel()
+        rows = load_items(self.only.isChecked())
+        if self.no_gs1.isChecked(): rows = [r for r in rows if not (r[2] or "").strip()]
+        self.model.beginResetModel(); self.model.rows = rows; self.model.endResetModel()
         self.count.setText(f"{len(self.model.rows):,} صنف")
 
     def _sel(self):
         i = self.table.currentIndex()
         return self.model.rows[self.proxy.mapToSource(i).row()][0] if i.isValid() else None
+
+    def _sel_rows(self):
+        rs = sorted({self.proxy.mapToSource(i).row() for i in self.table.selectionModel().selectedRows()})
+        return [self.model.rows[r] for r in rs]
+
+    def copy_gs1(self):
+        rows = self._sel_rows()
+        if not rows: theme.info(self, "اختار صنف أو أكتر الأول"); return
+        from PySide6.QtWidgets import QApplication
+        QApplication.clipboard().setText("\n".join((r[2] or "") for r in rows))
+        theme.info(self, f"اتنسخ {len(rows)} كود GS1 — الصقه في أي مكان (Ctrl+V)", "نسخ")
+
+    def edit_gs1(self):
+        rows = self._sel_rows() or [r for r in self.model.rows if not (r[2] or "").strip()][:300]
+        if not rows: theme.info(self, "كل الأصناف ليها GS1 ✓ — اختار صنف لو عايز تعدّل كوده"); return
+        from .gs1_dialog import Gs1Dialog
+        d = Gs1Dialog([(r[1], f"{r[3]} {r[4]} {r[6]}".strip(), r[2]) for r in rows], self, "تعديل / إضافة GS1")
+        if d.exec() and d.result:
+            n = sv.set_items_gs1(d.result); self.reload(); theme.info(self, f"اتحفظ GS1 لـ {n} صنف", "تم")
 
     def new(self):
         if ItemDialog(self).exec(): self.reload()

@@ -715,3 +715,42 @@ def eta_cancel_queue(invoice_ids):
             inv = s.get(Invoice, iid)
             if inv.eta_status == ETA_QUEUED: inv.eta_status = ""; n += 1
         s.commit(); return n
+
+
+# ------------------------------------------------------------------ GS1
+def gs1_ok(code) -> bool:
+    import re
+    s = re.sub(r"\D", "", str(code or ""))
+    if len(s) not in (8, 12, 13, 14): return False
+    total = sum(int(d) * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(s[:-1])))
+    return (10 - total % 10) % 10 == int(s[-1])
+
+
+_SUG = None
+
+
+def gs1_suggest(code, n=4):
+    """أقرب أكواد أصناف ليها GS1 (من كتالوج البرنامج) — اقتراح بس. [(كود, GS1, اسم)]"""
+    import difflib
+    global _SUG
+    if _SUG is None:
+        with db.session() as s:
+            _SUG = {i.code.upper(): (i.code, i.gs1, f"{i.name} {i.size} {i.sorting}".strip()) for i in s.scalars(select(Item).where(Item.gs1 != ""))}
+    hit = _SUG.get(str(code).strip().upper())
+    out = [hit] if hit else []
+    for k in difflib.get_close_matches(str(code).strip().upper(), list(_SUG), n=n, cutoff=0.7):
+        if _SUG[k] not in out: out.append(_SUG[k])
+    return out[:n]
+
+
+def set_items_gs1(mapping: dict) -> int:
+    """mapping: {كود الصنف: GS1} — بيحدّث كتالوج البرنامج"""
+    global _SUG
+    n = 0
+    with db.session() as s:
+        for code, g in mapping.items():
+            it = s.scalar(select(Item).where(Item.code == code))
+            if it and g: it.gs1 = g; n += 1
+        s.commit()
+    _SUG = None
+    return n

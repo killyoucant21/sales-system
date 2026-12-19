@@ -182,7 +182,7 @@ class EtaPage(QWidget):
         r2 = QHBoxLayout()
         sb = theme.btn("إرسال المحدد", "primary", self.x_send); sb.setIcon(icon("send", "white")); r2.addWidget(sb)
         r2.addWidget(theme.btn("تحديث الحالة من المصلحة", "", self.x_refresh)); r2.addWidget(theme.btn("تحميل PDF للمقبولة", "", self.x_pdf))
-        r2.addWidget(theme.btn("فحص التوكن", "", self.x_token)); r2.addStretch()
+        r2.addWidget(theme.btn("إضافة / تعديل GS1", "", self.x_gs1)); r2.addWidget(theme.btn("فحص التوكن", "", self.x_token)); r2.addStretch()
         self.only_new = QCheckBox("حدد اللي ينفع يتبعت بس"); self.only_new.setChecked(True); r2.addWidget(self.only_new); v.addLayout(r2)
         self.xt = QTableWidget(0, 7); self.xt.setHorizontalHeaderLabels(["الرقم", "النوع", "العميل", "الإجمالي", "الحالة", "UUID", "مشاكل / ملاحظات"])
         self.xt.setSelectionBehavior(QAbstractItemView.SelectRows); self.xt.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -272,6 +272,35 @@ class EtaPage(QWidget):
         try: res = download_pdfs(self.prof(), self.x_sel() or self.invs, folder, self.L)
         except Exception as e: QApplication.restoreOverrideCursor(); theme.warn(self, str(e)); return
         QApplication.restoreOverrideCursor(); theme.info(self, f"اتنزّل {sum(1 for r in res if r['status'] == 'PDF')} ملف في:\n{folder}", "PDF")
+
+    def x_gs1(self):
+        if not self.invs: theme.info(self, "اختار ملف الفواتير الأول"); return
+        sel = self.x_sel() or self.invs
+        rows, seen = [], set()
+        for i in sel:
+            for code, desc in (i.missing or []):
+                if code not in seen: seen.add(code); rows.append((code, desc, ""))
+        if not rows:
+            from eta.gs1 import load_overrides
+            ov = load_overrides()
+            for i in sel:
+                for l in i.doc.get("invoiceLines", []):
+                    c = l.get("internalCode", "")
+                    if c and c not in seen: seen.add(c); rows.append((c, l.get("description", ""), ov.get(c) or l.get("itemCode", "")))
+            if not rows: return
+            title = "تعديل GS1 (كل أصناف المحدد)"
+        else:
+            title = "إضافة GS1 للأصناف الناقصة"
+        from .gs1_dialog import Gs1Dialog
+        d = Gs1Dialog(rows, self, title, "اكتب الأكواد في ملف الإكسيل نفسه كمان (شيت البنود)")
+        if not d.exec() or not d.result: return
+        from eta import gs1 as G
+        for c, g in d.result.items(): G.save_override(c, g)
+        sv.set_items_gs1(d.result)
+        if d.extra_checked:
+            try: self.L(f"اتكتب GS1 في {G.write_to_excel(self.file.text(), d.result)} صف في الملف")
+            except Exception as e: theme.warn(self, str(e))
+        self.L(f"اتحفظ {len(d.result)} كود GS1 (بيتفتكروا في المرات الجاية)"); self.x_load()
 
     def x_token(self):
         try: theme.info(self, eta_bridge.check_token(self.prof()), "فحص التوكن")

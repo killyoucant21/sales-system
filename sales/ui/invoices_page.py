@@ -125,7 +125,8 @@ class InvoiceEditor(QDialog):
         side.addWidget(cf)
 
         # ---------- ملاحظة GS1
-        self.gs1_box, gl = theme.card("note"); self.gs1_lbl = QLabel(""); self.gs1_lbl.setWordWrap(True); gl.addWidget(self.gs1_lbl); side.addWidget(self.gs1_box)
+        self.gs1_box, gl = theme.card("note"); self.gs1_lbl = QLabel(""); self.gs1_lbl.setWordWrap(True); gl.addWidget(self.gs1_lbl)
+        self.b_gs1 = theme.btn("إضافة GS1 للأصناف الناقصة", "", self.fix_gs1); gl.addWidget(self.b_gs1); self.b_gs1.hide(); side.addWidget(self.gs1_box)
         side.addStretch()
         self.cust.currentIndexChanged.connect(self.update_customer)
 
@@ -277,6 +278,7 @@ class InvoiceEditor(QDialog):
         self.lbl["net"].setText(fmt(t["net"])); self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " ج.م")
         n = sum(1 for l in self.line_data() if l["code"].strip()); miss = [l["code"] for l in self.line_data() if l["code"].strip() and not (l.get("gs1") or "").strip()]
         self.items_title.setText(f"الأصناف  ({n} صنف)")
+        self.b_gs1.setVisible(bool(miss) and self.status == "مسودة")
         if miss:
             self.gs1_box.setObjectName("warnnote"); self.gs1_lbl.setText("⚠ أصناف من غير كود GS1 (مش هتتبعت للضرائب): " + "، ".join(miss[:6]))
         else:
@@ -320,6 +322,20 @@ class InvoiceEditor(QDialog):
         after = ci["balance"] + (total if self.status == "مسودة" and self.pay.currentText() == "آجل" else 0)
         self.c_bar.setValue(int(min(1.0, ci["balance"] / ci["limit"]) * 1000))
         self.c_warn.setText(f"⚠ بعد الفاتورة دي الرصيد ({after:,.0f}) هيعدّي حد الائتمان" if after > ci["limit"] else "")
+
+    def fix_gs1(self):
+        from .gs1_dialog import Gs1Dialog
+        rows, seen = [], set()
+        for l in self.line_data():
+            if l["code"].strip() and not (l.get("gs1") or "").strip() and l["code"] not in seen:
+                seen.add(l["code"]); rows.append((l["code"], l["description"], ""))
+        d = Gs1Dialog(rows, self, "إضافة GS1 للأصناف الناقصة", "احفظ الكود في كتالوج الأصناف كمان (عشان يتفتكر في كل الفواتير)")
+        if not d.exec() or not d.result: return
+        for r in range(self.t.rowCount()):
+            code = self.t.item(r, C_CODE).text().strip()
+            if code in d.result: self.rows[r]["gs1"] = d.result[code]
+        if d.extra_checked: sv.set_items_gs1(d.result)
+        self.totals()
 
     def scan_add(self):
         text = self.scan.text().strip()
