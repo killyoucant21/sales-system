@@ -103,3 +103,11 @@ def test_daily_dispatch_and_whatsapp(env):
     url, phone = cy.whatsapp_link(did)
     assert phone == "201001234567" and url.startswith("https://wa.me/201001234567?text=")
     assert cy._sort_key("ثانى") == "ثاني" and cy._sort_key("تجاري") == "تجاري" and cy._sort_key("") == "أول"
+
+
+def test_alert_counts(tmp_path):
+    from sales import db, cycle as cy
+    db.init("sqlite:///" + str(tmp_path / "al.db"))
+    c = cy.alert_counts(); assert set(c) == {k for k, *_ in cy.ALERTS} and not any(c.values())
+    assert cy.alerts() == []
+    assert cy.alerts(visible_pages=set()) == []

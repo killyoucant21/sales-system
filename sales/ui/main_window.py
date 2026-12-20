@@ -1,10 +1,10 @@
 """الشاشة الرئيسية: قائمة جانبية كحلي + لوحة التحكم (نفس تصميم نسخة الويب)."""
 import datetime as dt
-from PySide6.QtCore import Qt, QRectF, QSize
+from PySide6.QtCore import Qt, QRectF, QSize, QTimer
 from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QPen
 from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel, QPushButton, QStackedWidget,
                                QButtonGroup, QGridLayout, QLineEdit, QTableWidget, QTableWidgetItem, QAbstractItemView,
-                               QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QFileDialog)
+                               QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QFileDialog, QMenu, QWidgetAction)
 from .. import db, services as sv, APP_NAME, APP_VERSION
 from . import theme, table_tools as tt
 from .icons import icon, pixmap
@@ -85,6 +85,11 @@ class Dashboard(QWidget):
         ini.setStyleSheet("background:#CCFBF1;color:#115E59;border-radius:22px;font-weight:bold;font-size:12pt")
         hd.addWidget(ini); v.addLayout(hd)
 
+        # ---- الشغل المستني (من التنبيهات)
+        self.todo_card, tl0 = theme.card(); th0 = QHBoxLayout(); th0.addWidget(theme.h2("🔔 الشغل اللي مستنيك")); th0.addStretch()
+        self.todo_hint = theme.hint(""); self.todo_hint.setWordWrap(False); th0.addWidget(self.todo_hint); tl0.addLayout(th0)
+        self.todo = QGridLayout(); self.todo.setSpacing(10); tl0.addLayout(self.todo); v.addWidget(self.todo_card)
+
         # ---- الكروت
         self.kpi = QGridLayout(); self.kpi.setSpacing(16); v.addLayout(self.kpi)
 
@@ -120,6 +125,27 @@ class Dashboard(QWidget):
         self.recent.setMinimumHeight(330); self.recent.doubleClicked.connect(self.open_recent); rl.addWidget(self.recent); v.addWidget(rf)
         self.refresh()
 
+    # ---------- الشغل المستني
+    def set_alerts(self, al):
+        while self.todo.count():
+            it = self.todo.takeAt(0); wd = it.widget()
+            if wd: wd.hide(); wd.setParent(None); wd.deleteLater()
+        self.todo_hint.setText("دوس على أي كارت يفتحلك الصفحة بتاعته" if al else "")
+        if not al:
+            ok = QLabel("✓ مفيش حاجة مستنياك دلوقتي — كل الشغل ماشي"); ok.setStyleSheet(f"color:{theme.GREEN};font-weight:600;padding:6px")
+            self.todo.addWidget(ok, 0, 0); return
+        for i, a in enumerate(al):
+            b = QPushButton(); b.setCursor(Qt.PointingHandCursor); b.setMinimumHeight(64)
+            rgb = ",".join(str(int(a["color"][k:k + 2], 16)) for k in (1, 3, 5))
+            b.setStyleSheet(f"QPushButton{{background:rgba({rgb},0.08);border:1px solid rgba({rgb},0.35);border-right:5px solid {a['color']};"
+                            f"border-radius:10px;text-align:right;padding:8px 12px}} QPushButton:hover{{background:rgba({rgb},0.18)}}")
+            lay = QHBoxLayout(b); lay.setContentsMargins(12, 6, 12, 6)
+            ic = QLabel(); ic.setPixmap(pixmap(a["icon"], a["color"], 22)); ic.setStyleSheet("background:transparent"); lay.addWidget(ic)
+            t = QLabel(a["title"]); t.setStyleSheet("background:transparent;color:#1E293B;font-weight:600"); t.setWordWrap(True); lay.addWidget(t, 1)
+            n = QLabel(str(a["count"])); n.setStyleSheet(f"background:transparent;color:{a['color']};font-size:18pt;font-weight:bold"); lay.addWidget(n)
+            b.clicked.connect(lambda _=False, pg=a["page"]: self.main and self.main.go(pg))
+            self.todo.addWidget(b, i // 3, i % 3)
+
     # ---------- بيانات
     def kpi_card(self, col, title, value, sub, sub_color, tint, color, ic):
         f, l = theme.card(); top = QHBoxLayout(); t = QLabel(title); t.setStyleSheet(f"color:#475569;font-size:10.5pt"); top.addWidget(t); top.addStretch()
@@ -130,7 +156,9 @@ class Dashboard(QWidget):
         self.kpi.addWidget(f, 0, col)
 
     def refresh(self):
-        while self.kpi.count(): self.kpi.takeAt(0).widget().deleteLater()
+        while self.kpi.count():
+            wd = self.kpi.takeAt(0).widget()
+            if wd: wd.hide(); wd.setParent(None); wd.deleteLater()
         st = sv.dashboard_stats()
         pct = st["pct"]
         trend = ("—" if pct is None else (f"▲ {pct:.0f}% عن امبارح" if pct >= 0 else f"▼ {abs(pct):.0f}% عن امبارح"))
@@ -143,8 +171,8 @@ class Dashboard(QWidget):
         self.kpi_card(3, "أصناف قاربت على النفاد", f"{st['low_items']} صنف", f"رصيد أقل من {st['low_limit']} م2", theme.AMBER, "#FFEDD5", "#C2410C", "box")
         self.load_chart(next((b.text() for b in self.segs.buttons() if b.isChecked()), "سنوي"))
         while self.top_box.count():
-            it = self.top_box.takeAt(0)
-            if it.widget(): it.widget().deleteLater()
+            wd = self.top_box.takeAt(0).widget()
+            if wd: wd.hide(); wd.setParent(None); wd.deleteLater()
         tops = sv.top_items(5); mx = max([t[3] for t in tops] + [1])
         if not tops: self.top_box.addWidget(theme.hint("لسه مفيش مبيعات السنة دي"))
         for code, desc, size, qty in tops:
@@ -216,7 +244,16 @@ class MainWindow(QMainWindow):
 
         lg = QLabel(); pm = QPixmap(db.resource("assets", "logo_white.png"))
         if not pm.isNull(): lg.setPixmap(pm.scaledToWidth(220, Qt.SmoothTransformation))
-        lg.setAlignment(Qt.AlignCenter); sl.addWidget(lg); sl.addSpacing(16)
+        lg.setAlignment(Qt.AlignCenter)
+        top = QHBoxLayout(); top.setContentsMargins(0, 0, 0, 0); top.addWidget(lg, 1)
+        # ---- جرس التنبيهات
+        self.bell = QPushButton(); self.bell.setIcon(icon("bell", "#E2E8F0", 22)); self.bell.setIconSize(QSize(22, 22)); self.bell.setFixedSize(44, 44)
+        self.bell.setCursor(Qt.PointingHandCursor); self.bell.setToolTip("التنبيهات — الشغل اللي مستنيك")
+        self.bell.setStyleSheet("QPushButton{background:#1E293B;border:1px solid #334155;border-radius:22px} QPushButton:hover{background:#334155}")
+        self.badge = QLabel(self.bell); self.badge.setAlignment(Qt.AlignCenter); self.badge.move(24, 0); self.badge.hide()
+        self.badge.setStyleSheet("background:#EF4444;color:white;border-radius:9px;font-weight:bold;font-size:8pt;padding:0 4px")
+        self.bell.clicked.connect(self.show_alerts); top.addWidget(self.bell, 0, Qt.AlignTop)
+        sl.addLayout(top); sl.addSpacing(16)
 
         inv_ok = sv.can(user, "inv_view") or sv.can(user, "inv_edit")
         c = lambda *p: any(sv.can(user, x) for x in p)
@@ -316,6 +353,40 @@ class MainWindow(QMainWindow):
         dv.addLayout(dl, 1); ver = QLabel(f"v{APP_VERSION}"); ver.setStyleSheet("color:#475569;font-size:8.5pt"); dv.addWidget(ver); sl.addLayout(dv)
 
         self.buttons["الرئيسية"].setChecked(True); self.update_eta()
+        self._alert_total = None; self.refresh_alerts()
+        self.alert_timer = QTimer(self); self.alert_timer.timeout.connect(self.refresh_alerts); self.alert_timer.start(60_000)   # كل دقيقة
+
+    # ---------- التنبيهات
+    def my_alerts(self):
+        from .. import cycle as cy
+        try: return cy.alerts(set(self.pages))
+        except Exception: return []
+
+    def refresh_alerts(self):
+        al = self.my_alerts(); total = sum(a["count"] for a in al)
+        if total:
+            self.badge.setText(str(total) if total < 100 else "99+"); self.badge.adjustSize()
+            self.badge.setFixedSize(max(18, self.badge.sizeHint().width()), 18); self.badge.move(44 - self.badge.width(), 0); self.badge.show()
+        else: self.badge.hide()
+        self.bell.setToolTip("\n".join(f"{a['count']}  {a['title']}" for a in al) or "مفيش شغل مستنيك دلوقتي ✓")
+        if self._alert_total is not None and total > self._alert_total:
+            self.statusBar().showMessage(f"🔔 فيه شغل جديد مستنيك ({total})", 8000)
+        self._alert_total = total
+        home = self.pages.get("الرئيسية")
+        if home is not None and hasattr(home, "set_alerts"): home.set_alerts(al)
+
+    def show_alerts(self):
+        al = self.my_alerts(); m = QMenu(self); m.setLayoutDirection(Qt.RightToLeft)
+        m.setStyleSheet("QMenu{background:white;border:1px solid #CBD5E1;border-radius:10px;padding:6px} QMenu::item{padding:9px 14px;border-radius:6px}"
+                        "QMenu::item:selected{background:#F1F5F9;color:#0F172A}")
+        hdr = QLabel("  🔔 الشغل اللي مستنيك"); hdr.setStyleSheet("font-weight:bold;font-size:11pt;padding:6px 8px;color:#0F172A")
+        wa = QWidgetAction(m); wa.setDefaultWidget(hdr); m.addAction(wa); m.addSeparator()
+        if not al:
+            a = m.addAction("مفيش حاجة مستنياك دلوقتي ✓"); a.setEnabled(False)
+        for x in al:
+            a = m.addAction(icon(x["icon"], x["color"], 18), f"{x['count']}   {x['title']}")
+            a.triggered.connect(lambda _=False, pg=x["page"]: self.go(pg))
+        m.exec(self.bell.mapToGlobal(self.bell.rect().bottomLeft())); self.refresh_alerts()
 
     def update_eta(self):
         try:
@@ -351,6 +422,7 @@ class MainWindow(QMainWindow):
         if hasattr(w, "refresh"): w.refresh()
         elif hasattr(w, "reload"): w.reload()
         self.update_eta()
+        if hasattr(self, "badge"): self.refresh_alerts()
 
     def show_page(self, w):
         for n, p in self.pages.items():

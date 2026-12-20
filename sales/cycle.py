@@ -695,3 +695,49 @@ def whatsapp_link(delivery_id) -> tuple[str, str]:
            f"وقت الخروج: {(d.exit_at or dt.datetime.now()):%Y-%m-%d %H:%M}\n"
            f"شكرًا لتعاملكم معنا")
     return "https://wa.me/" + phone + "?text=" + urllib.parse.quote(msg), phone
+
+
+# ====================================================================== التنبيهات (الجرس + لوحة التحكم)
+ALERTS = [
+    # key, عنوان, الصفحة اللي تفتح, لون, أيقونة
+    ("approve_local", "تصاريح آجل مستنية اعتماد الحسابات", "اعتماد تصاريح البيع المحلي", "#D97706", "approve"),
+    ("rejected", "تصاريح اترفضت ومحتاجة تعديل", "تصاريح مبيعات آجل", "#DC2626", "permit"),
+    ("ready_issue", "تصاريح معتمدة مستنية صرف من المخزن", "إذون تسليم مبيعات محلي", "#0D9488", "truck"),
+    ("ready_cps", "تصاريح تصدير مستنية إذن CPS", "إذون مخزن التصدير (CPS)", "#2563EB", "globe"),
+    ("gate", "عربيات مستنية خروج من البوابة", "اعتماد خروج الشحنات", "#B91C1C", "gate"),
+    ("review_local", "إذون آجل خرجت ومستنية مراجعة", "مراجعة إذون تسليم المبيعات آجل", "#7C3AED", "review"),
+    ("review_cash", "إذون نقدي خرجت ومستنية مراجعة", "مراجعة وفوترة النقدي", "#16A34A", "review"),
+    ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
+    ("export_invoice", "شحنات تصدير خرجت ومستنية فاتورة", "فواتير مبيعات التصدير", "#1D4ED8", "invoice"),
+]
+
+
+def alert_counts():
+    """عدد الشغل المستني في كل مرحلة — بيتحسب بـ count بس (خفيف)"""
+    with db.session() as s:
+        def pc(channel, *sts):
+            return s.scalar(select(func.count(Permit.id)).where(Permit.channel == channel, Permit.status.in_(sts))) or 0
+
+        def dc(channels, *sts):
+            return s.scalar(select(func.count(Delivery.id)).join(Permit, Delivery.permit_id == Permit.id)
+                            .where(Permit.channel.in_(channels), Delivery.status.in_(sts))) or 0
+        return {
+            "approve_local": pc("local", P_PENDING),
+            "rejected": pc("local", P_REJECTED),
+            "ready_issue": pc("local", P_APPROVED, P_PARTIAL) + pc("cash", P_APPROVED, P_PARTIAL),
+            "ready_cps": pc("export", P_APPROVED, P_PARTIAL),
+            "gate": dc(("local", "cash", "export"), D_WAIT),
+            "review_local": dc(("local",), D_OUT),
+            "review_cash": dc(("cash",), D_OUT),
+            "to_invoice": dc(("local", "cash"), D_APPROVED),
+            "export_invoice": dc(("export",), D_OUT, D_APPROVED),
+        }
+
+
+def alerts(visible_pages=None):
+    """قايمة التنبيهات اللي فيها شغل (count > 0)؛ visible_pages: الصفحات المسموحة للمستخدم"""
+    c = alert_counts(); out = []
+    for key, title, page, color, ic in ALERTS:
+        if visible_pages is not None and page not in visible_pages: continue
+        if c.get(key): out.append(dict(key=key, title=title, page=page, color=color, icon=ic, count=c[key]))
+    return out
