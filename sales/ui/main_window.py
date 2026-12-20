@@ -226,7 +226,7 @@ NAV = [
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
                           ("مراجعة وفوترة النقدي", "review")]),
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
-                        ("إذون مخزن التصدير (CPS)", "truck"), ("فواتير مبيعات التصدير", "invoice"), ("سعر صرف العملة (الدولار)", "tag")]),
+                        ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("سعر صرف العملة (الدولار)", "tag")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
@@ -265,7 +265,7 @@ class MainWindow(QMainWindow):
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok,
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
-                   "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "فواتير مبيعات التصدير": c("export_sales", "invoice_issue"), "تصاريح مبيعات التصدير": c("export_sales"),
+                   "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "تصاريح مبيعات التصدير": c("export_sales"),
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "الفواتير الإلكترونية": inv_ok, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
@@ -275,7 +275,7 @@ class MainWindow(QMainWindow):
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
                    "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
-                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "فواتير مبيعات التصدير": ExportInvoicesPage, "أرصدة المخزون": StockPage,
+                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
@@ -326,7 +326,7 @@ class MainWindow(QMainWindow):
         # أسماء قديمة (البحث من الرئيسية وغيره)
         for old_name, new_name in (("العملاء", "الوكلاء محلي (العملاء)"), ("الأصناف", "دليل أصناف المبيعات"), ("الوكلاء والعملاء", "الوكلاء محلي (العملاء)"),
                                    ("دليل الأصناف", "دليل أصناف المبيعات"), ("فواتير المبيعات", "فواتير المبيعات المحلية"), ("تصاريح البيع", "تصاريح مبيعات آجل"),
-                                   ("بوابة الأمن", "اعتماد خروج الشحنات"), ("المبيعات النقدية", "تصاريح مبيعات نقدي")):
+                                   ("بوابة الأمن", "اعتماد خروج الشحنات"), ("المبيعات النقدية", "تصاريح مبيعات نقدي"), ("فواتير مبيعات التصدير", "مراجعة وفوترة التصدير")):
             if new_name in self.pages: self.pages[old_name] = self.pages[new_name]; self.buttons.setdefault(old_name, self.buttons.get(new_name))
         if not sv.single_warehouse():           # المخازن بتظهر بس لو فيه أكتر من مخزن
             w = WarehousesPage(user); self.stack.addWidget(w); self.pages["المخازن"] = w

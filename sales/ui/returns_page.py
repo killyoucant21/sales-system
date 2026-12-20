@@ -77,11 +77,10 @@ class ReturnDialog(QDialog):
 
 
 class ReturnsPage(InvoicesPage):
-    KIND = "return"
+    KIND = "return"; TITLE = "المرتجعات"; SUB = "مرتجعات المبيعات من العملاء — المرتجع بيرجّع الكمية للمخزون وبيتبعت للضرائب كإشعار"
 
     def __init__(self, user):
         super().__init__(user)
-        self.findChild(QLabel, "title").setText("المرتجعات")
         self.q.setPlaceholderText("بحث: رقم المرتجع / اسم العميل")
         self.t.setHorizontalHeaderItem(0, QTableWidgetItem("رقم المرتجع"))
         for b in self.findChildren(type(theme.btn(""))):

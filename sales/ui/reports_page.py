@@ -10,7 +10,8 @@ from .stock_page import warehouses_combo
 
 class ReportsPage(QWidget):
     def __init__(self, user):
-        super().__init__(); v = QVBoxLayout(self); v.addWidget(theme.title("التقارير"))
+        from . import cycle_widgets as cw
+        super().__init__(); v = QVBoxLayout(self); v.addWidget(cw.banner("التقارير", "اختار التقرير والفترة — وتقدر تصدّره Excel أو تطبعه", [], "#334155"))
         bar = QHBoxLayout()
         self.kind = QComboBox(); self.kind.addItems(sv.REPORTS); bar.addWidget(QLabel("التقرير")); bar.addWidget(self.kind)
         today = QDate.currentDate()

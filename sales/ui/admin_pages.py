@@ -15,7 +15,8 @@ from . import theme, table_tools as tt
 class WarehousesPage(QWidget):
     def __init__(self, user):
         super().__init__(); v = QVBoxLayout(self); self.can_edit = sv.can(user, "warehouses")
-        v.addWidget(theme.title("المخازن"))
+        from . import cycle_widgets as cw
+        v.addWidget(cw.banner("المخازن", "مخازن الشركة", [], "#92400E"))
         bar = QHBoxLayout()
         if self.can_edit:
             bar.addWidget(theme.btn("+ مخزن جديد", "primary", self.new)); bar.addWidget(theme.btn("تغيير الاسم", "", self.rename))
@@ -105,9 +106,10 @@ class UserDialog(QDialog):
 
 class UsersPage(QWidget):
     def __init__(self, user):
-        super().__init__(); v = QVBoxLayout(self); v.addWidget(theme.title("المستخدمين والصلاحيات"))
+        from . import cycle_widgets as cw
+        super().__init__(); v = QVBoxLayout(self); v.addWidget(cw.banner("المستخدمين والصلاحيات", "كل موظف بيدخل باسمه، والأدمن بيحدد كل واحد يقدر يعمل إيه", [], "#334155"))
         bar = QHBoxLayout(); bar.addWidget(theme.btn("+ مستخدم جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit)); bar.addStretch(); v.addLayout(bar)
-        self.t = QTableWidget(0, 4); self.t.setHorizontalHeaderLabels(["المستخدم", "الاسم", "النوع", "الحالة"])
+        self.t = QTableWidget(0, 5); self.t.setHorizontalHeaderLabels(["المستخدم", "الاسم", "النوع", "الحالة", "إجراءات"]); self.t.verticalHeader().setDefaultSectionSize(36)
         tt.bar_buttons(bar, self, self.t, "المستخدمين")
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
@@ -120,6 +122,8 @@ class UsersPage(QWidget):
         for r, u in enumerate(rows):
             a = QTableWidgetItem(u.username); a.setData(Qt.UserRole, u.id); self.t.setItem(r, 0, a)
             for i, val in enumerate((u.full_name, "مدير" if u.is_admin else "مستخدم", "نشط" if u.active else "موقوف"), 1): self.t.setItem(r, i, QTableWidgetItem(val))
+        from . import cycle_widgets as cw
+        cw.add_actions(self.t, [u.id for u in rows], lambda uid: [("edit", cw.on_row(self.t, uid, self.edit))])
 
     def new(self):
         if UserDialog(self).exec(): self.reload()
@@ -135,7 +139,8 @@ class SettingsPage(QWidget):
               ("address", "العنوان"), ("phone", "التليفون"))
 
     def __init__(self, user):
-        super().__init__(); v = QVBoxLayout(self); v.addWidget(theme.title("الإعدادات"))
+        from . import cycle_widgets as cw
+        super().__init__(); v = QVBoxLayout(self); v.addWidget(cw.banner("الإعدادات", "بيانات الشركة، الترقيم، الضريبة، وباسورد الاستيراد", [], "#334155"))
         g = QGroupBox("بيانات الشركة (بتظهر على الفاتورة المطبوعة)"); f = QFormLayout(g); self.w = {}
         for k, lbl in self.FIELDS:
             self.w[k] = QLineEdit(sv.get_setting(k)); f.addRow(lbl, self.w[k])

@@ -75,7 +75,9 @@ class StockPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_edit = sv.can(user, "warehouses")
         v = QVBoxLayout(self)
-        h = QHBoxLayout(); h.addWidget(theme.title("أرصدة المخزون")); h.addStretch(); self.sum = QLabel(""); self.sum.setObjectName("hint"); h.addWidget(self.sum); v.addLayout(h)
+        from . import cycle_widgets as cw
+        self.sum = QLabel(""); self.sum.setStyleSheet("color:#FEF3C7;font-weight:bold;background:transparent")
+        v.addWidget(cw.banner("أرصدة المخزون", "رصيد كل صنف بالكراتين والأمتار — بيتخصم أول ما المخزن يصرف إذن التسليم", [self.sum], "#92400E"))
         bar = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث: كود / اسم / باركود"); bar.addWidget(self.q, 1)
         self.wh = warehouses_combo(); bar.addWidget(self.wh)

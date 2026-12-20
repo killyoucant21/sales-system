@@ -74,7 +74,7 @@ class InquiryPage(QWidget):
 
 # ====================================================================== تعديل أسعار الأصناف
 class PricesPage(QWidget):
-    TITLE = "تعديل أسعار الأصناف (Bulk Price Update)"
+    TITLE = "تعديل أسعار الأصناف"
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.preview = []; v = cw.page_layout(self)

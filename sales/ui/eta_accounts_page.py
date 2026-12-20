@@ -17,12 +17,10 @@ class EtaAccountsPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user; self.cur = None
         v = QVBoxLayout(self); v.setContentsMargins(28, 22, 28, 22); v.setSpacing(14)
-        hd = QHBoxLayout(); col = QVBoxLayout(); col.setSpacing(2); col.addWidget(theme.title("حسابات الفاتورة الإلكترونية"))
-        col.addWidget(theme.hint("بيانات كل شركة: الاسم والرقم الضريبي والعنوان والـ Client ID والـ Secret وباسورد التوكن. كل حاجة بتتحفظ مشفّرة على الجهاز ده."))
-        hd.addLayout(col); hd.addStretch()
-        b = theme.btn("شركة جديدة", "primary", self.new_company); b.setIcon(icon("plus", "white")); hd.addWidget(b)
-        hd.addWidget(theme.btn("استيراد ملف حسابات", "excel", self.import_cfg)); hd.addWidget(theme.btn("تصدير ملف حسابات", "", self.export_cfg))
-        v.addLayout(hd)
+        from . import cycle_widgets as cw
+        b = theme.btn("شركة جديدة", "primary", self.new_company); b.setIcon(icon("plus", "white"))
+        v.addWidget(cw.banner("حسابات الضرائب", "بيانات كل شركة: الاسم والرقم الضريبي والعنوان والـ Client ID والـ Secret وباسورد التوكن — كل حاجة بتتحفظ مشفّرة على الجهاز ده",
+                              [b, theme.btn("استيراد ملف حسابات", "excel", self.import_cfg), theme.btn("تصدير ملف حسابات", "", self.export_cfg)], "#5B21B6"))
 
         body = QHBoxLayout(); body.setSpacing(16)
         lf, ll = theme.card(); ll.addWidget(theme.h2("الحسابات"))

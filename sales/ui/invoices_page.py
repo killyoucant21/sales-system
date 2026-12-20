@@ -428,11 +428,12 @@ ETA_COLOR = {"Valid": "#166534", "Submitted": "#1d4ed8", "في الانتظار"
 
 
 class InvoicesPage(QWidget):
-    KIND = "sale"
+    KIND = "sale"; TITLE = "فواتير المبيعات المحلية"; SUB = "الفواتير اللي طلعت من إذون التسليم بعد المراجعة — ومنها بتتبعت للضرائب"
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_edit = sv.can(user, "inv_edit"); self.can_cancel = sv.can(user, "inv_cancel")
-        v = QVBoxLayout(self); v.addWidget(theme.title("فواتير المبيعات"))
+        from . import cycle_widgets as cw
+        v = QVBoxLayout(self); v.addWidget(cw.banner(self.TITLE, self.SUB))
         bar = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث: رقم الفاتورة / اسم العميل"); bar.addWidget(self.q, 1)
         from . import cycle_widgets as cw

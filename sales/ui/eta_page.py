@@ -45,9 +45,8 @@ class EtaPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user
         v = QVBoxLayout(self); v.setContentsMargins(28, 22, 28, 22); v.setSpacing(14)
-        hd = QHBoxLayout(); col = QVBoxLayout(); col.setSpacing(2); col.addWidget(theme.title("الفواتير الإلكترونية"))
-        col.addWidget(theme.hint("متابعة كل الفواتير والمرتجعات عند مصلحة الضرائب، والإرسال من ملفات Excel زي البرنامج القديم."))
-        hd.addLayout(col); hd.addStretch(); v.addLayout(hd)
+        from . import cycle_widgets as cw
+        v.addWidget(cw.banner("الفواتير الإلكترونية", "متابعة كل الفواتير والمرتجعات عند مصلحة الضرائب، والإرسال من ملفات Excel زي البرنامج القديم", [], "#5B21B6"))
         self.kpi = QGridLayout(); self.kpi.setSpacing(14); v.addLayout(self.kpi)
         self.tabs = QTabWidget(); self.tabs.setStyleSheet(
             "QTabWidget::pane{border:1px solid #E2E8F0;border-radius:14px;background:white;top:-1px}"

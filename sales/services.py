@@ -81,6 +81,34 @@ def _rows(path, expected=()):
     return read_rows(path, expected)
 
 
+SORTINGS = ["أول", "ثاني", "تجاري", "رابع"]
+
+
+def canon_sorting(v) -> str:
+    """توحيد كتابة الفرز: اول/أول/فرز اول/1 → أول … (اللي مش معروف بيفضل زي ما هو)"""
+    t = str(v or "").strip()
+    if not t: return ""
+    u = t.replace("ى", "ي").replace("أ", "ا").replace("إ", "ا")
+    if u in ("1", "A") or "اول" in u: return "أول"
+    if u in ("2", "B") or "ثاني" in u or "تاني" in u: return "ثاني"
+    if u in ("3", "C") or "تجار" in u: return "تجاري"
+    if u in ("4", "D") or "رابع" in u: return "رابع"
+    return t
+
+
+def normalize_sortings() -> int:
+    """بيوحّد الفرز في الأصناف والسطور القديمة (بيتشغّل مع فتح البرنامج — سريع ومش بيلمس حاجة متوحّدة)"""
+    from .models import PermitLine, DeliveryLine, InvoiceLine
+    n = 0
+    with db.session() as s:
+        for M in (Item, PermitLine, DeliveryLine, InvoiceLine):
+            vals = [v for (v,) in s.execute(select(M.sorting).distinct()) if v and canon_sorting(v) != v]
+            for v in vals:
+                n += s.query(M).filter(M.sorting == v).update({M.sorting: canon_sorting(v)}, synchronize_session=False)
+        s.commit()
+    return n
+
+
 def _t(v):
     if v is None: return ""
     if isinstance(v, float) and v.is_integer(): v = int(v)
@@ -115,7 +143,7 @@ def import_items(path, apply=True):
             if code in seen: dup.append(code); errors.append(f"سطر {n}: الكود {code} متكرر في الملف (هياخد آخر سطر)")
             seen.add(code)
             vals = dict(gs1=_t(pick(row, "gs1")), name=_t(pick(row, "name")), size=_t(pick(row, "size")),
-                        category=_t(pick(row, "category")), kind=_t(pick(row, "kind")), sorting=_t(pick(row, "sorting")),
+                        category=_t(pick(row, "category")), kind=_t(pick(row, "kind")), sorting=canon_sorting(_t(pick(row, "sorting"))),
                         pricing_spec=_t(pick(row, "pricing_spec")), color=_t(pick(row, "color")),
                         tiles_per_box=_f(pick(row, "tiles")), meters_per_box=_f(pick(row, "meters")),
                         price=_f(pick(row, "price")), price_usd=_f(pick(row, "price_usd")), active=_t(pick(row, "status")) != "معطل",

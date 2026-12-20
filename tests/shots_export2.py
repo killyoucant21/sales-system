@@ -34,7 +34,7 @@ cy.gate_exit(d1, "الأمن - بوابة 1")
 from sales.ui.main_window import MainWindow
 w = MainWindow(u); w.resize(1500, 900); w.show(); app.processEvents()
 for n, f in (("سعر صرف العملة (الدولار)", "e1_rate"), ("تصاريح مبيعات التصدير", "e2_export_permits"), ("إذون مخزن التصدير (CPS)", "e4_cps_ready"),
-             ("فواتير مبيعات التصدير", "e6_export_invoices"), ("اعتماد خروج الشحنات", "e7_security")):
+             ("مراجعة وفوترة التصدير", "e6_export_invoices"), ("اعتماد خروج الشحنات", "e7_security")):
     w.go(n); app.processEvents(); w.grab().save(f"{out}/{f}.png")
 pg = w.pages["إذون مخزن التصدير (CPS)"]; pg.view.setCurrentIndex(3); w.go("إذون مخزن التصدير (CPS)"); app.processEvents(); w.grab().save(f"{out}/e5_cps_list.png")
 from sales.ui.permits_page import PermitEditor

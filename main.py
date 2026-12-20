@@ -34,7 +34,7 @@ def main():
         w = AgentWindow(); w.show()
         if "--minimized" in sys.argv: QTimer.singleShot(1500, w.hide)
         return app.exec()
-    from sales import services; services.seed_customers_if_empty(); services.seed_items_if_empty(); services.seed_export_agents_if_empty()
+    from sales import services; services.seed_customers_if_empty(); services.seed_items_if_empty(); services.seed_export_agents_if_empty(); services.normalize_sortings()
     dlg = LoginDialog()
     if not dlg.exec(): return 0
     w = MainWindow(dlg.user); w.show()

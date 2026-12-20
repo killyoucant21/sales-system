@@ -642,15 +642,9 @@ SORT_COLS = ["أول", "ثاني", "تجاري", "رابع"]
 
 
 def _sort_key(sorting: str) -> str:
-    t = (sorting or "").strip().replace("ى", "ي").replace("ا", "ا")
-    if not t: return "أول"
-    if t in ("1", "اول", "أول", "فرز اول", "فرز أول", "A"): return "أول"
-    if t in ("2", "ثاني", "تاني", "ثانى", "تانى", "فرز ثاني", "B"): return "ثاني"
-    if "تجار" in t or t in ("3", "C"): return "تجاري"
-    if "رابع" in t or t in ("4", "D"): return "رابع"
-    if "اول" in t or "أول" in t: return "أول"
-    if "ثان" in t or "تان" in t: return "ثاني"
-    return "تجاري"
+    from .services import canon_sorting
+    k = canon_sorting(sorting)
+    return k if k in SORT_COLS else "أول"
 
 
 def daily_dispatch(day=None, channel=None):
@@ -706,8 +700,8 @@ ALERTS = [
     ("review_local", "إذون آجل خرجت ومستنية مراجعة", "مراجعة إذون تسليم المبيعات آجل", "#7C3AED", "review"),
     ("review_cash", "إذون نقدي خرجت ومستنية مراجعة", "مراجعة وفوترة النقدي", "#16A34A", "review"),
     ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
-    ("export_review", "شحنات تصدير خرجت ومستنية مراجعة", "فواتير مبيعات التصدير", "#0E7490", "review"),
-    ("export_invoice", "شحنات تصدير معتمدة مستنية فاتورة", "فواتير مبيعات التصدير", "#1D4ED8", "invoice"),
+    ("export_review", "شحنات تصدير خرجت ومستنية مراجعة", "مراجعة وفوترة التصدير", "#0E7490", "review"),
+    ("export_invoice", "شحنات تصدير معتمدة مستنية فاتورة", "مراجعة وفوترة التصدير", "#1D4ED8", "invoice"),
 ]
 
 

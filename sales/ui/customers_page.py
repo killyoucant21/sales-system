@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
 from sqlalchemy import select
 from .. import db, services as sv
 from ..models import Customer
+from . import cycle_widgets as cw
 from . import theme, table_tools as tt
 
 TYPES = {"B": "شركة (B)", "P": "شخص (P)", "F": "أجنبي (F)"}
@@ -48,13 +49,15 @@ class CustomerDialog(QDialog):
 class CustomersPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user; v = QVBoxLayout(self); self.can_edit = sv.can(user, "customers")
-        v.addWidget(theme.title("دليل الوكلاء والعملاء المحليين"))
+        from . import cycle_widgets as cw
+        v.addWidget(cw.banner("الوكلاء محلي (العملاء)", "دليل الوكلاء والعملاء المحليين بالرقم الضريبي والمحافظة والتليفون (للواتساب)"))
         bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / اسم الشهرة / الرقم الضريبي / المحافظة / الكود القديم ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         if self.can_edit:
             bar.addWidget(theme.btn("+ عميل جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
         v.addLayout(bar)
-        self.t = QTableWidget(0, 8); self.t.setHorizontalHeaderLabels(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم"])
+        self.t = QTableWidget(0, 9); self.t.setHorizontalHeaderLabels(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "إجراءات"])
+        self.t.verticalHeader().setDefaultSectionSize(36)
         self.t.setAlternatingRowColors(True); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
         for i, w in enumerate((260, 140, 110, 80, 90, 260, 100)): self.t.setColumnWidth(i, w)
@@ -75,6 +78,7 @@ class CustomersPage(QWidget):
             for i, v in enumerate((c.name, c.nickname, c.tax_id, TYPES.get(c.receiver_type, ""), c.governorate, c.address, c.phone, c.old_code)):
                 it = QTableWidgetItem(v or ""); self.t.setItem(r, i, it)
             self.t.item(r, 0).setData(Qt.UserRole, c.id)
+        cw.add_actions(self.t, [c.id for c in rows], lambda cid: [("edit", cw.on_row(self.t, cid, self.edit) if self.can_edit else None)])
 
     def new(self):
         if CustomerDialog(self).exec(): self.reload()

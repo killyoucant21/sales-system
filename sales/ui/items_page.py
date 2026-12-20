@@ -55,7 +55,7 @@ class ItemDialog(QDialog):
         f = QFormLayout(self)
         self.w = {}
         for key, label in (("code", "الكود"), ("gs1", "باركود GS1"), ("name", "الاسم"), ("size", "المقاس"), ("category", "الفئة العامة"),
-                           ("kind", "النوع (ارضيات/حوائط/ديكور)"), ("sorting", "الفرز (اول/ثانى/تجارى/رابع)"),
+                           ("kind", "النوع (أرضيات/حوائط/ديكور)"), ("sorting", "الفرز (أول/ثاني/تجاري/رابع)"),
                            ("pricing_spec", "مواصفات التسعير"), ("color", "اللون")):
             self.w[key] = QLineEdit(); f.addRow(label, self.w[key])
         for key, label in (("tiles_per_box", "عدد البلاطات في الكرتونة"), ("meters_per_box", "المتر المربع في الكرتونة"), ("price", "سعر المتر (ج.م)"),
@@ -83,18 +83,20 @@ class ItemDialog(QDialog):
             if not self.item_id: s.add(it)
             for k, w in self.w.items():
                 setattr(it, k, w.value() if isinstance(w, QDoubleSpinBox) else w.text().strip())
+            it.sorting = sv.canon_sorting(it.sorting)
             it.active = self.active.isChecked(); s.commit()
         self.accept()
 
 
 class ItemsPage(QWidget):
-    TITLE = "دليل أصناف المبيعات"
+    TITLE = "دليل أصناف المبيعات"; SUB = "كل أصناف الشركة بالكود والباركود والمقاس والفرز والسعر بالجنيه وسعر التصدير بالدولار"
 
     def __init__(self, user):
         super().__init__(); self.user = user
         v = QVBoxLayout(self)
-        h = QHBoxLayout(); h.addWidget(theme.title(self.TITLE)); h.addStretch()
-        self.count = QLabel(""); self.count.setObjectName("hint"); h.addWidget(self.count); v.addLayout(h)
+        from . import cycle_widgets as cw
+        self.count = QLabel(""); self.count.setStyleSheet("color:#CCFBF1;font-weight:bold;background:transparent")
+        v.addWidget(cw.banner(self.TITLE, self.SUB, [self.count])); v.addSpacing(4)
         from .cycle_widgets import Kpis
         self.kpis = Kpis(6); v.addWidget(self.kpis)
         bar = QHBoxLayout()
@@ -198,7 +200,7 @@ class ItemPicker(QDialog):
 
 class ItemsGs1Page(ItemsPage):
     """دليل أصناف المبيعات (GS1): نفس الدليل بس مفتوح على الأصناف اللي ناقصها باركود GS1"""
-    TITLE = "دليل أصناف المبيعات (GS1)"
+    TITLE = "دليل أصناف المبيعات (GS1)"; SUB = "الأصناف اللي ناقصها باركود GS1 — لازم يتكتب قبل إرسال الفواتير للضرائب"
 
     def __init__(self, user):
         super().__init__(user); self.no_gs1.setChecked(True)
