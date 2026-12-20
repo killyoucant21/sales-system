@@ -139,3 +139,20 @@ def test_export_eta_doc(fresh):
     assert float(l["unitValue"]["amountEGP"]) == 141.7 and l["taxableItems"][0]["subType"] == "V001" and float(l["taxableItems"][0]["amount"]) == 0
     assert doc["purchaseOrderReference"].startswith("De-") and doc["internalID"].startswith("E-")
     assert float(doc["totalAmount"]) == round(576 * 141.7, 2)
+
+
+def test_items_import_preview_and_usd(fresh, tmp_path):
+    import openpyxl
+    from sales import db, services as sv
+    from sqlalchemy import select
+    from sales.models import Item
+    p = tmp_path / "items.xlsx"; wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["كود الصنف", "اسم الصنف", "السعر", "السعر بالدولار", "المتر"])
+    ws.append(["ZZ1", "صنف تجربة", 300, 6.25, 1.44]); ws.append(["", "من غير كود", 10, 0, 1]); ws.append(["ZZ2", "", 0, 0, 0])
+    wb.save(p)
+    pre = sv.import_items(str(p), apply=False)
+    assert pre["new"] == 1 and len(pre["errors"]) == 2
+    with db.session() as s: assert s.scalar(select(Item).where(Item.code == "ZZ1")) is None   # المعاينة ما بتحفظش
+    r = sv.import_items(str(p))
+    with db.session() as s:
+        it = s.scalar(select(Item).where(Item.code == "ZZ1")); assert it.price_usd == 6.25 and it.price == 300

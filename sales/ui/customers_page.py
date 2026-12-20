@@ -47,7 +47,7 @@ class CustomerDialog(QDialog):
 
 class CustomersPage(QWidget):
     def __init__(self, user):
-        super().__init__(); v = QVBoxLayout(self); self.can_edit = sv.can(user, "customers")
+        super().__init__(); self.user = user; v = QVBoxLayout(self); self.can_edit = sv.can(user, "customers")
         v.addWidget(theme.title("دليل الوكلاء والعملاء المحليين"))
         bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / اسم الشهرة / الرقم الضريبي / المحافظة / الكود القديم ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
@@ -59,6 +59,7 @@ class CustomersPage(QWidget):
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
         for i, w in enumerate((260, 140, 110, 80, 90, 260, 100)): self.t.setColumnWidth(i, w)
         tt.bar_buttons(bar, self, self.t, "العملاء", self.imp, self.can_edit)
+        if self.can_edit: bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
         v.addWidget(self.t); self.q.textChanged.connect(self.reload); self.only.toggled.connect(self.reload)
         self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload()
 
@@ -84,8 +85,17 @@ class CustomersPage(QWidget):
         if CustomerDialog(self, self.t.item(r, 0).data(Qt.UserRole)).exec(): self.reload()
 
     def imp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف العملاء", "", "Excel (*.xlsx *.xlsm)")
-        if not p: return
-        try: r = sv.import_customers(p)
-        except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return
-        theme.info(self, f"جديد: {r['new']}\nاتحدّث: {r['updated']}", "تم الاستيراد"); self.reload()
+        from . import import_dialog as imp
+        if imp.run(self, self.user, "الوكلاء محلي (العملاء)", sv.import_customers): self.reload()
+
+    def template(self):
+        from . import import_dialog as imp
+        head = ["اسم العميل", "اسم الشهرة", "الرقم الضريبي", "نوع المستلم", "المحافظة", "العنوان", "التليفون", "الكود القديم"]
+        ex = [["شركة المهندس للتجارة والتوكيلات", "المهندس", "123456789", "شركة (B)", "القاهرة", "15 ش التحرير - الدقي", "01001234567", "2045"]]
+        imp.save_template(self, "الوكلاء محلي", head, ex, notes=(
+            "اسم العميل إجباري.",
+            "لو الرقم الضريبي موجود قبل كده العميل بيتحدّث (ولو مفيش رقم ضريبي بيدوّر بالاسم).",
+            "الرقم الضريبي أرقام بس — 9 أرقام للشركة، والرقم القومي 14 رقم للفرد.",
+            "نوع المستلم: «شركة (B)» أو «فرد (P)».",
+            "التليفون موبايل 11 رقم عشان رسايل الواتساب.",
+            "الخانات الفاضية في عميل موجود مش بتمسح بياناته القديمة."), choices={"نوع المستلم": ["شركة (B)", "فرد (P)"]})

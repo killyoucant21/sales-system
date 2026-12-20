@@ -80,8 +80,9 @@ def test_customers_import(tmp_path):
     ws.append(["اسم العميل", "الرقم الضريبي/القومي", "المحافظة", "العنوان", "نوع المستلم"])
     ws.append(["شركة أ", "376462264", "الجيزة", "شارع 1", "شركة (B)"]); ws.append(["محمد", "", "اسيوط", "", "P"])
     wb.save(p)
-    assert sv.import_customers(str(p)) == dict(new=2, updated=0)
-    assert sv.import_customers(str(p)) == dict(new=0, updated=2)
+    pre = sv.import_customers(str(p), apply=False); assert (pre["new"], pre["updated"]) == (2, 0)
+    r = sv.import_customers(str(p)); assert (r["new"], r["updated"]) == (2, 0)
+    r = sv.import_customers(str(p)); assert (r["new"], r["updated"]) == (0, 2)
 
 
 def test_seed_customers():

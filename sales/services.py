@@ -102,63 +102,84 @@ def _f(v):
 ITEM_COLS = {
     "code": ("كود الصنف", "كود"), "gs1": ("باركود GS1", "GS1"), "name": ("اسم الصنف", "الاسم"), "size": ("المقاس",),
     "category": ("الفئة العامة",), "kind": ("النوع", "التصنيف"), "sorting": ("الفرز",), "pricing_spec": ("مواصفات التسعير",),
-    "color": ("اللون",), "tiles": ("البلاطات",), "meters": ("المتر", "السعه المترية", "السعة المترية"), "price": ("السعر",),
+    "color": ("اللون",), "tiles": ("البلاطات",), "meters": ("المتر", "السعه المترية", "السعة المترية"), "price": ("السعر", "السعر (ج.م)"), "price_usd": ("السعر بالدولار", "سعر التصدير ($)", "السعر ($)"),
     "status": ("الحالة",), "added": ("تاريخ الإضافة",),
 }
 
 
-def import_items(path):
-    """بيستورد/بيحدّث الأصناف من Excel (على أساس الكود). بيرجّع dict بالإحصائيات."""
+def import_items(path, apply=True):
+    """بيستورد/بيحدّث الأصناف من Excel (على أساس الكود). apply=False: معاينة من غير حفظ."""
     pick = lambda row, key: next((row[c] for c in ITEM_COLS[key] if c in row), None)
-    new = upd = skipped = 0; dup = []; seen = set()
+    new = upd = skipped = 0; dup = []; seen = set(); errors = []; preview = []
     with db.session() as s:
         existing = {i.code: i for i in s.scalars(select(Item))}
-        for row in _rows(path):
+        for n, row in enumerate(_rows(path), start=2):
             code = _t(pick(row, "code"))
-            if not code: skipped += 1; continue
-            if code in seen: dup.append(code)
+            if not code:
+                if any(_t(v) for v in row.values()): errors.append(f"سطر {n}: كود الصنف فاضي")
+                skipped += 1; continue
+            if code in seen: dup.append(code); errors.append(f"سطر {n}: الكود {code} متكرر في الملف (هياخد آخر سطر)")
             seen.add(code)
             vals = dict(gs1=_t(pick(row, "gs1")), name=_t(pick(row, "name")), size=_t(pick(row, "size")),
                         category=_t(pick(row, "category")), kind=_t(pick(row, "kind")), sorting=_t(pick(row, "sorting")),
                         pricing_spec=_t(pick(row, "pricing_spec")), color=_t(pick(row, "color")),
                         tiles_per_box=_f(pick(row, "tiles")), meters_per_box=_f(pick(row, "meters")),
-                        price=_f(pick(row, "price")), active=_t(pick(row, "status")) != "معطل",
+                        price=_f(pick(row, "price")), price_usd=_f(pick(row, "price_usd")), active=_t(pick(row, "status")) != "معطل",
                         added_at=_t(pick(row, "added"))[:16])
             o = existing.get(code)
+            if not o and not vals["name"]: errors.append(f"سطر {n}: صنف جديد ({code}) من غير اسم"); continue
+            preview.append(("تحديث" if o else "جديد", code, vals["name"] or (o.name if o else ""),
+                            f"{vals['price']:,.2f} ج.م" if vals["price"] else "", f"$ {vals['price_usd']:,.2f}" if vals["price_usd"] else ""))
             if o:
-                for k, v in vals.items():
-                    if k == "price" and not v: continue          # ملف قديم مفيهوش سعر: ما نمسحش السعر
-                    setattr(o, k, v)
                 upd += 1
+                if apply:
+                    for k, v in vals.items():
+                        if k in ("price", "price_usd") and not v: continue   # ملف مفيهوش السعر: ما نمسحش السعر الموجود
+                        setattr(o, k, v)
             else:
-                o = Item(code=code, **vals); s.add(o); existing[code] = o; new += 1
-        s.commit()
-    return dict(new=new, updated=upd, skipped=skipped, duplicates=dup)
+                new += 1
+                if apply: o = Item(code=code, **vals); s.add(o); existing[code] = o
+                else: existing[code] = Item(code=code)
+        if apply: s.commit()
+        else: s.rollback()
+    return dict(new=new, updated=upd, skipped=skipped, duplicates=dup, errors=errors, preview=preview)
 
 
-def import_customers(path):
-    new = upd = 0
+def import_customers(path, apply=True):
+    """العملاء المحليين (الوكلاء التصدير ليهم استيراد لوحدهم). apply=False: معاينة بس."""
+    new = upd = 0; errors = []; preview = []
     pick = lambda row, *names: next((row[c] for c in names if c in row), None)
     with db.session() as s:
         existing = {(c.tax_id or c.name): c for c in s.scalars(select(Customer).where(Customer.kind != "export"))}
-        for row in _rows(path):
+        for n, row in enumerate(_rows(path), start=2):
             name = _t(pick(row, "اسم العميل", "الاسم"))
-            if not name: continue
+            if not name:
+                if any(_t(v) for v in row.values()): errors.append(f"سطر {n}: اسم العميل فاضي")
+                continue
             tax = _t(pick(row, "الرقم الضريبي", "الرقم الضريبي/القومي", "الرقم الضريبى"))
+            tax = tax.replace("-", "").replace(" ", "")
+            if tax.endswith(".0"): tax = tax[:-2]
+            if tax and any(ch.isalpha() for ch in tax): errors.append(f"سطر {n}: الرقم الضريبي لازم أرقام بس ({name})"); continue
             rt = _t(pick(row, "نوع المستلم"))
             rt = "B" if rt.startswith("B") or "شركة" in rt else "P"
             vals = dict(name=name, tax_id=tax, receiver_type=rt, governorate=_t(pick(row, "المحافظة")),
-                        address=_t(pick(row, "العنوان")), phone=_t(pick(row, "التليفون", "الهاتف")),
+                        address=_t(pick(row, "العنوان")), phone=_t(pick(row, "التليفون", "الهاتف", "الموبايل")),
                         nickname=_t(pick(row, "اسم الشهرة")), old_code=_t(pick(row, "الكود في النظام القديم", "الكود القديم", "الكود")))
             o = existing.get(tax or name)
+            preview.append(("تحديث" if o else "جديد", vals["old_code"], name, vals["governorate"]))
             if o:
-                for k, v in vals.items():
-                    if v: setattr(o, k, v)
                 upd += 1
+                if apply:
+                    for k, v in vals.items():
+                        if v: setattr(o, k, v)
             else:
-                o = Customer(**vals); s.add(o); existing[tax or name] = o; new += 1
-        s.commit()
-    return dict(new=new, updated=upd)
+                new += 1
+                o = Customer(**vals)
+                if apply: s.add(o)
+                existing[tax or name] = o
+        if apply: s.commit()
+        else: s.rollback()
+    return dict(new=new, updated=upd, errors=errors, preview=preview)
 
 
 # ------------------------------------------------------------------ الفواتير
