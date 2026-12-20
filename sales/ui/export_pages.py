@@ -159,54 +159,86 @@ class ExportAgentsPage(QWidget):
 
 # ====================================================================== سعر صرف العملة (الدولار)
 class ExchangeRatePage(QWidget):
+    """سعر الدولار: سعر الفواتير شهري ويتكتب يدوي + سعر السوق النهارده للعلم"""
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         self.can_edit = sv.can(user, "export_sales")
         top = QFrame(); top.setObjectName("banner"); top.setStyleSheet("QFrame#banner{background:#1E293B}")
-        th = QHBoxLayout(top); th.setContentsMargins(28, 20, 28, 20); tv = QVBoxLayout()
-        a = QLabel("$ سعر الدولار اليوم"); a.setStyleSheet("color:#CBD5E1;font-size:12pt;background:transparent"); tv.addWidget(a)
-        self.big = QLabel(""); self.big.setStyleSheet("color:#38BDF8;font-size:40pt;font-weight:bold;background:transparent"); tv.addWidget(self.big)
+        th = QHBoxLayout(top); th.setContentsMargins(28, 18, 28, 18); th.setSpacing(30)
+        # سعر الفواتير (الشهر)
+        tv = QVBoxLayout(); self.inv_t = QLabel(""); self.inv_t.setStyleSheet("color:#CBD5E1;font-size:12pt;background:transparent"); tv.addWidget(self.inv_t)
+        self.big = QLabel(""); self.big.setStyleSheet("color:#38BDF8;font-size:38pt;font-weight:bold;background:transparent"); tv.addWidget(self.big)
         self.meta = QLabel(""); self.meta.setStyleSheet("color:#CBD5E1;background:transparent"); tv.addWidget(self.meta)
         th.addLayout(tv, 1)
+        sep = QFrame(); sep.setFixedWidth(1); sep.setStyleSheet("background:#334155"); th.addWidget(sep)
+        # سعر السوق النهارده
+        mv = QVBoxLayout(); a = QLabel("🌐 سعر الدولار في السوق النهارده (للعلم)"); a.setStyleSheet("color:#CBD5E1;font-size:11pt;background:transparent"); mv.addWidget(a)
+        self.mk = QLabel("—"); self.mk.setStyleSheet("color:#FBBF24;font-size:26pt;font-weight:bold;background:transparent"); mv.addWidget(self.mk)
+        self.mk_meta = QLabel(""); self.mk_meta.setStyleSheet("color:#94A3B8;background:transparent"); mv.addWidget(self.mk_meta)
         if self.can_edit:
-            fb = theme.btn("↻ جلب السعر من الإنترنت (API)", "", self.fetch); fb.setMinimumHeight(46); th.addWidget(fb)
-        v.addWidget(top)
+            fb = theme.btn("↻ جلب سعر السوق من الإنترنت", "", self.fetch); fb.setMinimumHeight(40); mv.addWidget(fb)
+        th.addLayout(mv, 1); v.addWidget(top)
+        self.warn = QLabel(""); self.warn.setWordWrap(True); self.warn.hide()
+        self.warn.setStyleSheet("background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;border-radius:10px;padding:10px 14px;font-weight:600")
+        v.addWidget(self.warn)
         row = QHBoxLayout(); row.setSpacing(16)
-        ff, fl = theme.card(); fl.addWidget(theme.h2("✎ تحديث سعر العملة"))
+        ff, fl = theme.card(); fl.addWidget(theme.h2("✎ سعر الفواتير للشهر (يدوي)"))
         f = QFormLayout(); self.new = QDoubleSpinBox(); self.new.setRange(0, 1000); self.new.setDecimals(2); self.new.setSuffix(" ج.م"); self.new.setMinimumHeight(40)
-        self.d = QDateEdit(QDate.currentDate()); self.d.setCalendarPopup(True); self.d.setDisplayFormat("yyyy-MM-dd"); self.d.setMinimumHeight(40)
-        f.addRow("السعر الجديد *", self.new); f.addRow("تاريخ التحديث *", self.d); fl.addLayout(f)
-        sb = theme.btn("💾 حفظ التحديث", "primary", self.save); sb.setMinimumHeight(44); sb.setEnabled(self.can_edit); fl.addWidget(sb)
-        fl.addWidget(theme.hint("السعر ده بيتحط تلقائي في كل تصريح تصدير جديد، والتصريح بيحفظ السعر بتاعه وقت ما اتعمل.")); fl.addStretch()
+        self.d = QDateEdit(QDate.currentDate()); self.d.setCalendarPopup(True); self.d.setDisplayFormat("MM-yyyy"); self.d.setMinimumHeight(40)
+        f.addRow("الشهر *", self.d); f.addRow("سعر الدولار *", self.new); fl.addLayout(f)
+        if self.can_edit:
+            cb = theme.btn("استخدم سعر السوق", "", self.use_market); fl.addWidget(cb)
+        sb = theme.btn("💾 حفظ سعر الشهر", "primary", self.save); sb.setMinimumHeight(44); sb.setEnabled(self.can_edit); fl.addWidget(sb)
+        fl.addWidget(theme.hint("سعر الشهر ده بيتحط تلقائي في كل تصريح تصدير بتاريخ في الشهر ده، وتقدر تغيّره يدوي جوه التصريح. "
+                                "التصريح بيحفظ السعر بتاعه، فتغيير سعر الشهر بعدين مش بيغيّر التصاريح اللي اتعملت.")); fl.addStretch()
         row.addWidget(ff, 1)
-        hf, hl = theme.card(); hh = QHBoxLayout(); hh.addWidget(theme.h2("⟲ سجل التحديثات السابقة")); hh.addStretch()
+        hf, hl = theme.card(); hh = QHBoxLayout(); hh.addWidget(theme.h2("⟲ سجل أسعار الفواتير الشهرية")); hh.addStretch()
         self.cnt = QLabel(""); self.cnt.setStyleSheet("background:#2563EB;color:white;border-radius:8px;padding:2px 10px;font-weight:bold"); hh.addWidget(self.cnt)
         hh.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل سعر الدولار"))); hl.addLayout(hh)
-        self.t = cw.table(["السعر", "التغيير", "التاريخ", "وقت التسجيل", "المستخدم", "المصدر"], (110, 90, 110, 150, 120, 80)); hl.addWidget(self.t)
+        self.t = cw.table(["الشهر", "السعر", "التغيير", "وقت التسجيل", "المستخدم"], (130, 110, 90, 150, 120)); hl.addWidget(self.t)
         row.addWidget(hf, 2); v.addLayout(row, 1); self.reload()
 
     def refresh(self): self.reload()
 
     def reload(self, *_):
-        r = ex.current_rate()
+        r = ex.current_rate(); mon = ex.month_label(r["month"])
+        self.inv_t.setText(f"$ سعر الدولار في الفواتير — شهر {mon}")
         self.big.setText(f"{r['rate']:,.2f}"); self.new.setValue(r["rate"])
-        self.meta.setText(f"📅 تاريخ التحديث: {r['date']:%Y-%m-%d}    👤 آخر تحديث بواسطة: {r['by']}" if r["date"] else "لسه متسجلش سعر — اكتب سعر الدولار واحفظه")
+        if r["date"] is None:
+            self.meta.setText("لسه متسجلش سعر — اكتب سعر الشهر واحفظه")
+        else:
+            self.meta.setText(f"📅 سعر شهر {ex.month_label(r['date'])}    👤 {r['by']}")
+        if not r["month_ok"]:
+            self.warn.setText(f"⚠ لسه متسجلش سعر دولار لشهر {mon}. التصاريح الجديدة هتاخد آخر سعر متسجل ({r['rate']:,.2f}) لحد ما تكتب سعر الشهر.")
+            self.warn.show()
+        else: self.warn.hide()
+        m = ex.market_rate()
+        self.mk.setText(f"{m['rate']:,.2f}" if m else "—")
+        self.mk_meta.setText(f"آخر جلب: {m['at']:%Y-%m-%d %H:%M}" if m and m["at"] else "اضغط «جلب سعر السوق» لو فيه إنترنت")
         rows = ex.rate_history(); self.cnt.setText(str(len(rows)))
-        cw.fill(self.t, rows, [("rate", "b"), (lambda x: "" if x["change"] is None else (f"▲ {x['change']:,.2f}" if x["change"] > 0 else f"▼ {abs(x['change']):,.2f}" if x["change"] < 0 else "—"), ""),
-                               ("date", "d"), ("at", "t"), ("by", ""), ("source", "")])
+        cw.fill(self.t, rows, [("month", "b"), ("rate", "b"),
+                               (lambda x: "" if x["change"] is None else (f"▲ {x['change']:,.2f}" if x["change"] > 0 else f"▼ {abs(x['change']):,.2f}" if x["change"] < 0 else "—"), ""),
+                               ("at", "t"), ("by", "")])
         for i, x in enumerate(rows):
-            if x["change"]: self.t.item(i, 1).setForeground(Qt.red if x["change"] > 0 else Qt.darkGreen)
+            if x["change"]: self.t.item(i, 2).setForeground(Qt.red if x["change"] > 0 else Qt.darkGreen)
 
     def save(self):
-        try: ex.set_rate(self.new.value(), self.d.date().toPython(), self.user.username)
+        d = self.d.date().toPython()
+        if not theme.ask(self, f"تحفظ سعر الدولار لشهر {ex.month_label(d)} = {self.new.value():,.2f} ج.م؟"): return
+        try: ex.set_rate(self.new.value(), d, self.user.username)
         except ValueError as e: theme.warn(self, str(e)); return
-        theme.info(self, f"اتحفظ سعر الدولار: {self.new.value():,.2f} ج.م", "تم"); self.reload()
+        theme.info(self, f"اتحفظ سعر شهر {ex.month_label(d)}: {self.new.value():,.2f} ج.م", "تم"); self.reload()
+
+    def use_market(self):
+        m = ex.market_rate()
+        if not m: theme.info(self, "لسه مفيش سعر سوق — اضغط «جلب سعر السوق من الإنترنت» الأول"); return
+        self.new.setValue(m["rate"])
 
     def fetch(self):
         try: r = ex.fetch_rate_online()
         except RuntimeError as e: theme.warn(self, str(e)); return
-        if theme.ask(self, f"السعر من الإنترنت دلوقتي: {r:,.2f} ج.م للدولار\nأحفظه كسعر النهارده؟"):
-            ex.set_rate(r, None, self.user.username, "API"); self.reload()
+        ex.set_rate(r, None, self.user.username, ex.MARKET); self.reload()
+        theme.info(self, f"سعر السوق دلوقتي: {r:,.2f} ج.م للدولار\n(للعلم بس — سعر الفواتير بيفضل زي ما انت كاتبه)", "سعر السوق")
 
 
 # ====================================================================== تصاريح مبيعات التصدير
@@ -241,7 +273,7 @@ class ExportPermitsPage(PermitsPage):
         self.k.set([("إجمالي التصاريح", len(allr), "#0F172A"), ("مسودة", sum(r["status"] == cy.P_DRAFT for r in allr), "#475569"),
                     ("معتمدة", sum(r["status"] in (cy.P_APPROVED, cy.P_PARTIAL) for r in allr), theme.GREEN),
                     ("تم التسليم", sum(r["status"] == cy.P_DONE for r in allr), "#1D4ED8"),
-                    ("إجمالي ($)", f"{sum(r['total'] for r in live):,.0f}", "#2563EB"), ("سعر الصرف", f"{ex.current_rate()['rate']:,.2f}", theme.AMBER)])
+                    ("إجمالي ($)", f"{sum(r['total'] for r in live):,.0f}", "#2563EB"), ("سعر الشهر", f"{ex.current_rate()['rate']:,.2f}", theme.AMBER)])
         self.sum.setText(f"{len(rows)} تصريح — $ {sum(r['total'] for r in rows if r['status'] != cy.P_CANCEL):,.2f}")
 
     def approve_now(self):

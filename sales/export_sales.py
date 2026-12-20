@@ -156,33 +156,68 @@ def import_agents(path: str, apply: bool = True) -> dict:
 DEFAULT_RATE = 50.0
 
 
-def current_rate() -> dict:
+# سعر الفواتير شهري ويتكتب يدوي (source = يدوي) — سعر السوق اليوم من الإنترنت (source = API) للعلم بس
+MARKET = "API"
+MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+
+
+def month_label(d) -> str:
+    return f"{MONTHS_AR[d.month - 1]} {d.year}" if d else ""
+
+
+def _rate_row(r):
+    return dict(id=r.id, rate=r.rate, date=r.date, by=r.by, at=r.at, source=r.source)
+
+
+def current_rate(on=None) -> dict:
+    """سعر الفواتير للشهر ده (أو لشهر التاريخ on): آخر سعر يدوي اتسجل للشهر؛ لو الشهر لسه مالوش سعر → آخر سعر يدوي قبله
+    و month_ok=False عشان البرنامج ينبّه إن سعر الشهر لسه متسجلش."""
+    on = on or dt.date.today(); first = on.replace(day=1)
+    nxt = (first + dt.timedelta(days=32)).replace(day=1)
     with db.session() as s:
-        r = s.scalar(select(ExchangeRate).where(ExchangeRate.currency == "USD").order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()))
-        if not r: return dict(rate=DEFAULT_RATE, date=None, by="", at=None, source="")
-        return dict(rate=r.rate, date=r.date, by=r.by, at=r.at, source=r.source)
+        base = select(ExchangeRate).where(ExchangeRate.currency == "USD", ExchangeRate.source != MARKET)
+        r = s.scalar(base.where(ExchangeRate.date >= first, ExchangeRate.date < nxt).order_by(ExchangeRate.id.desc()))
+        if r: return dict(_rate_row(r), month_ok=True, month=first)
+        r = s.scalar(base.where(ExchangeRate.date < nxt).order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()))
+        if r: return dict(_rate_row(r), month_ok=False, month=first)
+    return dict(id=None, rate=DEFAULT_RATE, date=None, by="", at=None, source="", month_ok=False, month=first)
+
+
+def market_rate() -> dict | None:
+    """آخر سعر سوق اتجاب من الإنترنت (للعلم — مش بيدخل في الفواتير)"""
+    with db.session() as s:
+        r = s.scalar(select(ExchangeRate).where(ExchangeRate.currency == "USD", ExchangeRate.source == MARKET)
+                     .order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()))
+        return _rate_row(r) if r else None
 
 
 def set_rate(rate: float, date=None, user="", source="يدوي") -> int:
+    """source=يدوي: سعر فواتير الشهر (بيتسجل على أول يوم في الشهر) — source=API: سعر السوق النهارده"""
     rate = float(rate)
     if not (1 <= rate <= 1000): raise ValueError("سعر الصرف مش منطقي — اكتب سعر الدولار بالجنيه (مثلاً 54.50)")
+    d = date or dt.date.today()
+    if source != MARKET: d = d.replace(day=1)
     with db.session() as s:
-        r = ExchangeRate(currency="USD", rate=round(rate, 4), date=date or dt.date.today(), by=user, source=source)
+        r = ExchangeRate(currency="USD", rate=round(rate, 4), date=d, by=user, source=source)
         s.add(r); s.commit(); return r.id
 
 
-def rate_history(limit=500) -> list[dict]:
+def rate_history(limit=500, market=False) -> list[dict]:
+    """سجل أسعار الفواتير الشهرية (market=True: سجل أسعار السوق)"""
     with db.session() as s:
-        rows = s.scalars(select(ExchangeRate).where(ExchangeRate.currency == "USD").order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()).limit(limit))
-        out = [dict(id=r.id, rate=r.rate, date=r.date, by=r.by, at=r.at, source=r.source) for r in rows]
+        cond = ExchangeRate.source == MARKET if market else ExchangeRate.source != MARKET
+        rows = s.scalars(select(ExchangeRate).where(ExchangeRate.currency == "USD", cond)
+                         .order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()).limit(limit))
+        out = [_rate_row(r) for r in rows]
     for i, r in enumerate(out):
         prev = out[i + 1]["rate"] if i + 1 < len(out) else None
         r["change"] = None if prev is None else round(r["rate"] - prev, 4)
+        r["month"] = month_label(r["date"])
     return out
 
 
 def fetch_rate_online(timeout=8) -> float:
-    """جلب السعر من الإنترنت (open.er-api.com) — لو مفيش نت بيرجّع خطأ واضح"""
+    """جلب سعر السوق من الإنترنت (open.er-api.com) — لو مفيش نت بيرجّع خطأ واضح"""
     import json, urllib.request
     try:
         with urllib.request.urlopen("https://open.er-api.com/v6/latest/USD", timeout=timeout) as r:

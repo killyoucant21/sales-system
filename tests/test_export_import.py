@@ -156,3 +156,16 @@ def test_items_import_preview_and_usd(fresh, tmp_path):
     r = sv.import_items(str(p))
     with db.session() as s:
         it = s.scalar(select(Item).where(Item.code == "ZZ1")); assert it.price_usd == 6.25 and it.price == 300
+
+
+def test_monthly_manual_rate_vs_market(fresh):
+    import datetime as dt
+    from sales import export_sales as ex
+    ex.set_rate(50.0, dt.date(2026, 11, 7), "h")                      # سعر نوفمبر
+    r = ex.current_rate(dt.date(2026, 12, 20)); assert r["rate"] == 50.0 and not r["month_ok"]   # ديسمبر لسه مالوش سعر
+    ex.set_rate(54.5, dt.date(2026, 12, 3), "h")
+    r = ex.current_rate(dt.date(2026, 12, 20)); assert r["rate"] == 54.5 and r["month_ok"] and r["date"] == dt.date(2026, 12, 1)
+    assert ex.current_rate(dt.date(2026, 11, 30))["rate"] == 50.0       # شهر قديم بياخد سعره
+    ex.set_rate(49.8, None, "h", ex.MARKET)                              # سعر السوق مش بيأثر على الفواتير
+    assert ex.current_rate(dt.date(2026, 12, 20))["rate"] == 54.5 and ex.market_rate()["rate"] == 49.8
+    assert [x["rate"] for x in ex.rate_history()] == [54.5, 50.0] and ex.rate_history(market=True)[0]["rate"] == 49.8
