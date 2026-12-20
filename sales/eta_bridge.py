@@ -130,9 +130,10 @@ def check_token(s) -> str:
 
 
 def date_mode() -> str:
-    """«today» لو زرار «الإرسال بتاريخ اليوم» شغّال، وإلا «doc» (تاريخ الفاتورة = يوم المراجعة)"""
+    """العادي «today»: بتتبعت بتاريخ يوم الإرسال (فواتير يوم 20 بتترفع يوم 21 بتاريخ 21) —
+    الزرار الاحتياطي «الإرسال بتاريخ الفاتورة» بيخليها «doc»"""
     from . import services as sv
-    return "today" if (sv.get_setting("eta_send_today", "0") or "0") == "1" else "doc"
+    return "doc" if (sv.get_setting("eta_send_doc_date", "0") or "0") == "1" else "today"
 
 
 def apply_date_mode():

@@ -212,14 +212,14 @@ class EtaPage(QWidget):
                             f"QPushButton:checked{{background:{col};border-color:{col};color:white}}")
             self.envg.addButton(b); self.envb[key] = b; h.addWidget(b)
         self.t_note = QLabel(""); self.t_note.setStyleSheet("background:transparent;font-weight:600"); h.addWidget(self.t_note, 1)
-        # ---- زرار احتياطي: الإرسال بتاريخ اليوم
-        self.today_btn = QPushButton("  📅 الإرسال بتاريخ اليوم"); self.today_btn.setCheckable(True); self.today_btn.setCursor(Qt.PointingHandCursor)
+        # ---- زرار احتياطي: الإرسال بتاريخ الفاتورة (العادي = بتاريخ يوم الإرسال)
+        self.today_btn = QPushButton("  📅 الإرسال بتاريخ الفاتورة"); self.today_btn.setCheckable(True); self.today_btn.setCursor(Qt.PointingHandCursor)
         self.today_btn.setMinimumHeight(38); self.today_btn.setToolTip(
-            "احتياطي: لو شغّال، أي فاتورة تتبعت بتاريخ ووقت الإرسال (النهارده) مهما كان تاريخها — وتاريخها في البرنامج بيتعدّل ليوم الإرسال.\n"
-            "لو مقفول: بتتبعت بتاريخ الفاتورة (يوم المراجعة).")
+            "العادي (مقفول): كل الفواتير بتتبعت بتاريخ ووقت الإرسال — فواتير يوم 20 اللي بتترفع يوم 21 بتتبعت بتاريخ 21.\n"
+            "احتياطي (شغّال): بتتبعت بتاريخ الفاتورة نفسها (يوم المراجعة).")
         self.today_btn.setStyleSheet("QPushButton{background:white;border:2px solid #CBD5E1;border-radius:10px;font-weight:bold;color:#334155;padding:0 14px}"
                                      "QPushButton:checked{background:#7C3AED;border-color:#7C3AED;color:white}")
-        self.today_btn.setChecked((sv.get_setting("eta_send_today", "0") or "0") == "1")
+        self.today_btn.setChecked((sv.get_setting("eta_send_doc_date", "0") or "0") == "1")
         self.today_btn.toggled.connect(self.set_today_mode); h.addWidget(self.today_btn)
         t = sv.eta_target()
         if t["company"]: self.t_comp.setCurrentText(t["company"])
@@ -230,10 +230,10 @@ class EtaPage(QWidget):
         return f
 
     def set_today_mode(self, on):
-        if on and not theme.ask(self, "تشغيل «الإرسال بتاريخ اليوم»؟\n\nأي فاتورة هتتبعت من دلوقتي هتاخد تاريخ ووقت الإرسال (النهارده) مهما كان تاريخها، "
-                                      "وتاريخها في البرنامج هيتعدّل ليوم الإرسال.\n\nاستخدمه احتياطي (لو الفواتير اتأخرت والمصلحة رفضت التاريخ القديم)."):
+        if on and not theme.ask(self, "تشغيل «الإرسال بتاريخ الفاتورة»؟\n\nالفواتير هتتبعت بتاريخها في البرنامج (يوم المراجعة) بدل تاريخ يوم الإرسال.\n"
+                                      "ده احتياطي — العادي إنها تتبعت بتاريخ يوم الإرسال. افتكر تقفله بعد ما تخلص."):
             self.today_btn.blockSignals(True); self.today_btn.setChecked(False); self.today_btn.blockSignals(False); return
-        sv.set_settings({"eta_send_today": "1" if on else "0"})
+        sv.set_settings({"eta_send_doc_date": "1" if on else "0"})
         try: sv.audit(self.user.username, "eta_date_mode", "today" if on else "doc")
         except Exception: pass
         from .. import eta_bridge as _eb

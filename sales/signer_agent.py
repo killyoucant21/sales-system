@@ -36,8 +36,6 @@ def _save(results, env, today=False):
             if r.get("sub"): inv.eta_submission = r["sub"]
             if r["status"] in ("Submitted", "Valid"):
                 inv.eta_env = env; inv.eta_sent_at = inv.eta_sent_at or dt.datetime.now()
-                # زرار «بتاريخ اليوم»: تاريخ الفاتورة في البرنامج = يوم الإرسال (نفس اللي اتبعت للمصلحة)
-                if today and r.get("err") != "كانت متبعتة قبل كده": inv.date = dt.date.today()
         s.commit()
 
 
