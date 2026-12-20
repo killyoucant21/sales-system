@@ -349,6 +349,20 @@ class ImportLog(Base):
     note: Mapped[str] = mapped_column(String(400), default="")
 
 
+class AuditLog(Base):
+    """سجل الحركات: مين عمل إيه وإمتى ومن أنهي جهاز — للأدمن بس، ومفيش مسح من البرنامج"""
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+    username: Mapped[str] = mapped_column(String(60), default="", index=True)
+    action: Mapped[str] = mapped_column(String(80), default="", index=True)
+    target: Mapped[str] = mapped_column(String(200), default="")
+    details: Mapped[str] = mapped_column(String(600), default="")
+    result: Mapped[str] = mapped_column(String(20), default="تم")
+    computer: Mapped[str] = mapped_column(String(120), default="")
+    ip: Mapped[str] = mapped_column(String(60), default="")
+
+
 class ExportPriceRule(Base):
     """قائمة أسعار التصدير بالدولار للمتر: مقاس + مواصفات → سعر الفرز الأول والثاني"""
     __tablename__ = "export_price_rules"

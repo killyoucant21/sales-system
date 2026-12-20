@@ -177,7 +177,7 @@ class SettingsPage(QWidget):
 
     def __init__(self, user):
         from . import cycle_widgets as cw
-        super().__init__(); v = QVBoxLayout(self); v.addWidget(cw.banner("الإعدادات", "بيانات الشركة، الترقيم، الضريبة، وباسورد الاستيراد", [], "#334155"))
+        super().__init__(); self.user = user; v = QVBoxLayout(self); v.addWidget(cw.banner("الإعدادات", "بيانات الشركة، الترقيم، الضريبة، النسخ الاحتياطي، وباسورد الاستيراد", [], "#334155"))
         g = QGroupBox("بيانات الشركة (بتظهر على الفاتورة المطبوعة)"); f = QFormLayout(g); self.w = {}
         for k, lbl in self.FIELDS:
             self.w[k] = QLineEdit(sv.get_setting(k)); f.addRow(lbl, self.w[k])
@@ -186,13 +186,29 @@ class SettingsPage(QWidget):
         self.w["inv_prefix"] = QLineEdit(sv.get_setting("inv_prefix", "A-")); f2.addRow("بادئة الرقم (مثلاً A-)", self.w["inv_prefix"])
         self.next = QSpinBox(); self.next.setRange(1, 99_999_999); self.next.setValue(int(sv.get_setting("inv_next", "1") or 1)); f2.addRow("رقم الفاتورة الجاية", self.next)
         self.vat = QSpinBox(); self.vat.setRange(0, 30); self.vat.setValue(int(float(sv.get_setting("vat_rate", "14")))); self.vat.setSuffix(" %"); f2.addRow("ضريبة القيمة المضافة", self.vat)
+        self.idle = QSpinBox(); self.idle.setRange(0, 240); self.idle.setValue(int(sv.get_setting("idle_logout_min", "15") or 15)); self.idle.setSuffix(" دقيقة")
+        self.idle.setSpecialValueText("مقفول"); f2.addRow("خروج أوتوماتيك لو الجهاز ساب من غير شغل", self.idle)
         v.addWidget(g2)
-        h = QHBoxLayout(); h.addWidget(theme.btn("حفظ الإعدادات", "primary", self.save)); h.addWidget(theme.btn("نسخة احتياطية الآن", "", self.backup)); h.addStretch(); v.addLayout(h)
+        h = QHBoxLayout(); h.addWidget(theme.btn("حفظ الإعدادات", "primary", self.save)); h.addStretch(); v.addLayout(h)
         g3 = QGroupBox("قاعدة البيانات"); f3 = QVBoxLayout(g3)
         self.path = QLabel(db.describe()); self.path.setWordWrap(True); self.path.setTextInteractionFlags(Qt.TextSelectableByMouse); f3.addWidget(self.path)
         h3 = QHBoxLayout(); h3.addWidget(theme.btn("تغيير الاتصال (SQL Server / محلي)", "", self.change_db)); h3.addStretch(); f3.addLayout(h3)
         f3.addWidget(theme.hint("بعد تغيير الاتصال لازم تقفل البرنامج وتفتحه تاني. البيانات مش بتتنقل لوحدها من القاعدة القديمة للجديدة."))
         v.addWidget(g3)
+        # ---- النسخ الاحتياطي الأوتوماتيك
+        from .. import autobackup as ab
+        gb = QGroupBox("النسخة الاحتياطية الأوتوماتيك (كل يوم)"); fb = QFormLayout(gb)
+        self.bk_auto = QCheckBox("شغّال — نسخة كل يوم أوتوماتيك"); self.bk_auto.setChecked(ab.status()["on"]); fb.addRow("", self.bk_auto)
+        if db.is_mssql():
+            self.bk_dir = QLineEdit(sv.get_setting("backup_dir_server", "")); self.bk_dir.setPlaceholderText(r"فولدر على السيرفر نفسه — مثلاً D:\SQLBackups")
+            fb.addRow("فولدر النسخ على السيرفر", self.bk_dir)
+        else:
+            self.bk_dir = QLineEdit(ab.folder()); fb.addRow("فولدر النسخ", self.bk_dir)
+            self.bk_keep = QSpinBox(); self.bk_keep.setRange(1, 365); self.bk_keep.setValue(ab.keep_days()); self.bk_keep.setSuffix(" يوم"); fb.addRow("احتفظ بآخر", self.bk_keep)
+        self.bk_state = QLabel(""); self.bk_state.setWordWrap(True); fb.addRow("آخر نسخة", self.bk_state)
+        hb = QHBoxLayout(); hb.addWidget(theme.btn("💾 حفظ إعدادات النسخ", "primary", self.save_backup)); hb.addWidget(theme.btn("نسخة دلوقتي", "", self.backup_now)); hb.addStretch(); fb.addRow(hb)
+        fb.addRow(theme.hint("الأحسن يبقى الفولدر على هارد تاني أو فلاشة/شبكة — لو الجهاز باظ النسخة تفضل موجودة."))
+        v.addWidget(gb); self._bk_state()
         g4 = QGroupBox("الفاتورة الإلكترونية"); f4 = QVBoxLayout(g4)
         f4.addWidget(theme.hint("«إرسال للضرائب» من الفواتير والمرتجعات بيحط المستند في الطابور، و«وسيط التوقيع» على جهاز التوكن بيمضيه ويبعته. "
                                 "الوسيط بيتفتح من اختصار «وسيط التوقيع» على سطح المكتب، أو من هنا لو التوكن في الجهاز ده."))
@@ -227,6 +243,7 @@ class SettingsPage(QWidget):
 
     def save(self):
         vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value(); vals["exinv_next"] = self.exnext.value()
+        vals["idle_logout_min"] = str(self.idle.value())
         sv.set_settings(vals); theme.info(self, "اتحفظت الإعدادات")
 
     def open_agent(self):
@@ -240,6 +257,25 @@ class SettingsPage(QWidget):
         if ConnectionDialog(self).exec():
             self.path.setText(db.describe())
             theme.info(self, "اتحفظ الاتصال الجديد. اقفل البرنامج وافتحه تاني عشان يشتغل عليه.", "تم")
+
+    def _bk_state(self):
+        from .. import autobackup as ab
+        st = ab.status()
+        t = f"✓ {st['last']}\n{st['file']}" if st["last"] else "⚠ لسه مفيش نسخة"
+        if st["err"]: t += f"\n✗ آخر محاولة فشلت: {st['err']}"
+        self.bk_state.setText(t); self.bk_state.setStyleSheet(f"color:{theme.RED if st['err'] or not st['last'] else theme.GREEN};font-weight:bold")
+
+    def save_backup(self):
+        vals = {"backup_auto": "1" if self.bk_auto.isChecked() else "0"}
+        if db.is_mssql(): vals["backup_dir_server"] = self.bk_dir.text().strip()
+        else: vals.update(backup_dir=self.bk_dir.text().strip(), backup_keep=str(self.bk_keep.value()))
+        sv.set_settings(vals); theme.info(self, "اتحفظت إعدادات النسخ الاحتياطي ✓", "تم"); self._bk_state()
+
+    def backup_now(self):
+        from .. import autobackup as ab
+        try: p = ab.run_now(getattr(self, "user", None).username if getattr(self, "user", None) else "")
+        except Exception as e: theme.warn(self, f"النسخة فشلت:\n{e}"); self._bk_state(); return
+        theme.info(self, "اتعملت نسخة احتياطية:\n" + p, "تم"); self._bk_state()
 
     def backup(self):
         try: theme.info(self, "اتعملت نسخة احتياطية في:\n" + db.backup(), "تم")
@@ -263,3 +299,33 @@ class ImportLogDialog(QDialog):
         v.addWidget(theme.hint("السجل ده للعرض بس — محدش يقدر يمسح منه من جوه البرنامج.")); v.addWidget(t, 1)
         h = QHBoxLayout(); h.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, t, "سجل استيراد الإكسل"))); h.addStretch()
         h.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(h)
+
+
+# ------------------------------------------------------------------ سجل الحركات (الأدمن بس)
+class AuditPage(QWidget):
+    """كل العمليات المهمة: مين عمل إيه وإمتى ومن أنهي جهاز — للعرض بس، مفيش مسح"""
+    def __init__(self, user):
+        from . import cycle_widgets as cw
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        v.addWidget(cw.banner("سجل الحركات", "كل اللي اتعمل في البرنامج: تصاريح، إذون، خروج، مراجعة، فواتير، ضرائب، أسعار، مستخدمين، دخول وخروج — "
+                              "باسم الموظف والجهاز. للعرض بس، ومحدش يقدر يمسحه.", [theme.btn("تحديث", "", self.reload)], "#334155"))
+        if not user.is_admin:
+            v.addWidget(theme.hint("السجل ده للأدمن بس.")); return
+        b = QHBoxLayout(); self.q = cw.search_box("بحث باسم الموظف / العملية / الرقم…", self.reload); b.addWidget(self.q, 1)
+        self.dr = cw.DateRange(0, all_dates=False, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
+        b2 = QHBoxLayout(); self.sum = theme.hint(""); b2.addWidget(self.sum); b2.addStretch()
+        self.t = cw.table(["الوقت", "الموظف", "العملية", "على", "التفاصيل", "النتيجة", "الجهاز", "IP"], (140, 120, 200, 180, 380, 70, 130, 110), multi=False)
+        b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل الحركات")))
+        b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "سجل الحركات", ""))); v.addLayout(b2)
+        v.addWidget(self.t, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        if not self.user.is_admin: return
+        from .. import audit
+        from . import cycle_widgets as cw
+        d1, d2 = self.dr.range(); rows = audit.rows(d1, d2, self.q.text())
+        for r in rows: r["at_s"] = f"{r['at']:%Y-%m-%d %H:%M:%S}"
+        cw.fill(self.t, rows, [("at_s", ""), ("user", "b"), ("action", ""), ("target", ""), ("details", "r"), ("result", "s"), ("computer", ""), ("ip", "")])
+        self.sum.setText(f"{len(rows):,} حركة")

@@ -35,9 +35,21 @@ def main():
         if "--minimized" in sys.argv: QTimer.singleShot(1500, w.hide)
         return app.exec()
     from sales import services; services.seed_customers_if_empty(); services.seed_items_if_empty(); services.seed_export_agents_if_empty(); services.normalize_sortings(); __import__('sales.export_sales', fromlist=['x']).seed_price_rules_if_empty()
-    dlg = LoginDialog()
-    if not dlg.exec(): return 0
-    w = MainWindow(dlg.user); w.show()
+    from sales import audit; audit.install()
+    holder = {}
+
+    def session(msg=""):
+        dlg = LoginDialog()
+        if msg: dlg.err.setText(msg)
+        if not dlg.exec(): app.quit(); return
+        audit.CURRENT = dlg.user.username; audit.log(dlg.user.username, "تسجيل دخول")
+        w = MainWindow(dlg.user); holder["w"] = w
+        w.logged_out.connect(lambda why: QTimer.singleShot(0, lambda: session(why if "أوتوماتيك" in why else "")))
+        w.show()
+
+    app.setQuitOnLastWindowClosed(False)
+    session()
+    if "w" not in holder: return 0
     return app.exec()
 
 

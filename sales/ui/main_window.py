@@ -1,8 +1,8 @@
 """الشاشة الرئيسية: قائمة جانبية كحلي + لوحة التحكم (نفس تصميم نسخة الويب)."""
 import datetime as dt
-from PySide6.QtCore import Qt, QRectF, QSize, QTimer
+from PySide6.QtCore import Qt, QRectF, QSize, QTimer, Signal
 from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QPen
-from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel, QPushButton, QStackedWidget,
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel, QPushButton, QStackedWidget,
                                QButtonGroup, QGridLayout, QLineEdit, QTableWidget, QTableWidgetItem, QAbstractItemView,
                                QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QFileDialog, QMenu, QWidgetAction)
 from .. import db, services as sv, APP_NAME, APP_VERSION
@@ -11,7 +11,7 @@ from .icons import icon, pixmap
 from .items_page import ItemsPage, ItemsGs1Page
 from .customers_page import CustomersPage
 from .invoices_page import InvoicesPage, InvoiceEditor
-from .admin_pages import WarehousesPage, UsersPage, SettingsPage
+from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -231,11 +231,13 @@ NAV = [
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
-    ("الإدارة", [("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("الإعدادات", "settings")]),
+    ("الإدارة", [("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
 ]
 
 
 class MainWindow(QMainWindow):
+    logged_out = Signal(str)
+
     def __init__(self, user):
         super().__init__(); self.user = user
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self.resize(1440, 860)
@@ -271,7 +273,7 @@ class MainWindow(QMainWindow):
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "الفواتير الإلكترونية": inv_ok, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
-                   "المستخدمين والصلاحيات": sv.can(user, "users"), "الإعدادات": sv.can(user, "settings")}
+                   "المستخدمين والصلاحيات": sv.can(user, "users"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
@@ -280,7 +282,7 @@ class MainWindow(QMainWindow):
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
-                   "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}
+                   "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
         navw = QWidget(); navw.setStyleSheet("background:transparent"); nl = QVBoxLayout(navw); nl.setContentsMargins(0, 0, 0, 0); nl.setSpacing(2)
         sc = QScrollArea(); sc.setWidget(navw); sc.setWidgetResizable(True); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -346,7 +348,11 @@ class MainWindow(QMainWindow):
         ini.setStyleSheet("background:#CCFBF1;color:#115E59;border-radius:19px;font-weight:bold")
         un = QVBoxLayout(); un.setSpacing(0); n1 = QLabel(user.full_name or user.username); n1.setStyleSheet("color:white;font-weight:bold")
         n2 = QLabel(("مدير" if user.is_admin else "مستخدم") + f" · {user.username}"); n2.setStyleSheet("color:#94A3B8;font-size:9pt")
-        un.addWidget(n1); un.addWidget(n2); uc.addWidget(ini); uc.addLayout(un, 1); sl.addLayout(uc); sl.addSpacing(8)
+        un.addWidget(n1); un.addWidget(n2); uc.addWidget(ini); uc.addLayout(un, 1)
+        lo = QPushButton(); lo.setIcon(icon("logout", "#E2E8F0", 18)); lo.setFixedSize(36, 36); lo.setToolTip("تسجيل خروج"); lo.setCursor(Qt.PointingHandCursor)
+        lo.setStyleSheet("QPushButton{background:#1E293B;border:1px solid #334155;border-radius:18px} QPushButton:hover{background:#7F1D1D}")
+        lo.clicked.connect(lambda: self.logout("خروج")); uc.addWidget(lo)
+        sl.addLayout(uc); sl.addSpacing(8)
 
         # ---- اتعمل بواسطة
         line = QFrame(); line.setFixedHeight(1); line.setStyleSheet("background:#1E3A5F"); sl.addWidget(line); sl.addSpacing(6)
@@ -358,12 +364,56 @@ class MainWindow(QMainWindow):
         self.buttons["الرئيسية"].setChecked(True); self.update_eta()
         self._alert_total = None; self.refresh_alerts()
         self.alert_timer = QTimer(self); self.alert_timer.timeout.connect(self.refresh_alerts); self.alert_timer.start(60_000)   # كل دقيقة
+        # ---- نسخة احتياطية أوتوماتيك: بعد الفتح بشوية وبعدين كل ساعة (أول جهاز في اليوم هو اللي بيعملها)
+        from .. import autobackup as _ab
+        self._bk = lambda: _ab.tick(self.user.username)
+        QTimer.singleShot(8_000, self._bk)
+        self.bk_timer = QTimer(self); self.bk_timer.timeout.connect(self._bk); self.bk_timer.start(3_600_000)
+        # ---- خروج أوتوماتيك لو الجهاز ساب من غير شغل (من الإعدادات — 0 = مقفول)
+        import time as _time
+        self._last_act = _time.monotonic(); self._time = _time
+        QApplication.instance().installEventFilter(self)
+        self.idle_timer = QTimer(self); self.idle_timer.timeout.connect(self._check_idle); self.idle_timer.start(20_000)
 
     # ---------- التنبيهات
     def my_alerts(self):
         from .. import cycle as cy
         try: return cy.alerts(set(self.pages))
         except Exception: return []
+
+    def closeEvent(self, e):
+        if not getattr(self, "_out", False):           # قفل البرنامج من الـ X
+            try:
+                from .. import audit; audit.log(self.user.username, "قفل البرنامج")
+            except Exception: pass
+            QApplication.instance().quit()
+        super().closeEvent(e)
+
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if ev.type() in (QEvent.MouseButtonPress, QEvent.KeyPress, QEvent.Wheel, QEvent.MouseMove):
+            self._last_act = self._time.monotonic()
+        return False
+
+    def _check_idle(self):
+        try: mins = int(sv.get_setting("idle_logout_min", "15") or 15)
+        except ValueError: mins = 15
+        if mins > 0 and self._time.monotonic() - self._last_act > mins * 60:
+            self.logout(f"خروج أوتوماتيك بعد {mins} دقيقة من غير شغل")
+
+    def logout(self, why="خروج"):
+        from .. import audit
+        if getattr(self, "_out", False): return
+        self._out = True
+        audit.log(self.user.username, "تسجيل خروج", details=why)
+        for t in ("alert_timer", "bk_timer", "idle_timer"):
+            if hasattr(self, t): getattr(self, t).stop()
+        QApplication.instance().removeEventFilter(self)
+        for wdg in QApplication.topLevelWidgets():                 # اقفل أي شاشة مفتوحة
+            if wdg is not self and wdg.isVisible() and hasattr(wdg, "reject"):
+                try: wdg.reject()
+                except Exception: pass
+        self.logged_out.emit(why); self.close()
 
     def refresh_alerts(self):
         al = self.my_alerts(); total = sum(a["count"] for a in al)

@@ -61,7 +61,10 @@ class LoginDialog(QDialog):
                 if self.p.text() != self.p2.text(): raise ValueError("الباسوردين مش زي بعض")
                 sv.create_user(self.u.text(), self.p.text(), self.fn.text().strip(), is_admin=True)
             self.user = sv.login(self.u.text(), self.p.text())
-            if not self.user: raise ValueError("اسم المستخدم أو الباسورد غلط")
+            if not self.user:
+                from .. import audit
+                audit.log(self.u.text().strip(), "محاولة دخول غلط", result="فشل")
+                raise ValueError("اسم المستخدم أو الباسورد غلط")
             self.accept()
         except ValueError as e:
             self.err.setText(str(e))

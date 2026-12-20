@@ -158,3 +158,23 @@ def test_review_shifts(tmp_path):
     assert sv.has_perm(u, "delivery_review")
     sv.update_user(uid, review_shifts=[]); u = sv.login("night", "1234")
     assert sv.can(u, "delivery_review", at(10, 0))
+
+
+def test_audit_log(tmp_path):
+    from sales import db, services as sv, cycle as cy, audit
+    db.init("sqlite:///" + str(tmp_path / "s.db"))
+    audit.install(); audit.CURRENT = "mh"
+    sv.seed_items_if_empty(); sv.seed_customers_if_empty()
+    from sqlalchemy import select
+    from sales.models import Item, Customer
+    with db.session() as s:
+        it = s.scalar(select(Item).where(Item.meters_per_box > 0, Item.price > 0)); c = s.scalar(select(Customer).where(Customer.kind != "export"))
+    pid = cy.save_permit(dict(customer_id=c.id), [dict(code=it.code, boxes=10)], "خالد", submit=True)
+    cy.approve_permits([pid], "حسام")
+    try: cy.reject_permit(999999, "x", "حسام")
+    except Exception: pass
+    sv.create_user("emp", "1234")
+    rows = audit.rows()
+    acts = [r["action"] for r in rows]
+    assert "حفظ تصريح" in acts and "اعتماد تصاريح" in acts and "إنشاء مستخدم" in acts
+    assert any(r["user"] == "حسام" for r in rows) and any(r["user"] == "mh" and r["action"] == "إنشاء مستخدم" for r in rows)
