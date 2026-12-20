@@ -22,7 +22,7 @@ for k in range(9):
     lines = [dict(code=it.code, boxes=random.choice([5, 12, 20, 40]), tone=random.choice(["A12", "", "B04"])) for it in random.sample(items[:25], random.randint(1, 3))]
     pid = cy.save_permit(dict(customer_id=random.choice(custs).id, channel="cash", payment="نقدي",
                               sale_type=random.choice(["بيع عادي", "بيع عادي", "دعاية وإعلان", "عينات"])), lines, random.choice(["خالد", "محمود سعيد"]))
-    if k > 1: cy.instant_approve(pid, "الكاشير")
+    if k > 1: cy.instant_approve(pid, "المحاسب")
     cash.append(pid)
 loc = []
 for k in range(4):

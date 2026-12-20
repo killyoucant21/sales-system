@@ -508,7 +508,7 @@ class CashPermitsPage(PermitsPage):
         super().__init__(user)
         if self.b_new: self.b_new.setText("+ إنشاء تصريح نقدي جديد")
         for b in self.findChildren(type(self.b_new or theme.btn("", "", None))):
-            if b.text() == "إرسال للاعتماد": b.setText("اعتماد فوري للمختار"); b.clicked.disconnect(); b.clicked.connect(self.approve_now)
+            if b.text() == "إرسال للاعتماد": b.setText("اعتماد فوري للعميل"); b.clicked.disconnect(); b.clicked.connect(self.approve_now)
         self.t.setColumnCount(len(CASH_HEAD)); self.t.setHorizontalHeaderLabels(CASH_HEAD)
         for i, w in enumerate((110, 100, 260, 110, 80, 90, 130, 140, 100, 100)): self.t.setColumnWidth(i, w)
         self.reload()

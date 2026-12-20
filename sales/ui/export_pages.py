@@ -66,8 +66,8 @@ class ExportAgentsPage(QWidget):
         v.addLayout(bar)
         tb = QHBoxLayout(); tb.addWidget(theme.hint("دبل كليك على أي وكيل يفتح بياناته")); tb.addStretch()
         if self.can_edit:
-            tb.addWidget(theme.btn("تعطيل المختار", "", lambda: self.toggle(False)))
-            tb.addWidget(theme.btn("تنشيط المختار", "", lambda: self.toggle(True)))
+            tb.addWidget(theme.btn("تعطيل العميل", "", lambda: self.toggle(False)))
+            tb.addWidget(theme.btn("تنشيط العميل", "", lambda: self.toggle(True)))
             tb.addWidget(theme.btn("تحميل نموذج الاستيراد", "", self.template))
             tb.addWidget(theme.btn("استيراد Excel", "excel", self.imp))
         tb.addWidget(theme.btn("تصدير Excel", "excel", self.export))
@@ -226,7 +226,7 @@ class ExportPermitsPage(PermitsPage):
         super().__init__(user)
         if self.b_new: self.b_new.setText("+ تصريح تصدير جديد")
         for b in self.findChildren(QPushButton):
-            if b.text() == "إرسال للاعتماد": b.setText("اعتماد المختار"); b.clicked.disconnect(); b.clicked.connect(self.approve_now)
+            if b.text() == "إرسال للاعتماد": b.setText("اعتماد تصريح العميل"); b.clicked.disconnect(); b.clicked.connect(self.approve_now)
         self.t.setColumnCount(len(EXPORT_HEAD)); self.t.setHorizontalHeaderLabels(EXPORT_HEAD)
         for i, w in enumerate((100, 95, 85, 260, 90, 140, 75, 85, 110, 75, 120, 130, 90)): self.t.setColumnWidth(i, w)
         self.reload()
@@ -307,7 +307,7 @@ class ExportWarehousePage(QWidget):
         self.view = QComboBox(); self.view.addItems(["تصاريح جاهزة للصرف", "إذون CPS (داخل المصنع)", "إذون CPS (خرجت)", "كل إذون CPS"]); self.view.setMinimumHeight(38)
         self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view); v.addLayout(b)
         b = QHBoxLayout()
-        self.b_cps = theme.btn("إنشاء إذن CPS للمختار", "primary", self.make_cps); self.b_cps.setEnabled(self.can_issue); b.addWidget(self.b_cps)
+        self.b_cps = theme.btn("إنشاء إذن CPS للعميل", "primary", self.make_cps); self.b_cps.setEnabled(self.can_issue); b.addWidget(self.b_cps)
         b.addWidget(theme.btn("🖨 طباعة إذن CPS", "", self.print_one)); b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "مخزن التصدير"))); v.addLayout(b)
         self.t = cw.table([], ()); v.addWidget(self.t, 1); self.reload()
@@ -374,7 +374,7 @@ class ExportInvoicesPage(QWidget):
         self.view = QComboBox(); self.view.addItems(["شحنات في انتظار الفوترة", "فواتير التصدير الصادرة"]); self.view.setMinimumHeight(38)
         self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
-        b = QHBoxLayout(); self.b_issue = theme.btn("إصدار فاتورة للمختار", "primary", self.issue); self.b_issue.setEnabled(self.can_inv); b.addWidget(self.b_issue)
+        b = QHBoxLayout(); self.b_issue = theme.btn("إصدار فاتورة للعميل", "primary", self.issue); self.b_issue.setEnabled(self.can_inv); b.addWidget(self.b_issue)
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "فواتير التصدير"))); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "إذن المخزن (CPS)", "التصريح", "العميل", "الدولة", "الكمية م2 / كرتونة", "القيمة ($)", "سعر الصرف",
