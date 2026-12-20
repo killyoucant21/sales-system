@@ -75,16 +75,10 @@ def update_user(uid, full_name=None, perms=None, is_admin=None, active=None, new
 
 
 # ------------------------------------------------------------------ استيراد Excel
-def _rows(path):
-    import openpyxl
-    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    ws = wb.worksheets[0]
-    it = ws.iter_rows(values_only=True)
-    hdr = [str(h).strip() if h is not None else "" for h in next(it)]
-    for r in it:
-        if any(v not in (None, "") for v in r):
-            yield {hdr[i]: r[i] for i in range(min(len(hdr), len(r))) if hdr[i]}
-    wb.close()
+def _rows(path, expected=()):
+    """صفوف أي ملف جداول (xlsx/xls/xlsb/ods/csv/html…) — شوف table_reader"""
+    from .table_reader import read_rows
+    return read_rows(path, expected)
 
 
 def _t(v):
@@ -94,8 +88,8 @@ def _t(v):
 
 
 def _f(v):
-    try: return float(v)
-    except (TypeError, ValueError): return 0.0
+    from .table_reader import to_number
+    return to_number(v)
 
 
 # أسماء الأعمدة المقبولة (الملف الجديد + الملف القديم)
@@ -113,7 +107,7 @@ def import_items(path, apply=True):
     new = upd = skipped = 0; dup = []; seen = set(); errors = []; preview = []
     with db.session() as s:
         existing = {i.code: i for i in s.scalars(select(Item))}
-        for n, row in enumerate(_rows(path), start=2):
+        for n, row in enumerate(_rows(path, [c for v in ITEM_COLS.values() for c in v]), start=2):
             code = _t(pick(row, "code"))
             if not code:
                 if any(_t(v) for v in row.values()): errors.append(f"سطر {n}: كود الصنف فاضي")
@@ -151,7 +145,7 @@ def import_customers(path, apply=True):
     pick = lambda row, *names: next((row[c] for c in names if c in row), None)
     with db.session() as s:
         existing = {(c.tax_id or c.name): c for c in s.scalars(select(Customer).where(Customer.kind != "export"))}
-        for n, row in enumerate(_rows(path), start=2):
+        for n, row in enumerate(_rows(path, ("اسم العميل", "الرقم الضريبي", "نوع المستلم", "المحافظة", "العنوان", "التليفون", "اسم الشهرة")), start=2):
             name = _t(pick(row, "اسم العميل", "الاسم"))
             if not name:
                 if any(_t(v) for v in row.values()): errors.append(f"سطر {n}: اسم العميل فاضي")

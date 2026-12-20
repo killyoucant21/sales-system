@@ -1,5 +1,6 @@
 """استعلام منصرف الأصناف — تعديل أسعار الأصناف (جماعي + سجل) — أرشيف النظام القديم — تابات المبيعات النقدية والتصدير."""
 import datetime as dt
+from ..table_reader import FILE_FILTER
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDoubleSpinBox, QTabWidget, QFileDialog,
                                QDateEdit, QCheckBox, QGridLayout)
@@ -178,7 +179,7 @@ class ArchivePage(QWidget):
         if p: tt.write_xlsx(p, "الأرشيف", cy.archive_template()[0], []); theme.info(self, "اتحفظ النموذج:\n" + p, "تم")
 
     def imp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف الأرشيف", "", "Excel (*.xlsx *.xlsm)")
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الأرشيف", "", FILE_FILTER)
         if not p: return
         rep = theme.ask(self, "تمسح الأرشيف الحالي وتحط الملف ده مكانه؟\n(«لا» = يتضاف على الموجود)")
         try: n = cy.import_archive(p, replace=rep)

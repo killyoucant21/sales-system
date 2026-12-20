@@ -1,4 +1,5 @@
 import os
+from ..table_reader import FILE_FILTER
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout,
@@ -53,7 +54,7 @@ class WarehousesPage(QWidget):
             self.reload()
 
     def imp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف المخازن (عمود «المخزن»)", "", "Excel (*.xlsx *.xlsm)")
+        p, _ = QFileDialog.getOpenFileName(self, "ملف المخازن (عمود «المخزن»)", "", FILE_FILTER)
         if not p: return
         try: r = sv.import_warehouses(p)
         except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return

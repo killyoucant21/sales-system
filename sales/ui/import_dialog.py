@@ -1,6 +1,7 @@
 """استيراد Excel المحمي (نفس الخطوات في كل صفحة):
 صلاحية ← اختيار الملف ← باسورد المستخدم + باسورد الاستيراد ← معاينة وتأكيد ← حفظ ← تسجيل في السجل بالجهاز."""
 import os, datetime as dt
+from ..table_reader import FILE_FILTER
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QLineEdit, QLabel, QHBoxLayout, QFileDialog, QListWidget)
 from .. import import_guard as ig
@@ -42,7 +43,7 @@ def run(parent, user, page, importer):
     """importer(path, apply: bool) -> dict(new, updated, errors, preview)"""
     ok, why = ig.can_import(user)
     if not ok: theme.warn(parent, why, "الاستيراد مقفول"); return None
-    p, _ = QFileDialog.getOpenFileName(parent, f"استيراد Excel — {page}", "", "Excel (*.xlsx *.xlsm *.xls)")
+    p, _ = QFileDialog.getOpenFileName(parent, f"استيراد Excel — {page}", "", FILE_FILTER)
     if not p: return None
     d = PasswordsDialog(parent, user, page, p)
     if not d.exec(): return None
@@ -73,11 +74,16 @@ def save_template(parent, title, head, example_rows, notes=(), choices=None):
     wb = openpyxl.Workbook(); ws = wb.active; ws.title = "البيانات"[:31]; ws.sheet_view.rightToLeft = True
     ws.append(head)
     for c in ws[1]: c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="0F766E"); c.alignment = Alignment(horizontal="center")
-    for r in example_rows:
-        ws.append(list(r))
-        for c in ws[ws.max_row]: c.fill = PatternFill("solid", fgColor="FFF7D6")
+    # شيت «البيانات» فاضي (العناوين بس) — المثال في شيت لوحده عشان محدش يرفعه بالغلط
     for i in range(1, len(head) + 1): ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = 22
     ws.freeze_panes = "A2"
+    if example_rows:
+        exs = wb.create_sheet("مثال"); exs.sheet_view.rightToLeft = True; exs.append(head)
+        for c in exs[1]: c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="64748B"); c.alignment = Alignment(horizontal="center")
+        for r in example_rows:
+            exs.append(list(r))
+            for c in exs[exs.max_row]: c.fill = PatternFill("solid", fgColor="FFF7D6")
+        for i in range(1, len(head) + 1): exs.column_dimensions[openpyxl.utils.get_column_letter(i)].width = 22
     if choices:
         ls = wb.create_sheet("قوائم"); col = 1
         for name, vals in choices.items():
@@ -91,7 +97,9 @@ def save_template(parent, title, head, example_rows, notes=(), choices=None):
     ins = wb.create_sheet("تعليمات"); ins.sheet_view.rightToLeft = True; ins.column_dimensions["A"].width = 110
     lines = [f"نموذج استيراد: {title}", "",
              "• اكتب البيانات في شيت «البيانات» من غير ما تغيّر أسماء الأعمدة.",
-             "• الصف الأصفر مثال — امسحه أو اكتب فوقه.",
+             "• شيت «البيانات» فاضي جاهز تبني عليه — وشيت «مثال» فيه سطر يوضّح شكل البيانات (مش بيترفع).",
+             "• تقدر كمان ترفع أي ملف تاني بنفس أسماء الأعمدة: xlsx / xls / xlsb / ods / csv (أي فاصل وأي ترميز) / html.",
+             "• الأرقام تتكتب عادي: 1,250.50 أو ١٢٥٠٫٥ أو «250 ج.م» — البرنامج بيفهمها.",
              "• الاستيراد محتاج صلاحية + باسورد المستخدم + باسورد الاستيراد، وبيتسجل باسمك ومن جهازك.",
              "• قبل الحفظ البرنامج هيوريك معاينة: كام جديد وكام هيتحدّث والسطور اللي فيها غلط."] + [f"• {n}" for n in notes]
     for i, l in enumerate(lines, 1):

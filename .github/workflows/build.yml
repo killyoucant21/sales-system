@@ -44,14 +44,14 @@ jobs:
           --name VeneziaSales --icon assets\app.ico --add-data "assets;assets"
           --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc
           --hidden-import sqlalchemy.dialects.sqlite.pysqlite
-          --paths eta_legacy --collect-submodules eta --hidden-import PyKCS11
+          --paths eta_legacy --collect-submodules eta --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb
           --add-data "eta_legacy\certs;certs"
           main.py
 
       - name: Build signing helper 64-bit
         run: >
           python -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner64
-          --paths eta_legacy --hidden-import PyKCS11 eta_legacy\sign_helper.py
+          --paths eta_legacy --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb eta_legacy\sign_helper.py
 
       - uses: actions/setup-python@v5
         id: py32
@@ -63,7 +63,7 @@ jobs:
         run: |
           & "${{ steps.py32.outputs.python-path }}" -m pip install --upgrade pip
           & "${{ steps.py32.outputs.python-path }}" -m pip install PyKCS11 pyinstaller
-          & "${{ steps.py32.outputs.python-path }}" -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner32 --paths eta_legacy --hidden-import PyKCS11 eta_legacy\sign_helper.py
+          & "${{ steps.py32.outputs.python-path }}" -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner32 --paths eta_legacy --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb eta_legacy\sign_helper.py
 
       - name: Build installer
         run: |

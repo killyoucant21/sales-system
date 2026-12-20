@@ -1,4 +1,5 @@
 import datetime as dt
+from ..table_reader import FILE_FILTER
 from PySide6.QtCore import Qt, QDate, QTimer
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout, QComboBox,
@@ -361,7 +362,7 @@ class InvoiceEditor(QDialog):
         self.scan.clear(); self.scan.setFocus()
 
     def import_lines(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف الأصناف (كود الصنف + الكمية + السعر اختياري)", "", "Excel (*.xlsx *.xlsm)")
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الأصناف (كود الصنف + الكمية + السعر اختياري)", "", FILE_FILTER)
         if not p: return
         try: rows = list(sv._rows(p))
         except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return
@@ -549,7 +550,7 @@ class InvoicesPage(QWidget):
         theme.info(self, "اتحفظ النموذج. كل صف = صنف واحد، والصفوف اللي ليها نفس «رقم الفاتورة في الملف» بتبقى فاتورة واحدة.\n\n" + p, "تم")
 
     def imp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف الفواتير", "", "Excel (*.xlsx *.xlsm)")
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الفواتير", "", FILE_FILTER)
         if not p: return
         try: r = sv.import_invoices(p, self.user.username)
         except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return

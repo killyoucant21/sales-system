@@ -1,4 +1,5 @@
 """أرصدة المخزون: الرصيد = رصيد افتتاحي + وارد ± تسويات − مبيعات + مرتجعات"""
+from ..table_reader import FILE_FILTER
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QComboBox, QCheckBox, QTableWidget, QTableWidgetItem,
@@ -125,7 +126,7 @@ class StockPage(QWidget):
         theme.info(self, "اتحفظ النموذج:\n" + p, "تم")
 
     def imp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف الأرصدة", "", "Excel (*.xlsx *.xlsm)")
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الأرصدة", "", FILE_FILTER)
         if not p: return
         kind = "رصيد افتتاحي" if theme.ask(self, "الملف ده رصيد افتتاحي (أول المدة)؟\n«لا» = هيتسجّل كوارد.") else "وارد"
         try: r = sv.import_stock(p, kind, self.user.username)

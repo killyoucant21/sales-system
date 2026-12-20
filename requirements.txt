@@ -1,6 +1,8 @@
 PySide6-Essentials
 SQLAlchemy>=2.0
 openpyxl
+xlrd
+pyxlsb
 pyodbc
 pyinstaller
 requests

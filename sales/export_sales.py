@@ -120,7 +120,7 @@ def import_agents(path: str, apply: bool = True) -> dict:
     new = upd = 0; errors = []; preview = []
     with db.session() as s:
         have = {c.old_code: c for c in s.scalars(select(Customer).where(Customer.kind == "export"))}
-        for i, row in enumerate(_rows(path), start=2):
+        for i, row in enumerate(_rows(path, AGENT_COLS), start=2):
             g = lambda *names: _t(next((row[n] for n in names if n in row), ""))
             name = g("اسم العميل / الشركة", "اسم العميل", "الاسم"); code = g("الكود").lstrip("#")
             country = g("الدولة")
