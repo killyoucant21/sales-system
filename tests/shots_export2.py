@@ -26,10 +26,17 @@ for k in range(7):
     pid = cy.save_permit(dict(customer_id=a["id"], channel="export", payment="تحويل بنكي", currency="USD", rate=54.5,
                               sale_type="دعاية وعينات مجانية" if k == 3 else "تجاري عادي"), lines, "مها (التصدير)")
     if k > 1: cy.instant_approve(pid, "مها (التصدير)")
+for it in items: sv.add_stock_move(it.id, 1, 20000, 14000, kind="رصيد افتتاحي")
+ready = [r["id"] for r in cy.permits_list(channel="export", statuses=[cy.P_APPROVED])]
+cps1, d1 = cy.create_cps(ready[:2], "أمين مخزن التصدير", "ن ب ط 7781", "م ق 4410", "عمرو فتحي", "01001234567", "أحمد (مندوب)", "اليمن / السودان")
+cps2, d2 = cy.create_cps(ready[2:3], "أمين مخزن التصدير", "ر س ق 5521", "م ق 9902", "سيد حسن", "", "", "السنغال")
+cy.gate_exit(d1, "الأمن - بوابة 1")
 from sales.ui.main_window import MainWindow
 w = MainWindow(u); w.resize(1500, 900); w.show(); app.processEvents()
-for n, f in (("سعر صرف العملة (الدولار)", "e1_rate"), ("تصاريح مبيعات التصدير", "e2_export_permits")):
+for n, f in (("سعر صرف العملة (الدولار)", "e1_rate"), ("تصاريح مبيعات التصدير", "e2_export_permits"), ("إذون مخزن التصدير (CPS)", "e4_cps_ready"),
+             ("فواتير مبيعات التصدير", "e6_export_invoices"), ("اعتماد خروج الشحنات", "e7_security")):
     w.go(n); app.processEvents(); w.grab().save(f"{out}/{f}.png")
+pg = w.pages["إذون مخزن التصدير (CPS)"]; pg.view.setCurrentIndex(3); w.go("إذون مخزن التصدير (CPS)"); app.processEvents(); w.grab().save(f"{out}/e5_cps_list.png")
 from sales.ui.permits_page import PermitEditor
 e = PermitEditor(u, None, w, "export"); e.resize(1500, 880)
 e.cust.setCurrentIndex(e.cust.findData(ex.agents_list("KARMA")[0]["id"]))

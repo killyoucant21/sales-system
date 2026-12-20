@@ -82,3 +82,33 @@ def test_rate_and_export_permit(fresh):
     r = cy.permits_list(channel="export")[0]
     assert r["currency"] == "USD" and r["total"] == 648.0 and r["total_egp"] == 35316.0 and r["country"] == "السودان"
     assert r["agent_code"] == "10005" and r["status"] == cy.P_APPROVED
+
+
+def test_cps_and_export_invoices(fresh):
+    from sales import services as sv, export_sales as ex, cycle as cy, db
+    from sales.models import Item
+    sv.seed_export_agents_if_empty(); ex.set_rate(54.5, user="h")
+    with db.session() as s:
+        it = Item(code="E1", name="تصدير", size="60x60", meters_per_box=1.44, price=300, price_usd=4.5); s.add(it); s.commit(); iid = it.id
+    sv.add_stock_move(iid, 1, 10000, 7000, kind="رصيد افتتاحي")
+    a1, a2 = ex.agents_list("KARMA")[0]["id"], ex.agents_list("Shaker")[0]["id"]
+    pids = []
+    for a in (a1, a2):
+        pid = cy.save_permit(dict(customer_id=a, channel="export", currency="USD", rate=54.5), [dict(code="E1", boxes=100, unit_price=4.5, vat_rate=0)], "exp")
+        cy.instant_approve(pid, "exp"); pids.append(pid)
+    import pytest
+    loc = cy.save_permit(dict(customer_id=a1), [dict(code="E1", boxes=1)], "x")
+    with pytest.raises(ValueError): cy.create_cps([loc], "store")
+    cps, dids = cy.create_cps(pids, "store", car="ن ب 1", trailer="م 22", driver="سيد", rep="مندوب", country="السودان")
+    assert cps == "CPS-1" and len(dids) == 2
+    g = cy.cps_list()[0]
+    assert g["cps"] == "CPS-1" and g["boxes"] == 200 and g["total"] == 1296.0 and g["status"] == cy.D_WAIT and len(g["customers"]) == 2
+    assert all(cy.get_permit(p).status == cy.P_DONE for p in pids)
+    cy.gate_exit(dids, "gate"); assert cy.cps_list()[0]["status"] == cy.D_OUT
+    nums = cy.export_issue_invoices(dids, "boss")
+    assert nums == ["EX-1", "EX-2"] and cy.cps_list()[0]["status"] == cy.D_INVOICED
+    from sales.models import Invoice
+    from sqlalchemy import select
+    with db.session() as s:
+        inv = s.scalar(select(Invoice).where(Invoice.number == "EX-1"))
+        assert inv.currency == "USD" and inv.rate == 54.5 and inv.vat == 0 and inv.channel == "export"

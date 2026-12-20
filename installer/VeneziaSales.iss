@@ -23,8 +23,13 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
+[InstallDelete]
+; مسح ملفات النسخة القديمة قبل التحديث
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
-Source: "..\dist\VeneziaSales.exe"; DestDir: "{app}"; Flags: ignoreversion
+; البرنامج فولدر (onedir): أسرع في الفتح ومضاد الفيروسات مش بيشك فيه
+Source: "..\dist\VeneziaSales\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; مساعدين التوقيع: البرنامج بيختار لوحده حسب ملف التوكن على الجهاز (32-bit أو 64-bit)
 Source: "..\dist\VeneziaSigner32.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\VeneziaSigner64.exe"; DestDir: "{app}"; Flags: ignoreversion

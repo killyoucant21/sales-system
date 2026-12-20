@@ -40,7 +40,7 @@ jobs:
 
       - name: Build EXE
         run: >
-          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          python -m PyInstaller --noconfirm --clean --onedir --windowed
           --name VeneziaSales --icon assets\app.ico --add-data "assets;assets"
           --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc
           --hidden-import sqlalchemy.dialects.sqlite.pysqlite

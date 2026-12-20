@@ -1,4 +1,5 @@
 """مبيعات التصدير — دليل الوكلاء والعملاء الدوليين."""
+import datetime as dt
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QDialog, QFormLayout, QLineEdit, QComboBox, QCheckBox, QLabel, QPushButton,
                                QTableWidgetItem, QDoubleSpinBox, QDateEdit, QFrame)
@@ -251,3 +252,154 @@ class ExportPermitsPage(PermitsPage):
             try: cy.instant_approve(i, self.user.username); n += 1
             except ValueError: pass
         theme.info(self, f"اتعتمد {n} تصريح — جاهزين للصرف في مخزن التصدير.", "تم"); self.reload()
+
+
+# ====================================================================== مخزن التصدير: إذون CPS
+class CpsDialog(QDialog):
+    def __init__(self, parent, permits):
+        super().__init__(parent); self.setWindowTitle("إنشاء إذن مخزن تصدير موحد (CPS)"); self.setMinimumWidth(620)
+        v = QVBoxLayout(self)
+        t = QLabel(f"دمج {len(permits)} تصريح في إذن CPS واحد"); t.setStyleSheet("font-size:13pt;font-weight:bold"); v.addWidget(t)
+        tb = sum(p["boxes"] for p in permits); tm = sum(p["meters"] for p in permits); tv = sum(p["total"] for p in permits)
+        v.addWidget(theme.hint(" / ".join(p["number"] for p in permits) + f"\nالإجمالي: {tb:,.0f} كرتونة — {tm:,.2f} م2 — $ {tv:,.2f}"))
+        f = QFormLayout(); v.addLayout(f); self.w = {}
+        countries = sorted({p.get("country") for p in permits if p.get("country")})
+        for k, lbl in (("car", "رقم العربية (الجرار) *"), ("trailer", "رقم المقطورة"), ("driver", "اسم السائق *"), ("phone", "تليفون السائق"),
+                       ("rep", "المندوب"), ("country", "الدولة / الوجهة"), ("notes", "ملاحظات (الميناء، رقم الكونتينر…)")):
+            e = QLineEdit(); self.w[k] = e; f.addRow(lbl, e)
+        self.w["country"].setText(" / ".join(countries))
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(self.err)
+        h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("إلغاء", "", self.reject)); h.addWidget(theme.btn("إنشاء إذن CPS وصرف", "primary", self.ok)); v.addLayout(h)
+
+    def ok(self):
+        if not self.w["car"].text().strip() or not self.w["driver"].text().strip(): self.err.setText("رقم العربية واسم السائق مطلوبين"); return
+        self.accept()
+
+    def data(self):
+        return {k: e.text().strip() for k, e in self.w.items()}
+
+
+def print_cps(parent, g):
+    rows = []
+    for did in g["delivery_ids"]:
+        d = cy.get_delivery(did)
+        for l in d.lines:
+            rows.append((d.permit.number if d.permit else "", d.customer.name if d.customer else "", l.code, l.description, l.size, l.sorting,
+                         l.tone, f"{l.boxes:,.0f}", f"{l.qty:,.2f}"))
+    meta = [("الدولة / الوجهة", g["country"]), ("العربية / المقطورة", f"{g['car']}  /  {g['trailer']}"), ("السائق", g["driver"]),
+            ("المندوب", g["rep"]), ("التصاريح", g["permits_txt"]), ("إذون التسليم", " / ".join(g["deliveries"])), ("التاريخ", f"{g['date']:%Y-%m-%d}")]
+    h = cw.document_html("إذن مخزن تصدير موحد", g["cps"], meta, ["التصريح", "العميل", "الكود", "الصنف", "المقاس", "الفرز", "التون", "كراتين", "م2"],
+                         rows, [("إجمالي الكراتين", f"{g['boxes']:,.0f}"), ("إجمالي الأمتار", f"{g['meters']:,.2f}")],
+                         ("أمين مخزن التصدير", "السائق", "مكتب الأمن"))
+    tt.print_html(parent, f"إذن {g['cps']}", h, landscape=True)
+
+
+class ExportWarehousePage(QWidget):
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        self.can_issue = sv.can(user, "warehouse_issue") or sv.can(user, "export_sales")
+        v.addWidget(cw.banner("إذون مخزن مبيعات التصدير (CPS)", "اختار تصريح أو أكتر من التصاريح المعتمدة وادمجهم في إذن مخزن موحد للعربية — والإذن بيروح لمكتب الأمن",
+                              [theme.btn("تحديث", "", self.reload)], EXPORT_COLOR))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        note = QLabel("ⓘ يمكنك تحديد أكثر من تصريح لدمجهم في إذن مخزن موحد (CPS)")
+        note.setStyleSheet("background:#E0F2FE;color:#075985;border-radius:8px;padding:8px 12px;font-weight:600"); v.addWidget(note)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث: تصريح / CPS / عميل / سائق / عربية / دولة…", self.reload); b.addWidget(self.q, 1)
+        self.view = QComboBox(); self.view.addItems(["تصاريح جاهزة للصرف", "إذون CPS (داخل المصنع)", "إذون CPS (خرجت)", "كل إذون CPS"]); self.view.setMinimumHeight(38)
+        self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view); v.addLayout(b)
+        b = QHBoxLayout()
+        self.b_cps = theme.btn("إنشاء إذن CPS للمختار", "primary", self.make_cps); self.b_cps.setEnabled(self.can_issue); b.addWidget(self.b_cps)
+        b.addWidget(theme.btn("🖨 طباعة إذن CPS", "", self.print_one)); b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "مخزن التصدير"))); v.addLayout(b)
+        self.t = cw.table([], ()); v.addWidget(self.t, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        i = self.view.currentIndex(); self.b_cps.setVisible(i == 0)
+        if i == 0:
+            rows = [r for r in cy.permits_list(None, None, "", self.q.text(), "export", statuses=[cy.P_APPROVED, cy.P_PARTIAL])]
+            head = ["رقم التصريح", "التاريخ", "كود", "العميل الدولي", "الدولة", "نوع التصريح", "الكراتين", "الأمتار م2", "القيمة ($)", "الحالة", "اعتمده"]
+            cols = [("number", "b"), ("date", "d"), ("agent_code", ""), ("customer", "r"), ("country", ""), ("sale_type", ""), ("boxes", "n"),
+                    ("meters", "n"), (lambda r: f"$ {r['total']:,.2f}", ""), ("status", "s"), ("approved_by", "")]
+            widths = (100, 95, 80, 260, 90, 140, 80, 90, 110, 130)
+        else:
+            st = [None, cy.D_WAIT, cy.D_OUT, ""][i]
+            rows = cy.cps_list(q=self.q.text(), status=st or "")
+            if i == 2: rows = [r for r in cy.cps_list(q=self.q.text()) if r["status"] in (cy.D_OUT, cy.D_INVOICED)]
+            head = ["إذن المخزن (CPS)", "التاريخ", "التصاريح", "إذون التسليم", "العملاء", "الدولة", "العربية / المقطورة", "السائق والمندوب",
+                    "الكراتين", "الأمتار م2", "القيمة ($)", "الحالة", "خروج", "الفواتير"]
+            cols = [("cps", "b"), ("date", "d"), ("permits_txt", ""), (lambda r: " / ".join(r["deliveries"]), ""), ("customers_txt", "r"), ("country", ""),
+                    (lambda r: f"{r['car']} / {r['trailer']}" if r["trailer"] else r["car"], ""), (lambda r: " — ".join(x for x in (r["driver"], r["rep"]) if x), ""),
+                    ("boxes", "n"), ("meters", "n"), (lambda r: f"$ {r['total']:,.2f}", ""), ("status", "s"), ("exit_at", "t"), (lambda r: " / ".join(r["invoices"]), "")]
+            widths = (110, 95, 140, 140, 220, 90, 140, 160, 75, 85, 110, 130, 130)
+        self.rows = rows
+        self.t.clear(); self.t.setColumnCount(len(head)); self.t.setHorizontalHeaderLabels(head)
+        for k, w in enumerate(widths): self.t.setColumnWidth(k, w)
+        cw.fill(self.t, rows, cols)
+        allc = cy.cps_list(); ready = cy.permits_list(None, None, "", "", "export", statuses=[cy.P_APPROVED, cy.P_PARTIAL])
+        today = [g for g in allc if g["date"] == dt.date.today()]
+        self.k.set([("تصاريح تصدير جاهزة للصرف", len(ready), theme.AMBER), ("إذون CPS النهارده", len(today), "#2563EB"),
+                    ("داخل المصنع (بانتظار الخروج)", sum(g["status"] == cy.D_WAIT for g in allc), theme.RED),
+                    ("كراتين النهارده", f"{sum(g['boxes'] for g in today):,.0f}", theme.PRIMARY)])
+        self.sum.setText(f"{len(rows)} سطر")
+
+    def make_cps(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار تصريح أو أكتر (Ctrl + كليك)"); return
+        sel = [r for r in self.rows if r["id"] in ids]
+        d = CpsDialog(self, sel)
+        if not d.exec(): return
+        x = d.data()
+        try: cps, _ = cy.create_cps(ids, self.user.username, x["car"], x["trailer"], x["driver"], x["phone"], x["rep"], x["country"], x["notes"])
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"اتعمل إذن مخزن التصدير {cps} لـ {len(ids)} تصريح — وراح لمكتب الأمن.", "تم")
+        self.view.setCurrentIndex(1); self.reload()
+
+    def print_one(self):
+        if self.view.currentIndex() == 0: theme.info(self, "اختار إذن CPS من «إذون CPS» الأول"); return
+        cid = cw.current_id(self.t)
+        g = next((r for r in self.rows if r["id"] == cid), None)
+        if g: print_cps(self, g)
+
+
+# ====================================================================== فواتير مبيعات التصدير
+class ExportInvoicesPage(QWidget):
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        self.can_inv = sv.can(user, "invoice_issue") or sv.can(user, "export_sales")
+        v.addWidget(cw.banner("فواتير مبيعات التصدير", "الشحنات اللي خرجت من مكتب الأمن بتستنى الفوترة هنا — الفاتورة بالدولار ومعاها المعادل بالجنيه",
+                              [theme.btn("تحديث", "", self.reload)], EXPORT_COLOR))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم التصريح / CPS / العميل…", self.reload); b.addWidget(self.q, 1)
+        self.view = QComboBox(); self.view.addItems(["شحنات في انتظار الفوترة", "فواتير التصدير الصادرة"]); self.view.setMinimumHeight(38)
+        self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view)
+        self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
+        b = QHBoxLayout(); self.b_issue = theme.btn("إصدار فاتورة للمختار", "primary", self.issue); self.b_issue.setEnabled(self.can_inv); b.addWidget(self.b_issue)
+        b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "فواتير التصدير"))); v.addLayout(b)
+        self.t = cw.table(["إذن التسليم", "إذن المخزن (CPS)", "التصريح", "العميل", "الدولة", "الكمية م2 / كرتونة", "القيمة ($)", "سعر الصرف",
+                           "المعادل (ج.م)", "تاريخ الخروج", "الحالة", "الفاتورة"], (95, 110, 90, 240, 90, 150, 110, 80, 130, 140, 130, 90))
+        v.addWidget(self.t, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        i = self.view.currentIndex(); self.b_issue.setVisible(i == 0)
+        d1, d2 = self.dr.range()
+        st = [cy.D_OUT, cy.D_APPROVED] if i == 0 else [cy.D_INVOICED]
+        rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=st, channel="export")
+        cw.fill(self.t, rows, [("number", "b"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("country", ""),
+                               (lambda r: f"{r['meters']:,.2f} م2 / {r['boxes']:,.0f}", ""), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"),
+                               (lambda r: f"{r['total'] * r['rate']:,.2f}", ""), ("exit_at", "t"), ("status", "s"), ("invoice", "b")])
+        alld = cy.deliveries_list(channel="export")
+        wait = [r for r in alld if r["status"] in (cy.D_OUT, cy.D_APPROVED)]; done = [r for r in alld if r["status"] == cy.D_INVOICED]
+        self.k.set([("شحنات في انتظار الفوترة", len(wait), theme.AMBER), ("فواتير صادرة", len(done), theme.GREEN),
+                    ("قيمة المنتظر ($)", f"{sum(r['total'] for r in wait):,.2f}", "#2563EB"), ("قيمة الصادر ($)", f"{sum(r['total'] for r in done):,.2f}", theme.PRIMARY)])
+        self.sum.setText(f"{len(rows)} شحنة — $ {sum(r['total'] for r in rows):,.2f}")
+
+    def issue(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار شحنة أو أكتر"); return
+        if not theme.ask(self, f"إصدار {len(ids)} فاتورة تصدير؟"): return
+        nums = cy.export_issue_invoices(ids, self.user.username)
+        theme.info(self, "اتعملت فواتير التصدير:\n" + "، ".join(nums), "تم"); self.reload()

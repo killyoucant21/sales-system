@@ -108,6 +108,8 @@ class Invoice(Base):
     # فاتورة طالعة من إذن تسليم (الدورة المستندية) — المخزون اتخصم وقت إذن المخزن، فمش بيتخصم تاني
     delivery_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     channel: Mapped[str] = mapped_column(String(10), default="local")        # local / cash / export
+    currency: Mapped[str] = mapped_column(String(3), default="EGP")
+    rate: Mapped[float] = mapped_column(Float, default=1)
 
     customer: Mapped[Customer] = relationship()
     warehouse: Mapped[Warehouse | None] = relationship()
@@ -235,6 +237,9 @@ class Delivery(Base):
     car: Mapped[str] = mapped_column(String(60), default="")
     driver: Mapped[str] = mapped_column(String(100), default="")
     driver_phone: Mapped[str] = mapped_column(String(40), default="")
+    trailer: Mapped[str] = mapped_column(String(60), default="")          # التصدير: المقطورة
+    rep: Mapped[str] = mapped_column(String(100), default="")             # التصدير: المندوب
+    country: Mapped[str] = mapped_column(String(60), default="")          # التصدير: الدولة / الوجهة
     notes: Mapped[str] = mapped_column(String(400), default="")
     # بانتظار الخروج / خرجت / معتمد للفوترة / تمت الفوترة / ملغى
     status: Mapped[str] = mapped_column(String(20), default="بانتظار الخروج", index=True)

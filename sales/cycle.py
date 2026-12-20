@@ -211,17 +211,17 @@ def permit_remaining(permit_id):
 
 
 def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", driver_phone="", notes="",
-                    date=None, tones: dict | None = None):
+                    date=None, tones: dict | None = None, cp_number=None, trailer="", rep="", country=""):
     """boxes: {permit_line_id: عدد الكراتين المصروفة} — بيعمل إذن مخزن CP وإذن تسليم De ويخصم من المخزون"""
     tones = tones or {}
     with db.session() as s:
         p = s.scalar(select(Permit).options(selectinload(Permit.lines)).where(Permit.id == permit_id))
         if p.status not in (P_APPROVED, P_PARTIAL): raise ValueError(f"التصريح حالته «{p.status}» — لازم يكون معتمد من الحسابات")
         d = Delivery(number=_counter(s, "de_next", _pref(s, "de_prefix", "De-"), Delivery),
-                     cp_number=_counter(s, "cp_next", _pref(s, "cp_prefix", "CP-"), Delivery),
+                     cp_number=cp_number or _counter(s, "cp_next", _pref(s, "cp_prefix", "CP-"), Delivery),
                      permit_id=p.id, customer_id=p.customer_id, warehouse_id=default_warehouse_id(s),
                      date=date or dt.date.today(), car=car, driver=driver, driver_phone=driver_phone, notes=notes,
-                     created_by=user_name)
+                     trailer=trailer, rep=rep, country=country, created_by=user_name)
         calc = []; tb = tq = 0; i = 0
         for l in p.lines:
             b = _f(boxes.get(l.id))
@@ -251,6 +251,64 @@ def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", dri
         p.status = P_DONE if done else P_PARTIAL
         s.commit()
         return d.id
+
+
+def _cps_counter(s):
+    st = s.get(Setting, "cps_next") or Setting(key="cps_next", value="1")
+    n = int(st.value or 1)
+    while s.scalar(select(func.count(Delivery.id)).where(Delivery.cp_number == f"CPS-{n}")): n += 1
+    st.value = str(n + 1); s.merge(st)
+    return f"CPS-{n}"
+
+
+def create_cps(permit_ids: list, user_name="", car="", trailer="", driver="", driver_phone="", rep="", country="", notes=""):
+    """التصدير: إذن مخزن تصدير موحد (CPS) لكذا تصريح — كل تصريح بيتصرف بالكامل في إذن تسليم خاص بيه، وكلهم تحت نفس رقم CPS"""
+    if not permit_ids: raise ValueError("اختار تصريح تصدير واحد على الأقل")
+    with db.session() as s:
+        ps = list(s.scalars(select(Permit).where(Permit.id.in_(permit_ids))))
+        bad = [p.number for p in ps if p.channel != "export" or p.status not in (P_APPROVED, P_PARTIAL)]
+        if bad: raise ValueError("التصاريح دي مش تصدير معتمد جاهز للصرف: " + "، ".join(bad))
+        cps = _cps_counter(s); s.commit()
+    dids = []
+    for pid in permit_ids:
+        _, rem = permit_remaining(pid)
+        dids.append(create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, user_name, car, driver, driver_phone, notes,
+                                    cp_number=cps, trailer=trailer, rep=rep, country=country))
+    return cps, dids
+
+
+def cps_list(d1=None, d2=None, q="", status=""):
+    """إذون مخزن التصدير مجمّعة بالـ CPS"""
+    rows = deliveries_list(d1, d2, "", q, channel="export")
+    groups = {}
+    for r in rows:
+        if r["status"] == D_CANCEL: continue
+        g = groups.setdefault(r["cp_number"], dict(id=r["cp_number"], cps=r["cp_number"], date=r["date"], permits=[], deliveries=[], customers=[],
+                                                    country=r.get("country", ""), car=r["car"], trailer=r.get("trailer", ""), driver=r["driver"],
+                                                    rep=r.get("rep", ""), boxes=0, meters=0, total=0, statuses=set(), exit_at=r["exit_at"],
+                                                    delivery_ids=[], invoices=[]))
+        g["permits"].append(r["permit"]); g["deliveries"].append(r["number"]); g["delivery_ids"].append(r["id"])
+        if r["customer"] not in g["customers"]: g["customers"].append(r["customer"])
+        g["boxes"] += r["boxes"]; g["meters"] += r["meters"]; g["total"] += r["total"]; g["statuses"].add(r["status"])
+        if r["invoice"]: g["invoices"].append(r["invoice"])
+    out = []
+    for g in groups.values():
+        st = g["statuses"]
+        g["status"] = D_WAIT if D_WAIT in st else (D_INVOICED if st == {D_INVOICED} else D_OUT)
+        g["permits_txt"] = " / ".join(g["permits"]); g["customers_txt"] = " / ".join(g["customers"])
+        g["boxes"] = r2(g["boxes"]); g["meters"] = r2(g["meters"]); g["total"] = r2(g["total"])
+        if not status or g["status"] == status: out.append(g)
+    return out
+
+
+def export_issue_invoices(delivery_ids, user_name=""):
+    """فواتير التصدير: الشحنة اللي خرجت من الأمن بتتفوتر مباشرة (من غير خطوة مراجعة المحلي)"""
+    with db.session() as s:
+        for d in s.scalars(select(Delivery).where(Delivery.id.in_(delivery_ids))):
+            if d.status == D_OUT:
+                d.status = D_APPROVED; d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
+        s.commit()
+    return issue_invoices(delivery_ids, user_name)
 
 
 def get_delivery(delivery_id):
@@ -287,7 +345,9 @@ def _delivery_row(d):
                 before_tax=r2(d.subtotal - d.discount), vat=d.vat, total=d.total, car=d.car, driver=d.driver,
                 created_by=d.created_by, created_at=d.created_at, exit_by=d.exit_by, exit_at=d.exit_at,
                 reviewed_by=d.reviewed_by, reviewed_at=d.reviewed_at,
-                invoice=d.invoice.number if d.invoice else "", invoice_id=d.invoice_id)
+                invoice=d.invoice.number if d.invoice else "", invoice_id=d.invoice_id,
+                trailer=d.trailer, rep=d.rep, country=d.country, driver_phone=d.driver_phone,
+                currency=(d.permit.currency if d.permit else "EGP") or "EGP", rate=(d.permit.rate if d.permit else 1) or 1)
 
 
 def deliveries_list(d1=None, d2=None, status="", q="", statuses=None, channel="local"):
@@ -361,12 +421,18 @@ def issue_invoices(ids=None, user_name=""):
         st = select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit)).where(Delivery.status == D_APPROVED)
         if ids is not None: st = st.where(Delivery.id.in_(ids))
         for d in s.scalars(st.order_by(Delivery.id)):
-            number, n, cnt = next_number(s); cnt.value = str(n + 1)
             p = d.permit
+            if p and p.channel == "export":
+                c = s.get(Setting, "exinv_next") or Setting(key="exinv_next", value="1"); n = int(c.value or 1)
+                while s.scalar(select(func.count(Invoice.id)).where(Invoice.number == f"EX-{n}")): n += 1
+                number = f"EX-{n}"; c.value = str(n + 1); s.merge(c)
+            else:
+                number, n, cnt = next_number(s); cnt.value = str(n + 1)
             inv = Invoice(number=number, date=dt.date.today(), customer_id=d.customer_id, warehouse_id=d.warehouse_id,
                           payment=p.payment if p else "آجل", status="نهائية", created_by=user_name,
                           notes=f"إذن تسليم {d.number} / إذن مخزن {d.cp_number} / تصريح {p.number if p else ''}",
                           delivery_id=d.id, channel=p.channel if p else "local",
+                          currency=(p.currency if p else "EGP") or "EGP", rate=(p.rate if p else 1) or 1,
                           subtotal=d.subtotal, discount=d.discount, vat=d.vat, total=d.total)
             for l in d.lines:
                 inv.lines.append(InvoiceLine(line_no=l.line_no, item_id=l.item_id, code=l.code,
