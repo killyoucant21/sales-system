@@ -423,6 +423,8 @@ class ExportInvoicesPage(QWidget):
         b.addWidget(theme.btn("🚢 بيانات الشحن والجمارك", "", lambda: (lambda i: self.ship(i[0]) if i else theme.info(self, "اختار شحنة"))(cw.selected_ids(self.t))))
         b.addWidget(theme.btn("📦 طباعة بيان التعبئة (Packing)", "", lambda: [self.packing(i) for i in cw.selected_ids(self.t)]))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
+        b.addWidget(theme.btn("⬇ نموذج فاتورة Excel (فاضي)", "", self.inv_template))
+        b.addWidget(theme.btn("⬆ استيراد فواتير Excel", "excel", self.inv_import))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "فواتير التصدير"))); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "إذن المخزن (CPS)", "التصريح", "العميل", "الدولة", "الكمية م2 / كرتونة", "القيمة ($)", "سعر الصرف",
                            "المعادل (ج.م)", "تاريخ الخروج", "الحالة", "الفاتورة", "إجراءات"], (95, 110, 90, 240, 90, 150, 110, 80, 130, 140, 130, 90))
@@ -446,6 +448,20 @@ class ExportInvoicesPage(QWidget):
         self.k.set([("مستنية إذن التسليم والفاتورة", len(rev), theme.AMBER), ("بانتظار الخروج", len(wait), "#2563EB"),
                     ("تم التصريح ✓", len(done), theme.GREEN), ("قيمة الصادر ($)", f"{sum(r['total'] for r in done):,.2f}", theme.PRIMARY)])
         self.sum.setText(f"{len(rows)} شحنة — $ {sum(r['total'] for r in rows):,.2f}")
+
+    def inv_template(self):
+        from PySide6.QtWidgets import QFileDialog
+        from .. import invoice_form as F
+        p, _ = QFileDialog.getSaveFileName(self, "نموذج فاتورة تصدير Excel", "نموذج فاتورة تصدير.xlsx", "Excel (*.xlsx)")
+        if not p: return
+        try: F.save_template(p, "export", (sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"))
+        except PermissionError: theme.warn(self, "الملف مفتوح في Excel — اقفله وجرّب تاني"); return
+        theme.info(self, "اتحفظ نموذج فاتورة التصدير (فاضي — بنفس شكل الفاتورة):\n" + p
+                   + "\n\nكل شيت = فاتورة. اكتب فيه وارجع استورده من «⬆ استيراد فواتير Excel».", "تم")
+
+    def inv_import(self):
+        """احتياطي: فواتير تصدير من Excel — محمي بالصلاحية والباسوردين ومتسجل؛ بتظهر في الضرائب وفي «مراجعة التصدير (المالية)»"""
+        if imp.run(self, self.user, "فواتير التصدير", ex.import_export_invoices): self.reload()
 
     def ship(self, did):
         """بيانات الشحن والجمارك: الحاوية، الموانئ، الأوزان، البالتات"""

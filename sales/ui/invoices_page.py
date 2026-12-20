@@ -454,7 +454,7 @@ class InvoicesPage(QWidget):
         bar2.addStretch(); self.sum = QLabel(""); self.sum.setObjectName("hint"); bar2.addWidget(self.sum); v.addLayout(bar2)
         bar3 = QHBoxLayout()
         if self.can_edit:
-            bar3.addWidget(theme.btn("استيراد فواتير Excel", "excel", self.imp)); bar3.addWidget(theme.btn("نموذج ملف الاستيراد", "", self.template))
+            bar3.addWidget(theme.btn("استيراد فواتير Excel", "excel", self.imp)); bar3.addWidget(theme.btn("⬇ نموذج فاتورة Excel (فاضي)", "", self.template))
         bar3.addWidget(theme.btn("تصدير الفاتورة Excel", "excel", self.export_one))
         bar3.addWidget(theme.btn("تصدير كل الظاهر Excel (بالبنود)", "excel", self.export_all))
         bar3.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, "فواتير المبيعات",
@@ -547,19 +547,18 @@ class InvoicesPage(QWidget):
         export_invoices(self, ids, f"{self.d1.date().toString('yyyy-MM-dd')}_{self.d2.date().toString('yyyy-MM-dd')}")
 
     def template(self):
-        p, _ = QFileDialog.getSaveFileName(self, "نموذج استيراد الفواتير", "نموذج_استيراد_الفواتير.xlsx", "Excel (*.xlsx)")
+        from .. import invoice_form as F
+        p, _ = QFileDialog.getSaveFileName(self, "نموذج فاتورة Excel", "نموذج فاتورة مبيعات.xlsx", "Excel (*.xlsx)")
         if not p: return
-        tt.write_xlsx(p, "الفواتير", sv.INVOICE_IMPORT_COLS, sv.invoice_template_rows())
-        theme.info(self, "اتحفظ النموذج. كل صف = صنف واحد، والصفوف اللي ليها نفس «رقم الفاتورة في الملف» بتبقى فاتورة واحدة.\n\n" + p, "تم")
+        try: F.save_template(p, "local", (sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"))
+        except PermissionError: theme.warn(self, "الملف مفتوح في Excel — اقفله وجرّب تاني"); return
+        theme.info(self, "اتحفظ نموذج الفاتورة (فاضي — بنفس شكل الفاتورة):\n" + p + "\n\nكل شيت = فاتورة. اكتب فيه وارجع استورده من «استيراد فواتير Excel».", "تم")
 
     def imp(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف الفواتير", "", FILE_FILTER)
-        if not p: return
-        try: r = sv.import_invoices(p, self.user.username)
-        except Exception as e: theme.warn(self, f"الملف مش مفهوم: {e}"); return
-        msg = f"اتعملت {r['created']} فاتورة (كمسودة — راجعها واعتمدها)."
-        if r["errors"]: msg += f"\n\nمشاكل ({len(r['errors'])}):\n" + "\n".join(r["errors"][:15])
-        theme.info(self, msg, "استيراد الفواتير"); self.reload()
+        """محمي: صلاحية + باسورد المستخدم + باسورد الاستيراد، ومتسجل — والفواتير بتدخل نهائية"""
+        from .. import invoice_import as II
+        from . import import_dialog as imp_
+        if imp_.run(self, self.user, "فواتير المبيعات المحلية", II.import_local_invoices): self.reload()
 
     def cancel(self):
         i = self._id()

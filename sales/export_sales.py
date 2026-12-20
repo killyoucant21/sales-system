@@ -344,3 +344,9 @@ def price_coverage() -> dict:
         if p: priced += 1
         else: miss[f"{it.size or '؟'} — {it.pricing_spec or '-'} — {it.sorting or '-'}"] += 1
     return dict(total=len(items), priced=priced, missing=miss.most_common(40))   # total = أصناف الفرز الأول والثاني بس
+
+
+# ====================================================================== استيراد فواتير التصدير من Excel (احتياطي)
+def import_export_invoices(path: str, apply: bool = True) -> dict:
+    from .invoice_import import import_invoices
+    return import_invoices(path, apply, "export")
