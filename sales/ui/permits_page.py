@@ -105,11 +105,9 @@ class PermitEditor(QDialog):
         r = QHBoxLayout(); a = QLabel("الإجمالي"); a.setStyleSheet("font-weight:bold"); r.addWidget(a); r.addStretch()
         self.lbl["tot"] = QLabel("0.00"); self.lbl["tot"].setStyleSheet(f"font-weight:bold;font-size:15pt;color:{theme.PRIMARY}"); r.addWidget(self.lbl["tot"]); sl.addLayout(r)
         if self.export:
-            r = QHBoxLayout(); a = QLabel("سعر الصرف (ج.م / $)"); a.setStyleSheet("color:#475569"); r.addWidget(a); r.addStretch()
-            self.rate_sp = QDoubleSpinBox(); self.rate_sp.setRange(1, 1000); self.rate_sp.setDecimals(2); self.rate_sp.setValue(self.rate)
-            self.rate_sp.setMinimumWidth(110); self.rate_sp.setStyleSheet("font-weight:bold;color:#1D4ED8")
-            self.rate_sp.setToolTip("بيتحط تلقائي من سعر الشهر — وتقدر تغيّره يدوي للتصريح ده")
-            self.rate_sp.valueChanged.connect(self._rate_changed); r.addWidget(self.rate_sp); sl.addLayout(r)
+            r = QHBoxLayout(); a = QLabel("سعر الصرف (سعر الشهر)"); a.setStyleSheet("color:#475569"); r.addWidget(a); r.addStretch()
+            self.rate_lbl = QLabel(""); self.rate_lbl.setStyleSheet("font-weight:bold;color:#1D4ED8")
+            self.rate_lbl.setToolTip("بيتاخد تلقائي من «سعر صرف العملة (الدولار)» — مش بيتغيّر من التصريح"); r.addWidget(self.rate_lbl); sl.addLayout(r)
             self.rate_note = QLabel(""); self.rate_note.setWordWrap(True); self.rate_note.setStyleSheet("color:#64748B;font-size:8.5pt"); sl.addWidget(self.rate_note)
             r = QHBoxLayout(); a = QLabel("الإجمالي المعادل (ج.م)"); a.setStyleSheet("color:#475569"); r.addWidget(a); r.addStretch()
             l = QLabel(""); l.setStyleSheet("font-weight:bold;color:#1D4ED8"); r.addWidget(l); self.lbl["egp"] = l; sl.addLayout(r)
@@ -173,28 +171,25 @@ class PermitEditor(QDialog):
                          (C_DISC, fmt(l.discount_pct, 3)), (C_TOT, fmt(l.total))):
                 self.put(r, c, v)
         if self.export and getattr(p, "rate", 0):                      # التصريح بيفتح بالسعر اللي اتحفظ بيه
-            self.rate_sp.blockSignals(True); self.rate_sp.setValue(p.rate); self.rate_sp.blockSignals(False); self.rate = p.rate
-            self.rate_note.setText("السعر المحفوظ مع التصريح")
+            self._set_rate(p.rate); self.rate_note.setText("السعر المحفوظ مع التصريح")
         if p.status == cy.P_REJECTED and p.reject_reason:
             self.reject_lbl.setText(f"⚠ التصريح مرفوض من الحسابات ({p.approved_by}): {p.reject_reason}\nعدّله واحفظه وابعته للاعتماد تاني."); self.reject_box.show()
         if p.status in (cy.P_DRAFT, cy.P_REJECTED): self.add_row(blocked=True)
         self.totals()
 
-    def _rate_changed(self, v):
-        self.rate = v; self.totals()
-        m = __import__("sales.export_sales", fromlist=["x"]).current_rate(self.date.date().toPython())
-        self.rate_note.setText("سعر الشهر" if abs(v - m["rate"]) < 0.005 else f"✎ متغيّر يدوي (سعر الشهر {m['rate']:,.2f})")
+    def _set_rate(self, v):
+        self.rate = v; self.rate_lbl.setText(f"{v:,.2f} ج.م / $"); self.totals()
 
     def _date_changed(self, *_):
         """تصريح جديد: لما التاريخ يتغيّر لشهر تاني ياخد سعر الشهر ده"""
         if not self.export or self.pid: return
         from .. import export_sales as ex
-        m = ex.current_rate(self.date.date().toPython()); self.rate_sp.setValue(m["rate"])
-        self.rate_note.setText("سعر الشهر" if m["month_ok"] else f"⚠ لسه متسجلش سعر لشهر {ex.month_label(m['month'])} — ده آخر سعر متسجل، اكتبه يدوي لو مختلف")
+        m = ex.current_rate(self.date.date().toPython()); self._set_rate(m["rate"])
+        self.rate_note.setText(f"سعر شهر {ex.month_label(m['month'])}" if m["month_ok"] else
+                               f"⚠ لسه متسجلش سعر لشهر {ex.month_label(m['month'])} — ده آخر سعر متسجل؛ المسؤول يسجّل سعر الشهر من «سعر صرف العملة»")
 
     def set_readonly(self):
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        if getattr(self, "rate_sp", None): self.rate_sp.setEnabled(False)
         for w in (self.cust, self.add_cust, self.date, self.pay, self.stype, self.notes, self.scan, self.b_add, self.b_find, self.b_del, self.b_save, self.b_submit):
             w.setEnabled(False)
         self.b_save.hide(); self.b_submit.hide()

@@ -162,7 +162,7 @@ class ExchangeRatePage(QWidget):
     """سعر الدولار: سعر الفواتير شهري ويتكتب يدوي + سعر السوق النهارده للعلم"""
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
-        self.can_edit = sv.can(user, "export_sales")
+        self.can_edit = sv.can(user, "exchange_rate")          # صلاحية لوحدها (الأدمن عنده كل الصلاحيات) — باقي الناس بيشوفوا بس
         top = QFrame(); top.setObjectName("banner"); top.setStyleSheet("QFrame#banner{background:#1E293B}")
         th = QHBoxLayout(top); th.setContentsMargins(28, 18, 28, 18); th.setSpacing(30)
         # سعر الفواتير (الشهر)
@@ -189,7 +189,10 @@ class ExchangeRatePage(QWidget):
         if self.can_edit:
             cb = theme.btn("استخدم سعر السوق", "", self.use_market); fl.addWidget(cb)
         sb = theme.btn("💾 حفظ سعر الشهر", "primary", self.save); sb.setMinimumHeight(44); sb.setEnabled(self.can_edit); fl.addWidget(sb)
-        fl.addWidget(theme.hint("سعر الشهر ده بيتحط تلقائي في كل تصريح تصدير بتاريخ في الشهر ده، وتقدر تغيّره يدوي جوه التصريح. "
+        if not self.can_edit:
+            self.new.setEnabled(False); self.d.setEnabled(False)
+            fl.addWidget(theme.hint("🔒 تسجيل سعر الشهر محتاج صلاحية «تسجيل سعر الدولار الشهري» — اسأل مدير النظام."))
+        fl.addWidget(theme.hint("سعر الشهر ده بيتحط تلقائي في كل تصريح تصدير بتاريخ في الشهر ده، ومحدش يقدر يغيّره من جوه التصريح. "
                                 "التصريح بيحفظ السعر بتاعه، فتغيير سعر الشهر بعدين مش بيغيّر التصاريح اللي اتعملت.")); fl.addStretch()
         row.addWidget(ff, 1)
         hf, hl = theme.card(); hh = QHBoxLayout(); hh.addWidget(theme.h2("⟲ سجل أسعار الفواتير الشهرية")); hh.addStretch()
@@ -223,6 +226,7 @@ class ExchangeRatePage(QWidget):
             if x["change"]: self.t.item(i, 2).setForeground(Qt.red if x["change"] > 0 else Qt.darkGreen)
 
     def save(self):
+        if not sv.can(self.user, "exchange_rate"): theme.warn(self, "مالكش صلاحية تسجيل سعر الدولار."); return
         d = self.d.date().toPython()
         if not theme.ask(self, f"تحفظ سعر الدولار لشهر {ex.month_label(d)} = {self.new.value():,.2f} ج.م؟"): return
         try: ex.set_rate(self.new.value(), d, self.user.username)
@@ -235,6 +239,7 @@ class ExchangeRatePage(QWidget):
         self.new.setValue(m["rate"])
 
     def fetch(self):
+        if not self.can_edit: return
         try: r = ex.fetch_rate_online()
         except RuntimeError as e: theme.warn(self, str(e)); return
         ex.set_rate(r, None, self.user.username, ex.MARKET); self.reload()

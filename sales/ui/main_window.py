@@ -266,7 +266,7 @@ class MainWindow(QMainWindow):
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "فواتير مبيعات التصدير": c("export_sales", "invoice_issue"), "تصاريح مبيعات التصدير": c("export_sales"),
-                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
+                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "الفواتير الإلكترونية": inv_ok, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الإعدادات": sv.can(user, "settings")}
