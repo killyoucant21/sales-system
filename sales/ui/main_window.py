@@ -243,17 +243,26 @@ class MainWindow(QMainWindow):
         sc.setStyleSheet("QScrollArea{background:transparent;border:none} QScrollBar:vertical{width:6px;background:transparent} "
                          "QScrollBar::handle:vertical{background:#1E3A5F;border-radius:3px}")
         sl.addWidget(sc, 1)
-        aliases = []
+        aliases = []; self.groups = {}; self.page_group = {}
+        HEAD_ICON = {"المبيعات المحلية": "invoice", "المبيعات النقدية": "cash", "مبيعات التصدير": "globe", "المخازن": "box",
+                     "مكتب الأمن": "gate", "الضرائب": "tax", "الإدارة": "settings"}
         for head, entries in NAV:
             shown = [e for e in entries if allowed.get(e[0]) and (len(e) == 2 or e[2].startswith("@") or allowed.get(e[2]))]
             if not shown: continue
+            box = nl
             if head:
-                hl = QLabel(head); hl.setStyleSheet("color:#5EEAD4;font-size:8.5pt;font-weight:bold;padding:10px 14px 2px 0;background:transparent")
-                nl.addWidget(hl)
+                hb = QPushButton("  " + head); hb.setObjectName("navhead"); hb.setCheckable(True); hb.setLayoutDirection(Qt.RightToLeft)
+                hb.setIcon(icon(HEAD_ICON.get(head, "box"), "#5EEAD4")); hb.setIconSize(QSize(18, 18)); hb.setCursor(Qt.PointingHandCursor)
+                nl.addWidget(hb)
+                body = QFrame(); body.setObjectName("navbody"); box = QVBoxLayout(body); box.setContentsMargins(10, 2, 0, 6); box.setSpacing(1)
+                nl.addWidget(body); body.setVisible(False); self.groups[head] = (hb, body)
+                hb.toggled.connect(lambda on, h=head: self.open_group(h, on))
             for e in shown:
                 name, ic = e[0], e[1]; target = e[2] if len(e) > 2 else None
-                b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(18, 18)); b.setLayoutDirection(Qt.RightToLeft)
-                nl.addWidget(b)
+                b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(17, 17)); b.setLayoutDirection(Qt.RightToLeft)
+                if head: b.setObjectName("navsub")
+                box.addWidget(b)
+                if head: self.page_group[name] = head
                 if target and target.startswith("@"):                 # زرار أمر (مش صفحة)
                     b.clicked.connect(lambda _=False, t=target: self.command(t)); continue
                 b.setCheckable(True); self.group.addButton(b); self.buttons[name] = b
@@ -303,6 +312,13 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def open_group(self, head, on=True):
+        """قائمة أكورديون: لما تفتح مجموعة الباقي يتقفل"""
+        for h, (hb, body) in self.groups.items():
+            show = (h == head and on)
+            body.setVisible(show)
+            if hb.isChecked() != show: hb.blockSignals(True); hb.setChecked(show); hb.blockSignals(False)
+
     def command(self, cmd):
         if cmd == "@new_permit":
             self.go("تصاريح مبيعات آجل")
@@ -314,6 +330,8 @@ class MainWindow(QMainWindow):
         if not w: return
         b = self.buttons.get(alias or name)
         if b: b.setChecked(True)
+        g = self.page_group.get(alias or name)
+        if g and not self.groups[g][1].isVisible(): self.open_group(g, True)
         self.stack.setCurrentWidget(w)
         if search is not None and hasattr(w, "q"): w.q.setText(search)
         if hasattr(w, "refresh"): w.refresh()

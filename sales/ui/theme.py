@@ -60,6 +60,13 @@ QFrame#side QLabel {{ background: transparent; color: #CBD5E1; }}
 QFrame#side QPushButton {{ background: transparent; color: #CBD5E1; border: none; text-align: right; padding: 7px 10px; border-radius: 10px; font-size: 10pt; font-weight: 600; }}
 QFrame#side QPushButton:hover {{ background: #12283D; }}
 QFrame#side QPushButton:checked {{ background: {NAVY_2}; color: white; }}
+QFrame#side QPushButton#navhead {{ background: #10263B; color: #E2E8F0; border: 1px solid #1E3A5F; border-radius: 12px;
+    padding: 9px 12px; margin-top: 6px; font-size: 10.5pt; font-weight: bold; }}
+QFrame#side QPushButton#navhead:hover {{ background: #15324D; border-color: #2DD4BF; }}
+QFrame#side QPushButton#navhead:checked {{ background: #0F766E; border-color: #2DD4BF; color: white; }}
+QFrame#side QFrame#navbody {{ background: transparent; border-right: 2px solid #1E3A5F; margin-right: 14px; }}
+QFrame#side QPushButton#navsub {{ font-size: 9.5pt; font-weight: 600; padding: 6px 10px; }}
+QFrame#side QPushButton#navsub:checked {{ background: #12324A; color: #5EEAD4; }}
 QFrame#sidecard {{ background: #12283D; border-radius: 14px; }}
 QFrame#sidecard QLabel {{ background: transparent; }}
 QLineEdit#scan {{ border: 2px dashed #99F6E4; background: #F0FDFA; border-radius: 12px; }}
