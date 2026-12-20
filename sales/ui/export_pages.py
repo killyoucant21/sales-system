@@ -540,8 +540,14 @@ class ExportPriceListPage(QWidget):
         self.t = cw.table(["المقاس", "المواصفات", "الوصف (زي الورقة)", "أول ($)", "ثاني ($)"], (150, 230, 300, 100, 100), multi=False)
         self.t.setEditTriggers(cw.QAbstractItemView.AllEditTriggers if self.can_edit else cw.QAbstractItemView.NoEditTriggers)
         ll.addWidget(self.t, 1)
+        h = QHBoxLayout()
         if self.can_edit:
-            h = QHBoxLayout(); h.addWidget(theme.btn("+ سطر", "", self.add_row)); h.addWidget(theme.btn("حذف السطر", "danger", self.del_row)); h.addStretch(); ll.addLayout(h)
+            h.addWidget(theme.btn("+ سطر", "", self.add_row)); h.addWidget(theme.btn("حذف السطر", "danger", self.del_row))
+        h.addStretch()
+        h.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "قائمة أسعار التصدير")))
+        if self.can_edit:
+            h.addWidget(theme.btn("⬇ نموذج الأسعار", "", self.price_template)); h.addWidget(theme.btn("⬆ استيراد Excel", "excel", self.price_import))
+        ll.addLayout(h)
         row.addWidget(lf, 3)
         rf, rl = theme.card(); rl.addWidget(theme.h2("الزيادات ($ للمتر)"))
         f = QFormLayout(); self.sp = {}
@@ -557,6 +563,17 @@ class ExportPriceListPage(QWidget):
         row.addWidget(rf, 2); v.addLayout(row, 1); self.reload()
 
     def refresh(self): self.reload()
+
+    def price_template(self):
+        cur = [[r["sizes"], ex.SPECS[r["spec"]], r["label"], r["first"], r["second"]] for r in ex.price_rules()]
+        imp.save_template(self, "قائمة أسعار التصدير", ex.PRICE_COLS, cur[:3], notes=(
+            "كل سطر = مقاس + مواصفات. لو موجودين في القايمة السعر بيتحدّث، ولو جداد بيتضافوا — والباقي مش بيتمسح.",
+            "المقاس يتكتب 60*30 (ولو أكتر من مقاس بنفس السعر: 60*20|60*14.5).",
+            "المواصفات: " + " / ".join(ex.SPECS.values()) + ".",
+            "السعر بالدولار للمتر. لو «ثاني» فاضي بيتحسب = أول − فرق الفرز التاني."), choices={"المواصفات": list(ex.SPECS.values())})
+
+    def price_import(self):
+        if imp.run(self, self.user, "قائمة أسعار التصدير", ex.import_price_rules): self.reload()
 
     def _put(self, r, rule):
         from PySide6.QtWidgets import QTableWidgetItem

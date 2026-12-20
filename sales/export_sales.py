@@ -350,3 +350,40 @@ def price_coverage() -> dict:
 def import_export_invoices(path: str, apply: bool = True) -> dict:
     from .invoice_import import import_invoices
     return import_invoices(path, apply, "export")
+
+
+# ====================================================================== قائمة الأسعار: Excel
+PRICE_COLS = ["المقاس", "المواصفات", "الوصف", "أول ($)", "ثاني ($)"]
+
+
+def _spec_key(v) -> str:
+    from .table_reader import norm
+    t = norm(str(v or ""))
+    for k, lbl in SPECS.items():
+        if t in (norm(k), norm(lbl)) or (t and t in norm(lbl)): return k
+    for word, k in (("ليزر", "laser"), ("هيفي", "heavy"), ("شرائح", "strips"), ("ديجيتال", "digital")):
+        if norm(word) in t: return k
+    return ""
+
+
+def import_price_rules(path: str, apply: bool = True) -> dict:
+    """بيحدّث سعر المقاس+المواصفات لو موجود، ويضيف الجديد — والباقي بيفضل زي ما هو"""
+    from .services import _rows, _t, _f
+    rules = price_rules(); key = lambda r: (tuple(sorted(_dims(x) or (0, 0) for x in r["sizes"].split("|"))), r["spec"])
+    have = {key(r): r for r in rules}; new = upd = 0; errors = []; preview = []
+    for i, row in enumerate(_rows(path, PRICE_COLS), start=2):
+        g = lambda n: row[n] if n in row else None
+        sizes = _t(g("المقاس")).replace("×", "*").replace("x", "*").replace("X", "*")
+        if not sizes: continue
+        if not _dims(sizes.split("|")[0]): errors.append(f"سطر {i}: المقاس «{sizes}» مش مفهوم"); continue
+        spec = _spec_key(g("المواصفات"))
+        if not spec: errors.append(f"سطر {i}: المواصفات «{_t(g('المواصفات'))}» مش معروفة ({' / '.join(SPECS.values())})"); continue
+        a, b = _f(g("أول ($)")), _f(g("ثاني ($)"))
+        if not (0 < a < 100) or not (0 <= b < 100): errors.append(f"سطر {i}: السعر مش منطقي"); continue
+        r = dict(sizes=sizes, spec=spec, label=_t(g("الوصف")) or SPECS[spec], first=a, second=b or max(0.0, a - surcharges()["exp_second_diff"]))
+        o = have.get(key(r))
+        preview.append(("تحديث" if o else "جديد", sizes, SPECS[spec], f"أول $ {a:.2f}", f"ثاني $ {r['second']:.2f}"))
+        if o: o.update(first=r["first"], second=r["second"], label=r["label"]); upd += 1
+        else: rules.append(r); have[key(r)] = r; new += 1
+    if apply and (new or upd): save_price_rules(rules, surcharges())
+    return dict(new=new, updated=upd, errors=errors, preview=preview)

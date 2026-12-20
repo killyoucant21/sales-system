@@ -35,3 +35,15 @@ def test_reports_and_credit(tmp_path):
     with pytest.raises(ValueError): sv.report("كشف حساب عميل", today, today, item_code="")
     with db.session() as s: s.get(Item, it.id).min_stock = 999999; s.commit()
     assert sv.low_stock()[0]["code"] == it.code and cy.alert_counts()["low_stock"] == 1
+
+
+def test_price_rules_import(tmp_path):
+    from sales import db, export_sales as ex
+    db.init("sqlite:///" + str(tmp_path / "s.db")); ex.seed_price_rules_if_empty()
+    import openpyxl
+    p = str(tmp_path / "p.xlsx"); wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(ex.PRICE_COLS); ws.append(["60×30", "ديجيتال", "", 2.75, 2.55]); ws.append(["50*25", "ديجيتال", "", 2.4, None]); ws.append(["abc", "x", "", 1, 1]); wb.save(p)
+    n = len(ex.price_rules())
+    r = ex.import_price_rules(p, True); assert r["updated"] == 1 and r["new"] == 1 and len(r["errors"]) == 1
+    rules = ex.price_rules(); assert len(rules) == n + 1
+    assert any(x["sizes"] == "60*30" and x["first"] == 2.75 for x in rules)

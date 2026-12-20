@@ -229,7 +229,8 @@ class SecurityPage(QWidget):
         self.b_wa = theme.btn("واتساب للعميل", "", self.whatsapp)
         self.b_wa.setStyleSheet("QPushButton{background:#25D366;color:white;border:none;border-radius:10px;padding:8px 18px;font-weight:bold}")
         b.addWidget(self.b_wa); b.addWidget(theme.btn("🖨 بيان المنصرف اليومي", "", self.daily)); b.addStretch()
-        self.sum = theme.hint(""); b.addWidget(self.sum); v.addLayout(b)
+        self.sum = theme.hint(""); b.addWidget(self.sum)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "اعتماد خروج الشحنات"))); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "النوع", "إذن المخزن", "التصريح", "العميل / الوكيل", "العربية", "السائق", "الكراتين", "الأمتار م2", "وقت الإذن",
                            "الحالة", "خروج", "موظف الأمن", "إجراءات"], (100, 60, 90, 90, 240, 110, 130, 80, 90, 140, 150, 140))
         self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
@@ -442,7 +443,8 @@ class SalesIssuePage(QWidget):
         self.b_back = theme.btn("↩ إرسال للمراجعة تاني", "green", self.resend); b.addWidget(self.b_back)
         self.b_print = theme.btn("🖨 إعادة طباعة", "", self.reprint); b.addWidget(self.b_print)
         for x in (self.b_issue, self.b_edit, self.b_back): x.setEnabled(self.can)
-        b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum); v.addLayout(b)
+        b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE))); v.addLayout(b)
         self.t = cw.table(["إذن المخزن", "إذن التسليم", "التصريح", "التاريخ", "العميل / الوكيل", "الكراتين", "الأمتار م2", "الإجمالي",
                            "الحالة", "الفاتورة", "ملاحظة المراجعة", "إجراءات"], (85, 80, 80, 95, 220, 70, 80, 110, 240, 75, 220))
         v.addWidget(self.t, 1); self.reload()
