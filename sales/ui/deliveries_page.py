@@ -293,7 +293,7 @@ class ReviewPage(QWidget):
     VIEWS = [("بانتظار المراجعة", "out"), ("مرتجع للمبيعات للتعديل", "fix"), ("تمت المراجعة ✓", "done"), ("الكل", "all")]
 
     def __init__(self, user):
-        super().__init__(); self.user = user; self.can_review = sv.can(user, "delivery_review"); self.can_inv = sv.can(user, "invoice_issue")
+        super().__init__(); self.user = user; self.can_review = sv.has_perm(user, "delivery_review"); self.can_inv = sv.can(user, "invoice_issue")
         v = cw.page_layout(self)
         self.b_issue = theme.btn("إصدار فواتير الإذون القديمة", "", self.issue) if self.can_inv else None
         v.addWidget(cw.banner(self.TITLE, "بعد خروج العربية من الأمن: طابق إذن التسليم والفاتورة على الورق — اعتمد (الفاتورة تبقى نهائية وجاهزة للضرائب) أو رجّعها للمبيعات تتعدّل",
@@ -318,6 +318,11 @@ class ReviewPage(QWidget):
         self.t = cw.table(["رقم الإذن", "التاريخ", "إذن المخزن", "التصريح", "اسم العميل", "الفاتورة", "الكراتين", "المتر م2", "بعد الضريبة (ج.م)",
                            "الحالة", "خروج", "راجعه", "ملاحظة المراجعة", "إجراءات"], (85, 95, 75, 75, 210, 75, 70, 80, 120, 180, 130, 80, 160))
         self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
+
+    def _guard(self) -> bool:
+        """صلاحية المراجعة ممكن تكون مقفولة على ورديات معيّنة — بتتشيك وقت التنفيذ"""
+        if sv.can(self.user, "delivery_review"): return True
+        theme.warn(self, sv.shift_block_msg(self.user)); return False
 
     def _statuses(self):
         return {"out": [cy.D_OUT], "fix": [cy.D_FIX], "done": [cy.D_INVOICED],
@@ -347,10 +352,11 @@ class ReviewPage(QWidget):
         if not did: return
         r = self._row(); acts = []
         if self.can_review and r and r["status"] == cy.D_OUT:
-            acts = [("✓ مطابق — اعتماد", "primary", lambda: cy.review_approve([did], self.user.username))]
+            acts = [("✓ مطابق — اعتماد", "primary", lambda: self._guard() and cy.review_approve([did], self.user.username))]
         DeliveryView(did, self, acts).exec(); self.reload()
 
     def _approve(self, ids):
+        if not self._guard(): return
         if not ids: theme.info(self, "اختار إذن أو أكتر"); return
         if not theme.ask(self, f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالفواتير بتبقى نهائية وتظهر في «الفواتير الإلكترونية» عشان تتبعت للضرائب."): return
         n = cy.review_approve(ids, self.user.username); theme.info(self, f"اتعتمد {n} إذن ✓", "تم"); self.reload()
@@ -360,6 +366,7 @@ class ReviewPage(QWidget):
     def approve_all(self): self._approve(cw.all_ids(self.t))
 
     def send_back(self):
+        if not self._guard(): return
         ids = cw.selected_ids(self.t)
         if not ids: theme.info(self, "اختار الإذن الأول"); return
         reason, ok = QInputDialog.getText(self, "رجوع للمبيعات", "إيه اللي مش مطابق؟ (هيظهر للمبيعات عشان تعدّل):")
@@ -369,6 +376,7 @@ class ReviewPage(QWidget):
         theme.info(self, f"رجع {n} إذن للمبيعات للتعديل — هيظهر عندهم في «إصدار إذن التسليم والفاتورة».", "تم"); self.reload()
 
     def cancel_inv(self):
+        if not self._guard(): return
         r = self._row()
         if not r or not r["invoice_id"]: theme.info(self, "اختار إذن عليه فاتورة"); return
         if not theme.ask(self, f"إلغاء الفاتورة {r['invoice']}؟\nالإذن هيرجع للمبيعات تطلّع فاتورة جديدة، وبعدها يرجع للمراجعة."): return
@@ -377,6 +385,7 @@ class ReviewPage(QWidget):
         theme.info(self, f"اتلغت الفاتورة {r['invoice']}.", "تم"); self.reload()
 
     def credit_note(self):
+        if not self._guard(): return
         r = self._row()
         if not r or not r["invoice"]: theme.info(self, "اختار إذن عليه فاتورة"); return
         if r["status"] != cy.D_INVOICED:
@@ -546,7 +555,7 @@ class ExportReviewPage(ReviewPage):
     VIEWS = [("مستنية مراجعة", "todo"), ("عليها ملاحظة ⚠", "flag"), ("تمت المراجعة ✓", "ok"), ("الكل", "all")]
 
     def __init__(self, user):
-        QWidget.__init__(self); self.user = user; self.can_review = sv.can(user, "delivery_review")
+        QWidget.__init__(self); self.user = user; self.can_review = sv.has_perm(user, "delivery_review")
         v = cw.page_layout(self)
         v.addWidget(cw.banner(self.TITLE, "التصدير بيخرج من غير ما يستنى المراجعة (عشان الجمارك) — هنا المالية بتطابق الفاتورة (السعر بالدولار، سعر الصرف، الكميات، الوكيل) بعد الخروج. "
                               "لو فيها غلط: سجّل ملاحظة واعمل إشعار خصم", [theme.btn("تحديث", "", self.reload)], color="#0E7490"))
@@ -599,10 +608,11 @@ class ExportReviewPage(ReviewPage):
     def inspect(self):
         did = cw.current_id(self.t)
         if not did: return
-        acts = [("✓ مطابقة", "primary", lambda: cy.export_post_review([did], self.user.username))] if self.can_review else []
+        acts = [("✓ مطابقة", "primary", lambda: self._guard() and cy.export_post_review([did], self.user.username))] if self.can_review else []
         DeliveryView(did, self, acts).exec(); self.reload()
 
     def _ok(self, ids):
+        if not self._guard(): return
         if not ids: theme.info(self, "اختار فاتورة أو أكتر"); return
         if not theme.ask(self, f"تعليم {len(ids)} فاتورة تصدير إنها مطابقة؟"): return
         n = cy.export_post_review(ids, self.user.username); theme.info(self, f"اتراجعت {n} ✓", "تم"); self.reload()
@@ -612,6 +622,7 @@ class ExportReviewPage(ReviewPage):
     def ok_all(self): self._ok(cw.all_ids(self.t))
 
     def flag(self):
+        if not self._guard(): return
         ids = cw.selected_ids(self.t)
         if not ids: theme.info(self, "اختار الفاتورة الأول"); return
         note, okk = QInputDialog.getText(self, "ملاحظة المراجعة", "إيه اللي مش مطابق؟ (سعر / كمية / سعر صرف / وكيل…):")

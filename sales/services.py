@@ -54,13 +54,45 @@ def login(username, password):
     return None
 
 
-def can(user, perm) -> bool:
+SHIFTS = {1: ("الوردية الأولى", "07:30", "15:00"), 2: ("الوردية التانية", "15:00", "22:30"), 3: ("الوردية التالتة", "22:30", "07:30")}
+SHIFT_LIMITED = ("delivery_review",)        # الصلاحيات اللي ينفع تتقفل على ورديات
+
+
+def current_shift(now=None) -> int:
+    t = (now or dt.datetime.now()).strftime("%H:%M")
+    if "07:30" <= t < "15:00": return 1
+    if "15:00" <= t < "22:30": return 2
+    return 3
+
+
+def shift_label(n) -> str:
+    nm, a, b = SHIFTS[n]; return f"{nm} ({a} – {b})"
+
+
+def can(user, perm, now=None) -> bool:
+    if not user: return False
+    if user.is_admin: return True
+    if perm not in (user.perms or "").split(","): return False
+    sh = (getattr(user, "review_shifts", "") or "").strip()
+    if perm in SHIFT_LIMITED and sh:
+        return str(current_shift(now)) in sh.split(",")
+    return True
+
+
+def has_perm(user, perm) -> bool:
+    """عنده الصلاحية (من غير ما نبص على الوردية) — للعرض بس؛ التنفيذ بيتشيك بـ can()"""
     return bool(user and (user.is_admin or perm in (user.perms or "").split(",")))
 
 
-def update_user(uid, full_name=None, perms=None, is_admin=None, active=None, new_password=None):
+def shift_block_msg(user) -> str:
+    sh = [int(x) for x in (getattr(user, "review_shifts", "") or "").split(",") if x.strip().isdigit()]
+    return ("صلاحية المراجعة عندك في " + " و".join(shift_label(n) for n in sh) + " بس — دلوقتي " + shift_label(current_shift())) if sh else "مالكش صلاحية المراجعة"
+
+
+def update_user(uid, full_name=None, perms=None, is_admin=None, active=None, new_password=None, review_shifts=None):
     with db.session() as s:
         u = s.get(User, uid)
+        if review_shifts is not None: u.review_shifts = ",".join(str(x) for x in sorted({int(x) for x in review_shifts}) if x in (1, 2, 3))
         if full_name is not None: u.full_name = full_name
         if perms is not None: u.perms = ",".join(p for p in perms if p in PERMS)
         if is_admin is not None: u.is_admin = is_admin

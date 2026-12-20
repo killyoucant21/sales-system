@@ -35,5 +35,8 @@ cy.export_post_flag(dd[1:2], "سعر المتر 2.60 والقائمة 2.80", "ا
 w.go("مراجعة التصدير (المالية)"); pg2 = w.pages["مراجعة التصدير (المالية)"]; pg2.st.setCurrentIndex(3); app.processEvents()
 w.grab().save(f"{out}/s3_export_review.png")
 sv.set_settings({"eta_send_doc_date": "1"})
-w.go("الفواتير الإلكترونية"); pg3 = w.pages["الفواتير الإلكترونية"]; pg3.today_btn.blockSignals(True); pg3.today_btn.setChecked(True); app.processEvents()
+w.go("الفواتير الإلكترونية"); pg3 = w.pages["الفواتير الإلكترونية"]; app.processEvents()
 w.grab().save(f"{out}/s4_eta_today.png")
+uid = sv.create_user("night", "1234", "موظف الوردية التانية", perms=["delivery_review"]); sv.update_user(uid, review_shifts=[2])
+from sales.ui.admin_pages import UserDialog
+ud = UserDialog(None, uid); ud.show(); app.processEvents(); ud.adjustSize(); app.processEvents(); ud.grab().save(f"{out}/s5_user_shifts.png")

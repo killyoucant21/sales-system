@@ -257,7 +257,7 @@ class MainWindow(QMainWindow):
         sl.addLayout(top); sl.addSpacing(16)
 
         inv_ok = sv.can(user, "inv_view") or sv.can(user, "inv_edit")
-        c = lambda *p: any(sv.can(user, x) for x in p)
+        c = lambda *p: any(sv.has_perm(user, x) for x in p)
         allowed = {"الرئيسية": True, "دليل أصناف المبيعات": True, "تعديل أسعار الأصناف": c("price_bulk"), "دليل أصناف المبيعات (GS1)": True,
                    "الوكلاء محلي (العملاء)": True, "تصاريح مبيعات آجل": c("permits", "permit_approve", "warehouse_issue", "inv_view"),
                    "إنشاء تصريح آجل": c("permits"), "اعتماد تصاريح البيع المحلي": c("permit_approve"),

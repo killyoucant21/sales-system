@@ -30,6 +30,7 @@ class User(Base):
     perms: Mapped[str] = mapped_column(Text, default="")          # مفصولة بفاصلة
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    review_shifts: Mapped[str] = mapped_column(String(10), default="")   # صلاحية المراجعة في ورديات معيّنة بس: "2" أو "2,3" — فاضي = أي وقت
 
 
 class Warehouse(Base):

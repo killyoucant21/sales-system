@@ -82,6 +82,11 @@ class UserDialog(QDialog):
         for k, lbl in PERMS.items():
             self.cb[k] = QCheckBox(lbl); gv.addWidget(self.cb[k])
         f.addRow(g); self.admin.toggled.connect(lambda c: [w.setEnabled(not c) for w in self.cb.values()])
+        sg = QGroupBox("صلاحية المراجعة في ورديات معيّنة بس (لو مش معلّم حاجة = أي وقت)"); sv_ = QVBoxLayout(sg); self.shift_cb = {}
+        for n in (1, 2, 3):
+            self.shift_cb[n] = QCheckBox(sv.shift_label(n)); sv_.addWidget(self.shift_cb[n])
+        sv_.addWidget(QLabel("مثال: موظف الوردية التانية — علّم «التانية» بس."))
+        f.addRow(sg)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
         f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
         if uid:
@@ -90,15 +95,18 @@ class UserDialog(QDialog):
                 self.admin.setChecked(u.is_admin); self.active.setChecked(u.active)
                 for k in (u.perms or "").split(","):
                     if k in self.cb: self.cb[k].setChecked(True)
+                for x in (u.review_shifts or "").split(","):
+                    if x.strip().isdigit() and int(x) in self.shift_cb: self.shift_cb[int(x)].setChecked(True)
 
     def save(self):
         perms = [k for k, c in self.cb.items() if c.isChecked()]
+        shifts = [n for n, c in self.shift_cb.items() if c.isChecked()]
         try:
             if self.uid:
-                sv.update_user(self.uid, self.fn.text(), perms, self.admin.isChecked(), self.active.isChecked(), self.pw.text() or None)
+                sv.update_user(self.uid, self.fn.text(), perms, self.admin.isChecked(), self.active.isChecked(), self.pw.text() or None, shifts)
             else:
                 uid = sv.create_user(self.un.text(), self.pw.text(), self.fn.text(), self.admin.isChecked(), perms)
-                if not self.active.isChecked(): sv.update_user(uid, active=False)
+                sv.update_user(uid, active=self.active.isChecked(), review_shifts=shifts)
             self.accept()
         except ValueError as e:
             self.err.setText(str(e))

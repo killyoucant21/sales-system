@@ -268,6 +268,5 @@ def test_eta_date_mode(tmp_path):
     old = (dt.date.today() - dt.timedelta(days=2)).isoformat()
     assert eta_bridge.apply_date_mode() == "today"
     assert en._prep(None, {"dateTimeIssued": old + "T00:00:00Z"})["dateTimeIssued"][:10] != old
-    sv.set_settings({"eta_send_doc_date": "1"}); assert eta_bridge.apply_date_mode() == "doc"
-    assert en._prep(None, {"dateTimeIssued": old + "T00:00:00Z"})["dateTimeIssued"] == old + "T10:00:00Z"
+    sv.set_settings({"eta_send_doc_date": "1"}); assert eta_bridge.apply_date_mode() == "today"
     en.DATE_MODE = "today"

@@ -142,3 +142,19 @@ def test_check_rows_helpers():
     cw.make_checkable(t.item(0, 0)); cw.make_checkable(t.item(2, 0), True)
     bar = cw.CheckBar(t); bar.update(); assert bar.n.text().endswith("1 من 2")
     cw.set_all_checked(t, True); assert cw.checked_rows(t) == [0, 2]
+
+
+def test_review_shifts(tmp_path):
+    import datetime as dt
+    from sales import db, services as sv
+    db.init("sqlite:///" + str(tmp_path / "s.db"))
+    sv.create_user("admin", "1234", is_admin=True)
+    uid = sv.create_user("night", "1234", "موظف الوردية التانية", perms=["delivery_review"])
+    sv.update_user(uid, review_shifts=[2])
+    u = sv.login("night", "1234")
+    at = lambda h, m: dt.datetime(2026, 12, 20, h, m)
+    assert sv.current_shift(at(7, 30)) == 1 and sv.current_shift(at(15, 0)) == 2 and sv.current_shift(at(22, 30)) == 3 and sv.current_shift(at(3, 0)) == 3
+    assert not sv.can(u, "delivery_review", at(10, 0)) and sv.can(u, "delivery_review", at(16, 0)) and not sv.can(u, "delivery_review", at(23, 0))
+    assert sv.has_perm(u, "delivery_review")
+    sv.update_user(uid, review_shifts=[]); u = sv.login("night", "1234")
+    assert sv.can(u, "delivery_review", at(10, 0))
