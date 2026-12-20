@@ -410,14 +410,17 @@ class ExportInvoicesPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         self.can_inv = sv.can(user, "invoice_issue") or sv.can(user, "export_sales")
-        v.addWidget(cw.banner("فواتير مبيعات التصدير", "الشحنات اللي خرجت من مكتب الأمن بتستنى الفوترة هنا — الفاتورة بالدولار ومعاها المعادل بالجنيه",
+        self.can_review = sv.can(user, "delivery_review")
+        v.addWidget(cw.banner("مراجعة وفوترة التصدير", "الشحنة بعد خروجها من مكتب الأمن بتتراجع وتتعتمد للفوترة، وبعدين تطلع الفاتورة بالدولار ومعاها المعادل بالجنيه",
                               [theme.btn("تحديث", "", self.reload)], EXPORT_COLOR))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث برقم التصريح / CPS / العميل…", self.reload); b.addWidget(self.q, 1)
-        self.view = QComboBox(); self.view.addItems(["شحنات في انتظار الفوترة", "فواتير التصدير الصادرة"]); self.view.setMinimumHeight(38)
+        self.view = QComboBox(); self.view.addItems(["بانتظار المراجعة", "معتمد للفوترة", "تم إصدار الفاتورة بنجاح"]); self.view.setMinimumHeight(38)
         self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
-        b = QHBoxLayout(); self.b_issue = theme.btn("إصدار فاتورة للعميل", "primary", self.issue); self.b_issue.setEnabled(self.can_inv); b.addWidget(self.b_issue)
+        b = QHBoxLayout()
+        self.b_rev = theme.btn("✓ اعتماد للفوترة", "green", self.review); self.b_rev.setEnabled(self.can_review); b.addWidget(self.b_rev)
+        self.b_issue = theme.btn("إصدار فاتورة للعميل", "primary", self.issue); self.b_issue.setEnabled(self.can_inv); b.addWidget(self.b_issue)
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "فواتير التصدير"))); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "إذن المخزن (CPS)", "التصريح", "العميل", "الدولة", "الكمية م2 / كرتونة", "القيمة ($)", "سعر الصرف",
@@ -427,9 +430,9 @@ class ExportInvoicesPage(QWidget):
     def refresh(self): self.reload()
 
     def reload(self, *_):
-        i = self.view.currentIndex(); self.b_issue.setVisible(i == 0)
+        i = self.view.currentIndex(); self.b_rev.setVisible(i == 0); self.b_issue.setVisible(i == 1)
         d1, d2 = self.dr.range()
-        st = [cy.D_OUT, cy.D_APPROVED] if i == 0 else [cy.D_INVOICED]
+        st = [[cy.D_OUT], [cy.D_APPROVED], [cy.D_INVOICED]][i]
         rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=st, channel="export")
         cw.fill(self.t, rows, [("number", "b"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("country", ""),
                                (lambda r: f"{r['meters']:,.2f} م2 / {r['boxes']:,.0f}", ""), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"),
@@ -437,14 +440,23 @@ class ExportInvoicesPage(QWidget):
         from .deliveries_page import DeliveryView, print_delivery
         cw.add_actions(self.t, rows, lambda r: [("view", lambda: DeliveryView(r["id"], self).exec()), ("print", lambda: print_delivery(self, r["id"]))])
         alld = cy.deliveries_list(channel="export")
-        wait = [r for r in alld if r["status"] in (cy.D_OUT, cy.D_APPROVED)]; done = [r for r in alld if r["status"] == cy.D_INVOICED]
-        self.k.set([("شحنات في انتظار الفوترة", len(wait), theme.AMBER), ("فواتير صادرة", len(done), theme.GREEN),
-                    ("قيمة المنتظر ($)", f"{sum(r['total'] for r in wait):,.2f}", "#2563EB"), ("قيمة الصادر ($)", f"{sum(r['total'] for r in done):,.2f}", theme.PRIMARY)])
+        rev = [r for r in alld if r["status"] == cy.D_OUT]; wait = [r for r in alld if r["status"] == cy.D_APPROVED]
+        done = [r for r in alld if r["status"] == cy.D_INVOICED]
+        self.k.set([("بانتظار المراجعة", len(rev), theme.AMBER), ("معتمد للفوترة", len(wait), "#2563EB"),
+                    ("تم إصدار الفاتورة بنجاح", len(done), theme.GREEN), ("قيمة الصادر ($)", f"{sum(r['total'] for r in done):,.2f}", theme.PRIMARY)])
         self.sum.setText(f"{len(rows)} شحنة — $ {sum(r['total'] for r in rows):,.2f}")
+
+    def review(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار شحنة أو أكتر"); return
+        if not theme.ask(self, f"اعتماد {len(ids)} شحنة تصدير للفوترة؟"): return
+        n = cy.review_approve(ids, self.user.username)
+        theme.info(self, f"اتعتمد {n} شحنة — هتلاقيها في «معتمد للفوترة».", "تم"); self.reload()
 
     def issue(self):
         ids = cw.selected_ids(self.t)
         if not ids: theme.info(self, "اختار شحنة أو أكتر"); return
         if not theme.ask(self, f"إصدار {len(ids)} فاتورة تصدير؟"): return
-        nums = cy.export_issue_invoices(ids, self.user.username)
+        try: nums = cy.export_issue_invoices(ids, self.user.username)
+        except ValueError as e: theme.warn(self, str(e)); return
         theme.info(self, "اتعملت فواتير التصدير:\n" + "، ".join(nums), "تم"); self.reload()

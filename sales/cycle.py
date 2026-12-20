@@ -302,13 +302,11 @@ def cps_list(d1=None, d2=None, q="", status=""):
 
 
 def export_issue_invoices(delivery_ids, user_name=""):
-    """فواتير التصدير: الشحنة اللي خرجت من الأمن بتتفوتر مباشرة (من غير خطوة مراجعة المحلي)"""
+    """فواتير التصدير: زي المحلي بالظبط — الشحنة لازم تتراجع وتتعتمد للفوترة الأول (D_APPROVED) وبعدين الفاتورة"""
     with db.session() as s:
-        for d in s.scalars(select(Delivery).where(Delivery.id.in_(delivery_ids))):
-            if d.status == D_OUT:
-                d.status = D_APPROVED; d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
-        s.commit()
-    return issue_invoices(delivery_ids, user_name)
+        ok = [d.id for d in s.scalars(select(Delivery).where(Delivery.id.in_(delivery_ids))) if d.status == D_APPROVED]
+    if not ok: raise ValueError("الشحنات دي لسه متراجعتش — اعتمدها للفوترة الأول من «بانتظار المراجعة»")
+    return issue_invoices(ok, user_name)
 
 
 def get_delivery(delivery_id):
@@ -708,7 +706,8 @@ ALERTS = [
     ("review_local", "إذون آجل خرجت ومستنية مراجعة", "مراجعة إذون تسليم المبيعات آجل", "#7C3AED", "review"),
     ("review_cash", "إذون نقدي خرجت ومستنية مراجعة", "مراجعة وفوترة النقدي", "#16A34A", "review"),
     ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
-    ("export_invoice", "شحنات تصدير خرجت ومستنية فاتورة", "فواتير مبيعات التصدير", "#1D4ED8", "invoice"),
+    ("export_review", "شحنات تصدير خرجت ومستنية مراجعة", "فواتير مبيعات التصدير", "#0E7490", "review"),
+    ("export_invoice", "شحنات تصدير معتمدة مستنية فاتورة", "فواتير مبيعات التصدير", "#1D4ED8", "invoice"),
 ]
 
 
@@ -730,7 +729,8 @@ def alert_counts():
             "review_local": dc(("local",), D_OUT),
             "review_cash": dc(("cash",), D_OUT),
             "to_invoice": dc(("local", "cash"), D_APPROVED),
-            "export_invoice": dc(("export",), D_OUT, D_APPROVED),
+            "export_review": dc(("export",), D_OUT),
+            "export_invoice": dc(("export",), D_APPROVED),
         }
 
 
