@@ -13,7 +13,28 @@ BG = "#F3F5F8"
 BORDER = "#E2E8F0"
 MUTED = "#64748B"
 
+def _check_svg():
+    """صورة علامة الصح لمربعات التعليم (بتتكتب مرة واحدة في فولدر مؤقت)"""
+    import os, tempfile
+    p = os.path.join(tempfile.gettempdir(), "venezia_check.svg")
+    try:
+        if not os.path.exists(p):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    except OSError: pass
+    return p.replace("\\", "/")
+
+
+CHECK_SVG = _check_svg()
+
 QSS = f"""
+QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border: 2px solid #94A3B8; border-radius: 5px; background: white; }}
+QCheckBox::indicator:hover {{ border-color: {PRIMARY}; }}
+QCheckBox::indicator:checked {{ background: {PRIMARY}; border-color: {PRIMARY}; image: url({CHECK_SVG}); }}
+QCheckBox::indicator:disabled {{ background: #F1F5F9; border-color: #CBD5E1; }}
+QTableView::indicator {{ width: 18px; height: 18px; border: 2px solid #94A3B8; border-radius: 5px; background: white; }}
+QTableView::indicator:checked {{ background: {PRIMARY}; border-color: {PRIMARY}; image: url({CHECK_SVG}); }}
 * {{ font-family: 'Segoe UI', 'IBM Plex Sans Arabic', 'Tahoma', 'DejaVu Sans'; font-size: 10.5pt; }}
 QWidget {{ background: {BG}; color: #0F172A; }}
 QDialog, QMainWindow {{ background: {BG}; }}

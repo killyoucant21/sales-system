@@ -52,7 +52,13 @@ with db.session() as s:
 sv.set_eta_target("فاروق مصطفى محمد", "preprod")
 from sales.ui.main_window import MainWindow
 w = MainWindow(u); w.resize(1500, 900); w.show(); app.processEvents()
-w.go("الفواتير الإلكترونية"); app.processEvents(); w.grab().save(f"{out}/t1_eta_test.png")
+w.go("الفواتير الإلكترونية"); app.processEvents()
+pg0 = w.pages["الفواتير الإلكترونية"]
+from PySide6.QtCore import Qt as _Q
+for r in range(pg0.t.rowCount()):
+    it = pg0.t.item(r, 0)
+    if it.data(_Q.CheckStateRole) is not None and r in (0, 2): it.setCheckState(_Q.Checked)
+app.processEvents(); w.grab().save(f"{out}/t1_eta_test.png")
 pg = w.pages["الفواتير الإلكترونية"]; sv.set_eta_target("فاروق مصطفى محمد", "prod"); pg.envb["prod"].setChecked(True); pg._paint_target(); pg.reload(); app.processEvents()
 w.grab().save(f"{out}/t2_eta_live.png")
 w.go("حسابات الضرائب"); app.processEvents(); w.grab().save(f"{out}/t3_accounts.png")

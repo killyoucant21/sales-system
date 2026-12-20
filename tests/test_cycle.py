@@ -123,3 +123,16 @@ def test_eta_target_and_dashboard(tmp_path):
     sv.set_eta_target("فاروق مصطفى محمد", "preprod", u)
     assert sv.eta_target() == dict(company="فاروق مصطفى محمد", env="preprod")
     k = sv.eta_dashboard("preprod"); assert k["today_total"] == 0 and k["pending"] == 0 and k["rejected"] == 0
+
+
+def test_check_rows_helpers():
+    import os; os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QTableWidget, QTableWidgetItem
+    from PySide6.QtCore import Qt
+    app = QApplication.instance() or QApplication([])
+    from sales.ui import cycle_widgets as cw
+    t = QTableWidget(3, 1)
+    for r in range(3): t.setItem(r, 0, QTableWidgetItem(str(r)))
+    cw.make_checkable(t.item(0, 0)); cw.make_checkable(t.item(2, 0), True)
+    bar = cw.CheckBar(t); bar.update(); assert bar.n.text().endswith("1 من 2")
+    cw.set_all_checked(t, True); assert cw.checked_rows(t) == [0, 2]

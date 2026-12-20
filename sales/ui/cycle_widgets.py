@@ -241,3 +241,41 @@ def document_html(title, number, meta, head, rows, totals=(), signatures=(), not
 <table width="45%" cellpadding="4" border="0">{tt_}</table>
 {f"<p style='color:#555'>{e(note)}</p>" if note else ""}
 <br><table width="100%"><tr>{sg}</tr></table></body></html>"""
+
+
+# ====================================================================== مربعات التعليم (تشيك بوكس) جوه الجدول
+class CheckBar(QWidget):
+    """«☐ تحديد الكل» + عدد المعلَّم — للجداول اللي أول عمود فيها تشيك بوكس"""
+    def __init__(self, t, label="المعلَّم"):
+        super().__init__(); self.t = t; self.label = label; self.setStyleSheet("background:transparent")
+        h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(10)
+        self.all = QCheckBox("تحديد الكل"); self.all.setStyleSheet("font-weight:bold"); h.addWidget(self.all)
+        self.n = QLabel(""); self.n.setStyleSheet(f"color:{theme.PRIMARY};font-weight:bold"); h.addWidget(self.n); h.addStretch()
+        self.all.clicked.connect(lambda on: set_all_checked(self.t, on))
+        t.itemChanged.connect(lambda *_: self.update())
+
+    def update(self):
+        k = len(checked_rows(self.t))
+        tot = sum(1 for r in range(self.t.rowCount()) if _has_check(self.t.item(r, 0)))
+        self.n.setText(f"{self.label}: {k} من {tot}" if tot else "")
+        self.all.blockSignals(True); self.all.setChecked(bool(tot) and k == tot); self.all.blockSignals(False)
+
+
+def make_checkable(item, checked=False):
+    item.setFlags(item.flags() | Qt.ItemIsUserCheckable); item.setCheckState(Qt.Checked if checked else Qt.Unchecked); return item
+
+
+def _has_check(it):
+    return it is not None and it.data(Qt.CheckStateRole) is not None
+
+
+def checked_rows(t):
+    return [r for r in range(t.rowCount()) if _has_check(t.item(r, 0)) and t.item(r, 0).checkState() == Qt.Checked]
+
+
+def set_all_checked(t, on):
+    t.blockSignals(True)
+    for r in range(t.rowCount()):
+        it = t.item(r, 0)
+        if _has_check(it): it.setCheckState(Qt.Checked if on else Qt.Unchecked)
+    t.blockSignals(False); t.itemChanged.emit(t.item(0, 0)) if t.rowCount() else None

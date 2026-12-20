@@ -77,7 +77,7 @@ class EtaPage(QWidget):
         self.kind = QComboBox(); self.kind.addItem("فواتير ومرتجعات", ""); self.kind.addItem("فواتير بس", "sale"); self.kind.addItem("مرتجعات بس", "return"); bar.addWidget(self.kind)
         v.addLayout(bar)
         b2 = QHBoxLayout()
-        sb = theme.btn("إرسال المحدد للضرائب", "primary", self.send); sb.setIcon(icon("send", "white")); b2.addWidget(sb)
+        sb = theme.btn("إرسال المعلَّم للضرائب", "primary", self.send); sb.setIcon(icon("send", "white")); b2.addWidget(sb)
         b2.addWidget(theme.btn("إرسال كل اللي «لم ترسل»", "", self.send_all))
         b2.addWidget(theme.btn("تعديل GS1", "", self.edit_gs1)); b2.addWidget(theme.btn("شيل من الانتظار", "", self.unqueue)); b2.addWidget(theme.btn("فك «جاري الإرسال»", "", self.unstick))
         b2.addWidget(theme.btn("فتح على بوابة المصلحة", "", self.portal)); b2.addWidget(theme.btn("تحميل PDF من المصلحة", "", self.pdf))
@@ -93,6 +93,8 @@ class EtaPage(QWidget):
         self.t.setAlternatingRowColors(True); self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         for i, wd in enumerate((90, 70, 95, 0, 110, 110, 180, 70, 170, 260)):
             if wd: self.t.setColumnWidth(i, wd)
+        from . import cycle_widgets as cw
+        self.chk = cw.CheckBar(self.t, "المعلَّم للإرسال"); v.addWidget(self.chk)
         v.addWidget(self.t, 1)
         self.sum = theme.hint(""); v.addWidget(self.sum)
         self.q.textChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload); self.kind.currentIndexChanged.connect(self.reload)
@@ -179,7 +181,8 @@ class EtaPage(QWidget):
         if not hasattr(self, "t"): return
         st = self.st.currentText(); st = "" if st == "كل الحالات" else st
         rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), st, self.kind.currentData(), self.q.text().strip())
-        self.t.setRowCount(len(rows)); tot = 0
+        from . import cycle_widgets as cw
+        self.t.blockSignals(True); self.t.setRowCount(0); self.t.setRowCount(len(rows)); tot = 0
         for r, d in enumerate(rows):
             vals = (d["number"], "مرتجع" if d["kind"] == "return" else "فاتورة", f"{d['date']:%Y-%m-%d}", d["customer"], d["tax_id"],
                     f"{d['total']:,.2f}", theme.PILL.get(d["eta"], (d["eta"],))[0], {"prod": "فعلي", "preprod": "تجريبي"}.get(d["env"], ""), d["uuid"], d["err"])
@@ -189,13 +192,17 @@ class EtaPage(QWidget):
                 if c_ == 9 and val: it.setToolTip(val); it.setForeground(QBrush(QColor(theme.RED)))
                 self.t.setItem(r, c_, it)
             self.t.item(r, 0).setData(Qt.UserRole, d["id"]); self.t.item(r, 0).setData(Qt.UserRole + 1, d)
+            if d["eta"] in ("", "Invalid", "Rejected", "Error"): cw.make_checkable(self.t.item(r, 0))      # اللي ينفع يتبعت بس
             self.t.setCellWidget(r, 6, theme.pill(d["eta"])); tot += d["total"] if d["kind"] == "sale" else -d["total"]
+        self.t.blockSignals(False); self.chk.update()
         self.sum.setText(f"{len(rows)} مستند — الصافي {tot:,.2f} ج.م — الإرسال الفعلي بيعمله «وسيط التوقيع» على جهاز التوكن")
 
     def refresh(self): self.reload()
 
     def selected(self):
-        rows = sorted({i.row() for i in self.t.selectedIndexes()})
+        """المعلَّم بالتشيك بوكس — ولو مفيش حاجة معلَّمة: الصفوف المحددة"""
+        from . import cycle_widgets as cw
+        rows = cw.checked_rows(self.t) or sorted({i.row() for i in self.t.selectedIndexes()})
         return [self.t.item(r, 0).data(Qt.UserRole + 1) for r in rows]
 
     def check_gs1(self, ids):
@@ -216,7 +223,8 @@ class EtaPage(QWidget):
 
     def send(self):
         ds = self.selected()
-        if not ds: theme.info(self, "اختار فاتورة أو أكتر (Ctrl أو Shift للتحديد المتعدد)"); return
+        if not ds: theme.info(self, "علّم ☑ على الفواتير اللي عايز تبعتها (أو «تحديد الكل»)"); return
+        if not theme.ask(self, f"تبعت {len(ds)} فاتورة للضرائب على «{sv.eta_target()['company']}» — {'فعلي' if sv.eta_target()['env'] == 'prod' else 'تجريبي'}؟"): return
         if not self.check_gs1([d["id"] for d in ds]): return
         r = sv.queue_eta([d["id"] for d in ds])
         msg = f"اتحطّت {r['queued']} في طابور الإرسال — وسيط التوقيع هيبعتها."
@@ -290,15 +298,17 @@ class EtaPage(QWidget):
         self.file = QLineEdit(); self.file.setReadOnly(True); self.file.setPlaceholderText("اختار ملف الفواتير…"); r1.addWidget(self.file, 2)
         ob = theme.btn("اختيار ملف", "excel", self.pick_file); ob.setIcon(icon("upload", "#15803D")); r1.addWidget(ob); v.addLayout(r1)
         r2 = QHBoxLayout()
-        sb = theme.btn("إرسال المحدد", "primary", self.x_send); sb.setIcon(icon("send", "white")); r2.addWidget(sb)
+        sb = theme.btn("إرسال المعلَّم", "primary", self.x_send); sb.setIcon(icon("send", "white")); r2.addWidget(sb)
         r2.addWidget(theme.btn("تحديث الحالة من المصلحة", "", self.x_refresh)); r2.addWidget(theme.btn("تحميل PDF للمقبولة", "", self.x_pdf))
         r2.addWidget(theme.btn("إضافة / تعديل GS1", "", self.x_gs1)); r2.addWidget(theme.btn("فحص التوكن", "", self.x_token)); r2.addStretch()
-        self.only_new = QCheckBox("حدد اللي ينفع يتبعت بس"); self.only_new.setChecked(True); r2.addWidget(self.only_new); v.addLayout(r2)
+        self.only_new = QCheckBox("علّم اللي ينفع يتبعت بس لوحده"); self.only_new.setChecked(True); r2.addWidget(self.only_new); v.addLayout(r2)
         self.xt = QTableWidget(0, 7); self.xt.setHorizontalHeaderLabels(["الرقم", "النوع", "العميل", "الإجمالي", "الحالة", "UUID", "مشاكل / ملاحظات"])
         self.xt.setSelectionBehavior(QAbstractItemView.SelectRows); self.xt.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.xt.setEditTriggers(QAbstractItemView.NoEditTriggers); self.xt.verticalHeader().setVisible(False); self.xt.verticalHeader().setDefaultSectionSize(38)
         self.xt.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         for i, wd in enumerate((110, 90, 260, 120, 110, 230)): self.xt.setColumnWidth(i, wd)
+        from . import cycle_widgets as cw
+        self.xchk = cw.CheckBar(self.xt, "المعلَّم للإرسال"); v.addWidget(self.xchk)
         v.addWidget(self.xt, 2)
         self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(140); v.addWidget(self.log)
         self.invs = []
@@ -319,7 +329,8 @@ class EtaPage(QWidget):
         from eta.builder import load_invoices
         try: self.invs = load_invoices(self.file.text(), self.prof())
         except Exception as e: theme.warn(self, str(e)); return
-        self.xt.setRowCount(len(self.invs))
+        from . import cycle_widgets as cw
+        self.xt.blockSignals(True); self.xt.setRowCount(0); self.xt.setRowCount(len(self.invs))
         for r, i in enumerate(self.invs):
             notes = " | ".join(i.problems or []) or " | ".join(i.warnings or []) or i.err
             vals = (i.internal_id, i.type_ar, i.customer, f"{i.total:,.2f}", i.status or "لم ترسل", i.uuid, notes)
@@ -327,12 +338,14 @@ class EtaPage(QWidget):
                 it = QTableWidgetItem(str(val or ""))
                 if c == 6 and i.problems: it.setForeground(QBrush(QColor(theme.RED)))
                 self.xt.setItem(r, c, it)
-            if self.only_new.isChecked() and i.sendable: self.xt.setRangeSelected(QTableWidgetSelectionRange(r, 0, r, 6), True)
+            cw.make_checkable(self.xt.item(r, 0), self.only_new.isChecked() and i.sendable)
+        self.xt.blockSignals(False); self.xchk.update()
         ok = sum(1 for i in self.invs if i.sendable)
         self.L(f"اتقرا {len(self.invs)} مستند — جاهز للإرسال: {ok} — فيه مشاكل: {sum(1 for i in self.invs if i.problems)}")
 
     def x_sel(self):
-        rows = sorted({i.row() for i in self.xt.selectedIndexes()}); return [self.invs[r] for r in rows]
+        from . import cycle_widgets as cw
+        rows = cw.checked_rows(self.xt) or sorted({i.row() for i in self.xt.selectedIndexes()}); return [self.invs[r] for r in rows]
 
     def _apply(self, results):
         from eta.engine import write_back
