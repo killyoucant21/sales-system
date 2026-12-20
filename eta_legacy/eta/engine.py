@@ -16,10 +16,19 @@ def check_env(s):
     if s.env == "prod" and s.issuer_rin == TEST_ISSUER["issuer_rin"]:
         raise RuntimeError("إنت على الفعلي بس رقم المُصدر هو رقم حساب التجريبي (فاروق). راجع الحساب المختار.")
 
+DATE_MODE = "today"     # today: تاريخ ووقت الإرسال (الاحتياطي) — doc: تاريخ الفاتورة نفسها
+
+
 def _prep(s, doc):
-    """التاريخ دايماً تاريخ ووقت الإرسال (بالتوقيت العالمي UTC، قبل دقيقتين عشان المصلحة ما ترفضش وقت في المستقبل)"""
+    """التاريخ: «today» = تاريخ ووقت الإرسال (UTC، قبل دقيقتين عشان المصلحة ما ترفضش وقت في المستقبل)
+    «doc» = تاريخ الفاتورة (لو هو النهارده بيتبعت بوقت الإرسال)"""
     import datetime
-    d = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=2)
+    d = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if DATE_MODE == "doc":
+        day = str(doc.get("dateTimeIssued") or "")[:10]
+        today = datetime.date.today().isoformat()
+        if len(day) == 10 and day < today: d = f"{day}T10:00:00Z"
     return {**doc, "dateTimeIssued": d}
 
 def send(s, invs, signer, log=print, batch=20):

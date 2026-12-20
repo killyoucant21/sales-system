@@ -257,3 +257,17 @@ def test_export_post_review_and_dates(tmp_path):
     assert cy.export_post_review(dids, "m") == 1 and cy.alert_counts()["review_export"] == 0
     from sales import eta_bridge
     assert eta_bridge._now_utc()[:10] in (dt.datetime.utcnow().strftime("%Y-%m-%d"), (dt.datetime.utcnow() - dt.timedelta(minutes=3)).strftime("%Y-%m-%d"))
+
+
+def test_eta_date_mode(tmp_path):
+    import sys, os, datetime as dt
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eta_legacy"))
+    import eta.engine as en
+    from sales import db, services as sv, eta_bridge
+    db.init("sqlite:///" + str(tmp_path / "s.db"))
+    old = (dt.date.today() - dt.timedelta(days=2)).isoformat()
+    assert eta_bridge.apply_date_mode() == "doc"
+    assert en._prep(None, {"dateTimeIssued": old + "T00:00:00Z"})["dateTimeIssued"] == old + "T10:00:00Z"
+    sv.set_settings({"eta_send_today": "1"}); assert eta_bridge.apply_date_mode() == "today"
+    assert en._prep(None, {"dateTimeIssued": old + "T00:00:00Z"})["dateTimeIssued"][:10] != old
+    en.DATE_MODE = "today"

@@ -73,11 +73,11 @@ def build_doc(inv, s) -> tuple[dict, list]:
         receiver = {"address": {"country": "EG", "governate": gov, "regionCity": gov or s.def_city,
                                 "street": (c.address or "").strip() or s.def_street, "buildingNumber": "1"},
                     "type": rtype, "id": rid, "name": c.name}
-    # dateTimeIssued = تاريخ ووقت الإرسال (زي برنامج الفاتورة الإلكترونية)
+    # dateTimeIssued: _prep في الإرسال بيحطه = وقت الإرسال (زرار «بتاريخ اليوم») أو تاريخ الفاتورة
     doc = {"issuer": _issuer(s),
            "receiver": receiver,
            "documentType": "C" if inv.kind == "return" else "I", "documentTypeVersion": "1.0",
-           "dateTimeIssued": _now_utc(), "taxpayerActivityCode": s.activity_code, "internalID": inv.number,
+           "dateTimeIssued": f"{inv.date:%Y-%m-%d}T00:00:00Z", "taxpayerActivityCode": s.activity_code, "internalID": inv.number,
            "invoiceLines": items, "totalDiscountAmount": t_disc, "totalSalesAmount": t_sales, "netAmount": t_net,
            "taxTotals": [{"taxType": "T1", "amount": t_tax}], "totalAmount": t_net + t_tax,
            "extraDiscountAmount": 0, "totalItemsDiscountAmount": 0}
@@ -127,3 +127,17 @@ def has_secrets() -> bool:
 def check_token(s) -> str:
     from eta.token import check_token as _ct
     return _ct(getattr(s, "pkcs11_dll", ""))
+
+
+def date_mode() -> str:
+    """«today» لو زرار «الإرسال بتاريخ اليوم» شغّال، وإلا «doc» (تاريخ الفاتورة = يوم المراجعة)"""
+    from . import services as sv
+    return "today" if (sv.get_setting("eta_send_today", "0") or "0") == "1" else "doc"
+
+
+def apply_date_mode():
+    try:
+        import eta.engine as en
+        en.DATE_MODE = date_mode()
+    except Exception: pass
+    return date_mode()

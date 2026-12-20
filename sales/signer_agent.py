@@ -26,7 +26,7 @@ def _claim(limit=40):
             selectinload(Invoice.lines), selectinload(Invoice.customer), selectinload(Invoice.ref_invoice))))
 
 
-def _save(results, env):
+def _save(results, env, today=False):
     """results: {invoice_id: dict(status, uuid, sub, err)}"""
     with db.session() as s:
         for iid, r in results.items():
@@ -36,8 +36,8 @@ def _save(results, env):
             if r.get("sub"): inv.eta_submission = r["sub"]
             if r["status"] in ("Submitted", "Valid"):
                 inv.eta_env = env; inv.eta_sent_at = inv.eta_sent_at or dt.datetime.now()
-                # زي برنامج الفاتورة الإلكترونية: تاريخ الفاتورة = يوم الإرسال (نفس التاريخ اللي اتبعت للمصلحة)
-                if r.get("err") != "كانت متبعتة قبل كده": inv.date = dt.date.today()
+                # زرار «بتاريخ اليوم»: تاريخ الفاتورة في البرنامج = يوم الإرسال (نفس اللي اتبعت للمصلحة)
+                if today and r.get("err") != "كانت متبعتة قبل كده": inv.date = dt.date.today()
         s.commit()
 
 
@@ -49,6 +49,8 @@ def send_queued(s, pin, log=print) -> int:
     invs = _claim()
     if not invs: return 0
     check_env(s)
+    mode = eta_bridge.apply_date_mode()
+    log("التاريخ: " + ("بتاريخ اليوم (وقت الإرسال)" if mode == "today" else "بتاريخ الفاتورة"))
     log(f"لقيت {len(invs)} مستند في الانتظار")
     by_num = {i.number: i for i in invs}; results, docs = {}, {}
     for inv in invs:
@@ -85,7 +87,7 @@ def send_queued(s, pin, log=print) -> int:
             results.setdefault(inv.id, dict(status=ETA_QUEUED, err=f"اتأجل: {e}"))
         _save(results, s.env); raise
     for inv in invs: results.setdefault(inv.id, dict(status="Error", err="المصلحة مارجّعتش رد للمستند ده"))
-    _save(results, s.env)
+    _save(results, s.env, today=(mode == "today"))
     return len(invs)
 
 
