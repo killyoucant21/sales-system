@@ -30,7 +30,10 @@ class PaymentDialog(QDialog):
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
         self.method = QComboBox(); self.method.addItems(col.METHODS); f.addRow("طريقة الدفع", self.method)
         self.ref = QLineEdit(); self.ref.setPlaceholderText("رقم الشيك / الإيصال / التحويل"); f.addRow("رقم المرجع", self.ref)
-        self.bank = QLineEdit(); f.addRow("البنك", self.bank)
+        from .. import banks
+        self.bank = QComboBox(); self.bank.setEditable(True); self.bank.setInsertPolicy(QComboBox.NoInsert); self.bank.setMinimumHeight(36)
+        self.bank.addItem(""); self.bank.addItems(banks.BANKS); self.bank.setCurrentIndex(0)
+        self.bank.lineEdit().setPlaceholderText("اختار أو اكتب اسم البنك"); f.addRow("البنك", self.bank)
         self.due = QDateEdit(QDate.currentDate()); self.due.setCalendarPopup(True); self.due.setDisplayFormat("yyyy-MM-dd"); f.addRow("استحقاق الشيك", self.due)
         self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
         v.addLayout(f)
@@ -57,7 +60,7 @@ class PaymentDialog(QDialog):
         if not theme.ask(self, f"تسجيل تحصيل {self.amount.value():,.2f} من «{self.cust.currentText()}»؟"): return
         try:
             self.number = col.add_payment(cid, self.amount.value(), self.user.username, self.date.date().toPython(), self.method.currentText(),
-                                          self.ref.text(), self.bank.text(), self.due.date().toPython() if self.method.currentText() == "شيك" else None,
+                                          self.ref.text(), self.bank.currentText().strip(), self.due.date().toPython() if self.method.currentText() == "شيك" else None,
                                           self.notes.text())
         except ValueError as e: self.err.setText(str(e)); return
         if prn: print_receipt(self, self.number)

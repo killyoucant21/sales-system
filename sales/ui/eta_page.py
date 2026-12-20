@@ -444,17 +444,25 @@ class EtaPage(QWidget):
 
     def pick_file(self, key="local"):
         from ..table_reader import FILE_FILTER
+        from .import_dialog import open_file
         p, _ = QFileDialog.getOpenFileName(self, "ملف الفواتير", "", FILE_FILTER)
-        if p: self.files[key].setText(p); self.x_load()
+        if not p: return
+        real = open_file(self, p)                 # لو متقفل بباسورد: بيسأل ويفك لنسخة مؤقتة
+        if not real: return
+        if not hasattr(self, "_xtmp"): self._xtmp = {}
+        if real != p: self._xtmp[key] = real
+        else: self._xtmp.pop(key, None)
+        self.files[key].setText(p); self.x_load()
 
     def x_load(self):
         from eta.builder import load_invoices
         self.invs = []
         for key, e in self.files.items():
             if not e.text(): continue
-            try: got = load_invoices(e.text(), self.prof())
+            path = getattr(self, "_xtmp", {}).get(key) or e.text()
+            try: got = load_invoices(path, self.prof())
             except Exception as ex: theme.warn(self, f"{e.text()}:\n{ex}"); continue
-            for i in got: i.src = e.text()
+            for i in got: i.src = path
             if got and got[0].kind != key:          # الملف اتحط في الخانة الغلط — ننقله للخانة الصح
                 other = "export" if key == "local" else "local"
                 if not self.files[other].text(): self.files[other].setText(e.text()); e.clear()
