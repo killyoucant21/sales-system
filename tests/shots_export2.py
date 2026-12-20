@@ -30,7 +30,7 @@ for it in items: sv.add_stock_move(it.id, 1, 20000, 14000, kind="رصيد افت
 ready = [r["id"] for r in cy.permits_list(channel="export", statuses=[cy.P_APPROVED])]
 cps1, d1 = cy.create_cps(ready[:2], "أمين مخزن التصدير", "ن ب ط 7781", "م ق 4410", "عمرو فتحي", "01001234567", "أحمد (مندوب)", "اليمن / السودان")
 cps2, d2 = cy.create_cps(ready[2:3], "أمين مخزن التصدير", "ر س ق 5521", "م ق 9902", "سيد حسن", "", "", "السنغال")
-cy.gate_exit(d1, "الأمن - بوابة 1")
+cy.sales_issue(d1, "المبيعات"); cy.gate_exit(d1, "الأمن - بوابة 1")
 from sales.ui.main_window import MainWindow
 w = MainWindow(u); w.resize(1500, 900); w.show(); app.processEvents()
 for n, f in (("سعر صرف العملة (الدولار)", "e1_rate"), ("تصاريح مبيعات التصدير", "e2_export_permits"), ("إذون مخزن التصدير (CPS)", "e4_cps_ready"),

@@ -23,7 +23,7 @@ for k in range(10):
     pid = cy.save_permit(dict(customer_id=random.choice(custs).id), lines, "خالد", submit=True); cy.approve_permits([pid], "الحسابات")
     _, rem = cy.permit_remaining(pid)
     dids.append(cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, "المخزن", car=random.choice(["ن ب ط 1234", "ر س ق 5521", "م ع 8890"]), driver="سيد حسن"))
-cy.gate_exit(dids[:7], "الأمن - بوابة 1")
+cy.sales_issue(dids[:7], "المبيعات"); cy.gate_exit(dids[:7], "الأمن - بوابة 1")
 from sales.ui.main_window import MainWindow
 w = MainWindow(u); w.resize(1500, 900); w.show(); app.processEvents()
 w.go("اعتماد خروج الشحنات"); app.processEvents(); w.grab().save(f"{out}/s1_security.png")

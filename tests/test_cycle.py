@@ -37,20 +37,26 @@ def test_full_cycle(env):
     assert cy.get_delivery(did2).lines[0].qty == round(459.9 - 146, 2)
     cy.cancel_delivery(did2)
     assert cy.get_permit(pid).status == cy.P_PARTIAL and sv.item_balance(a) == pytest.approx(854)
-    # الأمن ← المراجعة ← الفاتورة
+    # المخزن ← المبيعات (إذن التسليم + الفاتورة) ← الأمن ← المراجعة
+    assert cy.get_delivery(did).status == cy.D_ISSUED
+    assert cy.gate_exit([did], "gate") == 0          # لسه المبيعات مطلّعتش إذن التسليم والفاتورة
+    assert cy.sales_issue([did], "sales") == ["A-1"]
+    d = cy.get_delivery(did); assert d.status == cy.D_WAIT and d.invoice.status == "مسودة"
+    assert sv.queue_eta([d.invoice_id])["queued"] == 0       # مش بتتبعت للضرائب قبل المراجعة
     assert cy.review_approve([did]) == 0           # لسه مخرجتش
     assert cy.gate_exit([did], "gate") == 1
+    with pytest.raises(ValueError): cy.review_return([did], "")
+    assert cy.review_return([did], "الكمية مش مطابقة", "rev") == 1 and cy.get_delivery(did).status == cy.D_FIX
+    cy.sales_issue([did], "sales"); assert cy.get_delivery(did).status == cy.D_OUT     # اتعدّلت ورجعت للمراجعة
     assert cy.review_approve([did], "rev") == 1
-    nums = cy.issue_invoices(None, "acc")
-    assert nums == ["A-1"]
-    d = cy.get_delivery(did); assert d.status == cy.D_INVOICED and d.invoice.number == "A-1"
+    d = cy.get_delivery(did); assert d.status == cy.D_INVOICED and d.invoice.number == "A-1" and d.invoice.status == "نهائية"
     assert sv.item_balance(a) == pytest.approx(854)          # مفيش خصم تاني
     assert sv.customer_balance(cid)["balance"] == d.total
     sv.set_status(d.invoice_id, "ملغاة")
-    assert cy.get_delivery(did).status == cy.D_APPROVED and sv.item_balance(a) == pytest.approx(854)
+    assert cy.get_delivery(did).status == cy.D_ISSUED and sv.item_balance(a) == pytest.approx(854)
     rows, st = cy.items_inquiry("F31")
     assert st["boxes"] == 100 and st["deliveries"] == 1
-    assert cy.delivery_stats()["approved"] == 1
+    assert cy.delivery_stats()["issued"] == 1           # بعد إلغاء الفاتورة الإذن رجع للمبيعات
 
 
 def test_prices_and_reject(env):
@@ -79,9 +85,9 @@ def test_cash_cycle(env):
     _, rem = cy.permit_remaining(pid)
     did = cy.create_delivery(pid, {rem[0]["id"]: 10}, "store")
     assert cy.deliveries_list(channel=None)[0]["channel_name"] == "نقدي"
-    cy.gate_exit([did], "gate"); cy.review_approve([did], "rev")
-    assert cy.delivery_stats(channel="cash")["approved"] == 1 and cy.delivery_stats(channel="local")["approved"] == 0
-    cy.issue_invoices([did], "boss")
+    cy.sales_issue([did], "cash"); cy.gate_exit([did], "gate")
+    assert cy.delivery_stats(channel="cash")["out"] == 1 and cy.delivery_stats(channel="local")["out"] == 0
+    cy.review_approve([did], "rev")
     assert cy.get_delivery(did).status == cy.D_INVOICED
     with pytest.raises(ValueError): cy.instant_approve(pid, "x")
 
@@ -96,7 +102,7 @@ def test_daily_dispatch_and_whatsapp(env):
     _, rem = cy.permit_remaining(pid)
     did = cy.create_delivery(pid, {rem[0]["id"]: 10}, "store", car="ن ب 1", driver="سيد")
     assert cy.daily_dispatch()["rows"] == []                 # لسه مخرجش
-    cy.gate_exit([did], "gate")
+    cy.sales_issue([did], "s"); cy.gate_exit([did], "gate")
     d = cy.daily_dispatch()
     assert d["deliveries"] == 1 and d["total"]["boxes"] == 10 and d["total"]["total"] > 0
     assert sum(d["total"][k] for k in cy.SORT_COLS) == d["total"]["total"]

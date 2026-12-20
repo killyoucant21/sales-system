@@ -2,7 +2,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidgetItem, QLineEdit, QDialog, QLabel, QGridLayout,
-                               QTabWidget, QAbstractItemView, QComboBox)
+                               QTabWidget, QAbstractItemView, QComboBox, QInputDialog)
 from .. import services as sv, cycle as cy
 from . import theme, table_tools as tt
 from . import cycle_widgets as cw
@@ -58,7 +58,7 @@ class DeliveryView(QDialog):
 
 # ====================================================================== المخزن
 class DeliveryDialog(QDialog):
-    """صرف من تصريح معتمد: بيعمل إذن مخزن CP + إذن تسليم De"""
+    """صرف من تصريح معتمد: إذن صرف مخازن إنتاج تام (CP) — وبعدها المبيعات تطلّع إذن التسليم والفاتورة"""
     def __init__(self, user, permit_id, parent=None):
         super().__init__(parent); self.user = user; self.pid = permit_id; self.did = None
         p, self.lines = cy.permit_remaining(permit_id)
@@ -130,14 +130,14 @@ class WarehousePage(QWidget):
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_issue = sv.can(user, "warehouse_issue"); v = cw.page_layout(self)
-        v.addWidget(cw.banner(self.TITLE, "التصاريح المعتمدة من الحسابات بتظهر هنا — الصرف بيعمل إذن مخزن (CP) وإذن تسليم (De) ويخصم من المخزون",
+        v.addWidget(cw.banner(self.TITLE, "التصاريح المعتمدة من المالية بتظهر هنا — الصرف بيعمل إذن صرف مخازن إنتاج تام (CP) ويخصم من المخزون، وبعدها الإذن يروح للمبيعات",
                               [theme.btn("تحديث", "", self.reload)], color="#14532D"))
         self.k = cw.Kpis(6); v.addWidget(self.k)
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
         # ---- تصاريح جاهزة للصرف
         w1 = QWidget(); w1.setObjectName("tabpage"); w1.setStyleSheet("QWidget#tabpage{background:white}"); l1 = QVBoxLayout(w1)
         b = QHBoxLayout(); self.q1 = cw.search_box("بحث برقم التصريح / العميل…", self.reload); b.addWidget(self.q1, 1)
-        if self.can_issue: b.addWidget(theme.btn("صرف التصريح (إذن مخزن + تسليم)", "primary", self.issue))
+        if self.can_issue: b.addWidget(theme.btn("صرف التصريح (إذن صرف مخازن إنتاج تام)", "primary", self.issue))
         b.addWidget(theme.btn("عرض التصريح", "", self.view_permit)); l1.addLayout(b)
         self.t1 = cw.table(["رقم التصريح", "النوع", "التاريخ", "العميل / الوكيل", "المحافظة", "الكراتين", "الأمتار م2", "الإجمالي", "الحالة", "اعتمده", "وقت الاعتماد", "إجراءات"],
                            (110, 70, 100, 260, 110, 80, 90, 120, 130, 100), multi=False)
@@ -284,72 +284,108 @@ class SecurityPage(QWidget):
 
 # ====================================================================== مراجعة إذون التسليم
 class ReviewPage(QWidget):
+    """المراجعة في المالية (خطوة 9): مطابقة إذن التسليم والفاتورة بعد خروج العربية — اعتماد / رجوع للمبيعات / إلغاء الفاتورة / إشعار"""
     CHANNEL = "local"; TITLE = "مراجعة إذون تسليم المبيعات آجل"
+    VIEWS = [("بانتظار المراجعة", "out"), ("مرتجع للمبيعات للتعديل", "fix"), ("تمت المراجعة ✓", "done"), ("الكل", "all")]
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_review = sv.can(user, "delivery_review"); self.can_inv = sv.can(user, "invoice_issue")
         v = cw.page_layout(self)
-        self.b_issue = theme.btn("إصدار فواتير المعتمد", "primary", self.issue) if self.can_inv else None
-        v.addWidget(cw.banner(self.TITLE, "بعد خروج العربية: افحص الإذن واعتمده للفوترة — وبعدها الفاتورة تطلع مربوطة بالتصريح وإذن المخزن وإذن التسليم",
+        self.b_issue = theme.btn("إصدار فواتير الإذون القديمة", "", self.issue) if self.can_inv else None
+        v.addWidget(cw.banner(self.TITLE, "بعد خروج العربية من الأمن: طابق إذن التسليم والفاتورة على الورق — اعتمد (الفاتورة تبقى نهائية وجاهزة للضرائب) أو رجّعها للمبيعات تتعدّل",
                               [self.b_issue, theme.btn("تحديث", "", self.reload)], color="#312E81"))
         self.k = cw.Kpis(4); v.addWidget(self.k)
-        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم إذن التسليم / المخزن / التصريح / العميل / السائق…", self.reload); b.addWidget(self.q, 1)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم إذن التسليم / المخزن / التصريح / العميل / الفاتورة…", self.reload); b.addWidget(self.q, 1)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr)
-        self.st = QComboBox(); self.st.addItems(["بانتظار المراجعة", cy.D_APPROVED, cy.D_INVOICED, "الكل"]); self.st.currentIndexChanged.connect(self.reload)
-        b.addWidget(self.st); v.addLayout(b)
+        self.st = QComboBox()
+        for t, k in self.VIEWS: self.st.addItem(t, k)
+        self.st.currentIndexChanged.connect(self.reload); b.addWidget(self.st); v.addLayout(b)
         b = QHBoxLayout(); b.addWidget(theme.btn("🔍 فحص", "", self.inspect))
         if self.can_review:
-            b.addWidget(theme.btn("✓ اعتماد المحدد", "green", self.approve)); b.addWidget(theme.btn("اعتماد كل الظاهر", "", self.approve_all))
-            b.addWidget(theme.btn("إلغاء الاعتماد", "danger", self.undo))
+            b.addWidget(theme.btn("✓ مطابق — اعتماد", "green", self.approve)); b.addWidget(theme.btn("اعتماد كل الظاهر", "", self.approve_all))
+            b.addWidget(theme.btn("↩ رجوع للمبيعات للتعديل", "", self.send_back))
+            b.addWidget(theme.btn("✗ إلغاء الفاتورة", "danger", self.cancel_inv))
+            b.addWidget(theme.btn("إشعار خصم (مرتجع)", "", self.credit_note))
         b.addWidget(theme.btn("طباعة إذن التسليم", "", lambda: cw.current_id(self.t) and print_delivery(self, cw.current_id(self.t))))
+        b.addWidget(theme.btn("طباعة الفاتورة", "", self.print_inv))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
         b.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE, self.st.currentText()))); v.addLayout(b)
-        self.t = cw.table(["رقم الإذن", "التاريخ", "إذن المخزن", "التصريح", "اسم العميل", "الكراتين", "المتر م2", "قبل الضريبة (ج.م)", "بعد الضريبة (ج.م)",
-                           "الحالة", "خروج", "راجعه", "الفاتورة", "إجراءات"], (90, 95, 80, 80, 220, 75, 85, 125, 125, 190, 140, 90))
+        self.t = cw.table(["رقم الإذن", "التاريخ", "إذن المخزن", "التصريح", "اسم العميل", "الفاتورة", "الكراتين", "المتر م2", "بعد الضريبة (ج.م)",
+                           "الحالة", "خروج", "راجعه", "ملاحظة المراجعة", "إجراءات"], (85, 95, 75, 75, 210, 75, 70, 80, 120, 180, 130, 80, 160))
         self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
 
-    def _status(self):
-        i = self.st.currentIndex()
-        return [cy.D_OUT, cy.D_APPROVED, cy.D_INVOICED, None][i]
+    def _statuses(self):
+        return {"out": [cy.D_OUT], "fix": [cy.D_FIX], "done": [cy.D_INVOICED],
+                "all": [cy.D_WAIT, cy.D_OUT, cy.D_FIX, cy.D_APPROVED, cy.D_INVOICED]}[self.st.currentData()]
 
     def reload(self, *_):
-        d1, d2 = self.dr.range(); s = self._status()
-        rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=[s] if s else [cy.D_WAIT, cy.D_OUT, cy.D_APPROVED, cy.D_INVOICED], channel=self.CHANNEL)
+        d1, d2 = self.dr.range()
+        rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=self._statuses(), channel=self.CHANNEL)
         for r in rows:
-            if r["status"] == cy.D_OUT: r["shown"] = "بانتظار المراجعة"
-            else: r["shown"] = r["status"]
-        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("boxes", "n"), ("meters", "n"),
-                               ("before_tax", "m"), ("total", "m"), ("shown", "s"), ("exit_at", "t"), ("reviewed_by", ""), ("invoice", "b")])
+            r["shown"] = {cy.D_OUT: "بانتظار المراجعة", cy.D_INVOICED: "تمت المراجعة ✓"}.get(r["status"], r["status"])
+        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("invoice", "b"), ("boxes", "n"),
+                               ("meters", "n"), ("total", "m"), ("shown", "s"), ("exit_at", "t"), ("reviewed_by", ""), ("review_notes", "r")])
         cw.add_actions(self.t, rows, lambda r: [("view", cw.on_row(self.t, r["id"], self.inspect)), ("print", lambda: print_delivery(self, r["id"]))])
         st = cy.delivery_stats(d1, d2, channel=self.CHANNEL)
-        self.k.set([("إجمالي الإذون", st["total"], "#0F172A"), ("بانتظار المراجعة", st["out"], theme.AMBER),
-                    ("معتمد للفوترة", st["approved"], theme.GREEN), ("تم إصدار الفاتورة بنجاح", st["invoiced"], "#3730A3")])
-        if self.b_issue: self.b_issue.setText(f"إصدار فواتير المعتمد ({cy.delivery_stats(channel=self.CHANNEL)['approved']})")
+        self.k.set([("بانتظار المراجعة", st["out"], theme.AMBER), ("مرتجع للمبيعات للتعديل", st["fix"], theme.RED),
+                    ("تمت المراجعة ✓", st["invoiced"], theme.GREEN), ("في الطريق (بانتظار الخروج)", st["wait"], "#1D4ED8")])
+        old = cy.delivery_stats(channel=self.CHANNEL)["approved"]
+        if self.b_issue: self.b_issue.setVisible(old > 0); self.b_issue.setText(f"إصدار فواتير الإذون القديمة ({old})")
         self.sum.setText(f"عدد الإذون المعروضة: {len(rows)} — {sum(r['total'] for r in rows):,.2f} ج.م")
+
+    def _row(self):
+        did = cw.current_id(self.t)
+        return next((r for r in cy.deliveries_list(None, None, "", "", channel=self.CHANNEL) if r["id"] == did), None) if did else None
 
     def inspect(self):
         did = cw.current_id(self.t)
         if not did: return
-        acts = []
-        row = self.t.currentRow()
-        if self.can_review and self.t.item(row, 9).text().endswith("بانتظار المراجعة"):
-            acts = [("✓ اعتماد للفوترة", "primary", lambda: cy.review_approve([did], self.user.username))]
+        r = self._row(); acts = []
+        if self.can_review and r and r["status"] == cy.D_OUT:
+            acts = [("✓ مطابق — اعتماد", "primary", lambda: cy.review_approve([did], self.user.username))]
         DeliveryView(did, self, acts).exec(); self.reload()
 
     def _approve(self, ids):
         if not ids: theme.info(self, "اختار إذن أو أكتر"); return
-        if not theme.ask(self, f"اعتماد {len(ids)} إذن للفوترة؟"): return
-        n = cy.review_approve(ids, self.user.username); theme.info(self, f"اتعتمد {n} إذن للفوترة.", "تم"); self.reload()
+        if not theme.ask(self, f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالفواتير بتبقى نهائية وتظهر في «الفواتير الإلكترونية» عشان تتبعت للضرائب."): return
+        n = cy.review_approve(ids, self.user.username); theme.info(self, f"اتعتمد {n} إذن ✓", "تم"); self.reload()
 
     def approve(self): self._approve(cw.selected_ids(self.t))
 
     def approve_all(self): self._approve(cw.all_ids(self.t))
 
-    def undo(self):
+    def send_back(self):
         ids = cw.selected_ids(self.t)
-        if ids and theme.ask(self, "إلغاء اعتماد الإذون المحددة (لو لسه متفوترتش)؟"):
-            cy.review_undo(ids); self.reload()
+        if not ids: theme.info(self, "اختار الإذن الأول"); return
+        reason, ok = QInputDialog.getText(self, "رجوع للمبيعات", "إيه اللي مش مطابق؟ (هيظهر للمبيعات عشان تعدّل):")
+        if not ok: return
+        try: n = cy.review_return(ids, reason, self.user.username)
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"رجع {n} إذن للمبيعات للتعديل — هيظهر عندهم في «إصدار إذن التسليم والفاتورة».", "تم"); self.reload()
+
+    def cancel_inv(self):
+        r = self._row()
+        if not r or not r["invoice_id"]: theme.info(self, "اختار إذن عليه فاتورة"); return
+        if not theme.ask(self, f"إلغاء الفاتورة {r['invoice']}؟\nالإذن هيرجع للمبيعات تطلّع فاتورة جديدة، وبعدها يرجع للمراجعة."): return
+        try: sv.set_status(r["invoice_id"], "ملغاة", self.user.username)
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"اتلغت الفاتورة {r['invoice']}.", "تم"); self.reload()
+
+    def credit_note(self):
+        r = self._row()
+        if not r or not r["invoice"]: theme.info(self, "اختار إذن عليه فاتورة"); return
+        if r["status"] != cy.D_INVOICED:
+            theme.info(self, "الإشعار بيتعمل على فاتورة نهائية (بعد الاعتماد). لو لسه بانتظار المراجعة: رجّعها للمبيعات تتعدّل أو ألغيها."); return
+        from .returns_page import ReturnDialog
+        ReturnDialog(self.user, self, r["invoice"]).exec(); self.reload()
+
+    def print_inv(self):
+        r = self._row()
+        if not r or not r["invoice_id"]: theme.info(self, "اختار إذن عليه فاتورة"); return
+        from .print_invoice import print_invoice
+        try: print_invoice(r["invoice_id"])
+        except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
 
     def issue(self):
         issue_invoices(self, self.user, self.CHANNEL); self.reload()
@@ -358,19 +394,100 @@ class ReviewPage(QWidget):
 
 
 def issue_invoices(parent, user, channel="local"):
+    """إذون قديمة اتعتمدت قبل الدورة الجديدة ومن غير فاتورة"""
     n = cy.delivery_stats(channel=channel)["approved"]
-    if not n: theme.info(parent, "مفيش إذون معتمدة للفوترة دلوقتي."); return []
-    if not theme.ask(parent, f"إصدار {n} فاتورة نهائية من إذون التسليم المعتمدة؟\n(كل فاتورة هتكون مربوطة بالتصريح وإذن المخزن وإذن التسليم)"): return []
+    if not n: theme.info(parent, "مفيش إذون قديمة مستنية فاتورة."); return []
+    if not theme.ask(parent, f"إصدار {n} فاتورة نهائية للإذون القديمة المعتمدة؟"): return []
     ids = [r["id"] for r in cy.deliveries_list(None, None, cy.D_APPROVED, channel=channel)]
     nums = cy.issue_invoices(ids, user.username)
-    theme.info(parent, f"اتعملت {len(nums)} فاتورة: {'، '.join(nums[:15])}{' …' if len(nums) > 15 else ''}\n\n"
-                       "تقدر تبعتها للضرائب من «الفواتير الإلكترونية» أو من «فواتير المبيعات».", "تم")
+    theme.info(parent, f"اتعملت {len(nums)} فاتورة: {'، '.join(nums[:15])}{' …' if len(nums) > 15 else ''}", "تم")
     return nums
 
 
 class CashReviewPage(ReviewPage):
     CHANNEL = "cash"; TITLE = "مراجعة وفوترة إذون التسليم النقدي"
 
+
+# ====================================================================== المبيعات: إذن التسليم + الفاتورة (خطوة 6)
+class SalesIssuePage(QWidget):
+    """بعد ما المخزن يعمل إذن صرف مخازن إنتاج تام: المبيعات تطلّع إذن التسليم + الفاتورة وتطبعهم ← الأمن.
+    والفواتير اللي المراجعة رجّعتها بتتعدّل هنا وترجع للمراجعة."""
+    CHANNEL = "local"; TITLE = "إصدار إذن التسليم والفاتورة"; COLOR = None
+
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        self.can = sv.can(user, "permits") or sv.can(user, "cash_sales") or sv.can(user, "invoice_issue")
+        v.addWidget(cw.banner(self.TITLE, "إذون الصرف اللي المخزن عملها بتوصل هنا: اطبع إذن التسليم + الفاتورة للعميل، والعربية تروح للأمن — "
+                                          "والفواتير اللي المراجعة رجّعتها بتتعدّل هنا وترجع لها تاني", [theme.btn("تحديث", "", self.reload)], self.COLOR))
+        self.k = cw.Kpis(3); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم إذن المخزن / التصريح / العميل…", self.reload); b.addWidget(self.q, 1)
+        self.view = QComboBox(); self.view.addItems(["مستنية إذن التسليم والفاتورة", "راجعة من المراجعة للتعديل", "اتطبعت (بانتظار الخروج)"])
+        self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view); v.addLayout(b)
+        b = QHBoxLayout()
+        self.b_issue = theme.btn("🖨 طباعة إذن التسليم + الفاتورة للعميل", "primary", self.issue); b.addWidget(self.b_issue)
+        self.b_edit = theme.btn("✏️ تعديل الفاتورة", "", self.edit_inv); b.addWidget(self.b_edit)
+        self.b_back = theme.btn("↩ إرسال للمراجعة تاني", "green", self.resend); b.addWidget(self.b_back)
+        self.b_print = theme.btn("🖨 إعادة طباعة", "", self.reprint); b.addWidget(self.b_print)
+        for x in (self.b_issue, self.b_edit, self.b_back): x.setEnabled(self.can)
+        b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum); v.addLayout(b)
+        self.t = cw.table(["إذن المخزن", "إذن التسليم", "التصريح", "التاريخ", "العميل / الوكيل", "الكراتين", "الأمتار م2", "الإجمالي",
+                           "الحالة", "الفاتورة", "ملاحظة المراجعة", "إجراءات"], (85, 80, 80, 95, 220, 70, 80, 110, 240, 75, 220))
+        v.addWidget(self.t, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        i = self.view.currentIndex()
+        st = [[cy.D_ISSUED], [cy.D_FIX], [cy.D_WAIT]][i]
+        rows = cy.deliveries_list(None, None, "", self.q.text(), statuses=st, channel=self.CHANNEL)
+        cw.fill(self.t, rows, [("cp_number", "b"), ("number", ""), ("permit", ""), ("date", "d"), ("customer", "r"), ("boxes", "n"), ("meters", "n"),
+                               ("total", "m"), ("status", "s"), ("invoice", "b"), ("review_notes", "r")])
+        for r_, row in enumerate(rows):
+            if row["review_notes"] and row["status"] == cy.D_FIX: self.t.item(r_, 10).setForeground(QBrush(QColor(theme.RED)))
+        cw.add_actions(self.t, rows, lambda r: [("view", lambda: DeliveryView(r["id"], self).exec()), ("print", lambda: print_delivery(self, r["id"]))])
+        self.b_issue.setVisible(i == 0); self.b_edit.setVisible(i == 1); self.b_back.setVisible(i == 1); self.b_print.setVisible(i == 2)
+        stt = cy.delivery_stats(channel=self.CHANNEL)
+        self.k.set([("مستنية إذن التسليم والفاتورة", stt["issued"], theme.AMBER), ("راجعة للتعديل", stt["fix"], theme.RED),
+                    ("اتطبعت ومستنية الخروج", stt["wait"], "#1D4ED8")])
+        self.sum.setText(f"{len(rows)} إذن")
+
+    def _print_both(self, ids):
+        from .print_invoice import print_invoice
+        for did in ids:
+            print_delivery(self, did)
+            d = cy.get_delivery(did)
+            if d and d.invoice_id:
+                try: print_invoice(d.invoice_id)
+                except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF للفاتورة: {e}")
+
+    def issue(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار إذن صرف أو أكتر"); return
+        if not theme.ask(self, f"إصدار إذن التسليم + الفاتورة لـ {len(ids)} إذن وطباعتهم؟\nبعدها العربية تظهر في مكتب الأمن."): return
+        nums = cy.sales_issue(ids, self.user.username)
+        self._print_both(ids)
+        theme.info(self, "اتعملت الفواتير: " + "، ".join(n for n in nums if n) + "\n(الفاتورة بتبقى نهائية بعد ما المراجعة تطابقها)", "تم"); self.reload()
+
+    def edit_inv(self):
+        did = cw.current_id(self.t)
+        d = cy.get_delivery(did) if did else None
+        if not d or not d.invoice_id: theme.info(self, "اختار الإذن الراجع الأول"); return
+        from .invoices_page import InvoiceEditor
+        InvoiceEditor(self.user, d.invoice_id, self).exec(); self.reload()
+
+    def resend(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار الإذن الأول"); return
+        if not theme.ask(self, f"اتعدّل؟ ترجّع {len(ids)} إذن للمراجعة تاني؟"): return
+        cy.sales_issue(ids, self.user.username); self.reload()
+
+    def reprint(self):
+        ids = cw.selected_ids(self.t)
+        if ids: self._print_both(ids)
+
+
+class CashSalesIssuePage(SalesIssuePage):
+    CHANNEL = "cash"; TITLE = "إصدار إذن التسليم والفاتورة نقدي"; COLOR = "#065F46"
 
 
 class DailyDispatchDialog(QDialog):

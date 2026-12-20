@@ -102,12 +102,11 @@ def test_cps_and_export_invoices(fresh):
     cps, dids = cy.create_cps(pids, "store", car="ن ب 1", trailer="م 22", driver="سيد", rep="مندوب", country="السودان")
     assert cps == "CPS-1" and len(dids) == 2
     g = cy.cps_list()[0]
-    assert g["cps"] == "CPS-1" and g["boxes"] == 200 and g["total"] == 1296.0 and g["status"] == cy.D_WAIT and len(g["customers"]) == 2
+    assert g["cps"] == "CPS-1" and g["boxes"] == 200 and g["total"] == 1296.0 and g["status"] == cy.D_ISSUED and len(g["customers"]) == 2
     assert all(cy.get_permit(p).status == cy.P_DONE for p in pids)
-    cy.gate_exit(dids, "gate"); assert cy.cps_list()[0]["status"] == cy.D_OUT
-    with pytest.raises(ValueError): cy.export_issue_invoices(dids, "boss")      # لازم مراجعة الأول
-    cy.review_approve(dids, "rev"); nums = cy.export_issue_invoices(dids, "boss")
-    assert nums == ["E-1", "E-2"] and cy.cps_list()[0]["status"] == cy.D_INVOICED
+    nums = cy.export_issue_invoices(dids, "exp")                     # موظف التصدير: إذن التسليم + الفاتورة
+    assert nums == ["E-1", "E-2"] and cy.cps_list()[0]["status"] == cy.D_WAIT
+    cy.gate_exit(dids, "gate"); assert cy.cps_list()[0]["status"] == cy.D_INVOICED      # التصدير مبيروحش مراجعة
     from sales.models import Invoice
     from sqlalchemy import select
     with db.session() as s:
@@ -126,8 +125,8 @@ def test_export_eta_doc(fresh):
     sv.add_stock_move(iid, 1, 10000, 7000, kind="رصيد افتتاحي")
     aid = ex.agents_list("الساجد")[0]["id"]
     pid = cy.save_permit(dict(customer_id=aid, channel="export", currency="USD", rate=54.5), [dict(code="روما3", boxes=400, unit_price=2.6, vat_rate=0)], "e")
-    cy.instant_approve(pid, "e"); cps, dids = cy.create_cps([pid], "s", car="1", driver="d"); cy.gate_exit(dids, "g")
-    cy.review_approve(dids, "rev"); num = cy.export_issue_invoices(dids, "b")[0]
+    cy.instant_approve(pid, "e"); cps, dids = cy.create_cps([pid], "s", car="1", driver="d")
+    num = cy.export_issue_invoices(dids, "b")[0]; cy.gate_exit(dids, "g")
     from eta.settings import Settings
     st = Settings(name="x", env="preprod", client_id="c", issuer_rin="200315234", issuer_name="فينيسيا", activity_code="2393")
     with db.session() as ss:

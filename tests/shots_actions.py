@@ -32,12 +32,11 @@ dids = []
 for pid in cash[2:6] + loc[:2]:
     _, rem = cy.permit_remaining(pid)
     dids.append(cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, "أمين المخزن", car=random.choice(["ن ب ط 1234", "ر س ق 5521"]), driver="سيد حسن"))
-cy.gate_exit(dids[:3], "الأمن - بوابة 1"); cy.review_approve(dids[:2], "المراجعة")
+cy.sales_issue(dids[:3], "المبيعات"); cy.gate_exit(dids[:3], "الأمن - بوابة 1"); cy.review_approve(dids[:2], "المراجعة")
 from sales.ui.main_window import MainWindow
 w = MainWindow(u); w.resize(1500, 900); w.show(); app.processEvents()
 def shot(name, fn):
     w.go(name); app.processEvents(); w.grab().save(f"{out}/{fn}.png")
-cy.issue_invoices(dids[:1], "المراجعة") if hasattr(cy, "issue_invoices") else None
 shot("تصاريح مبيعات نقدي", "a1_cash_actions")
 shot("تصاريح مبيعات آجل", "a2_local_actions")
 w.go("إذون تسليم مبيعات محلي"); app.processEvents()

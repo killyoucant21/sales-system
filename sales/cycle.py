@@ -15,6 +15,10 @@ P_DRAFT, P_PENDING, P_APPROVED, P_REJECTED = "مسودة", "بانتظار ال�
 P_PARTIAL, P_DONE, P_CANCEL = "مصروف جزئي", "مصروف بالكامل", "ملغى"
 # حالات إذن التسليم
 D_WAIT, D_OUT, D_APPROVED, D_INVOICED, D_CANCEL = "بانتظار الخروج", "خرجت", "معتمد للفوترة", "تمت الفوترة", "ملغى"
+# الدورة (ورقة محمد 20/12): المخزن يعمل إذن صرف ← يرجع للمبيعات تطلّع إذن التسليم + الفاتورة وتطبعهم ← الأمن ← المراجعة في المالية
+# (المراجعة يا تعتمد = خلصت وجاهزة للضرائب، يا ترجّعها للمبيعات تتعدّل). التصدير مبيروحش مراجعة: بعد الأمن بيخلص على طول.
+D_ISSUED = "بانتظار إذن التسليم والفاتورة"
+D_FIX = "مرتجع للمبيعات للتعديل"
 EVENING_HOUR = 15
 CHANNELS = {"local": "محلي", "cash": "نقدي", "export": "تصدير"}
 SALE_TYPES = ["بيع عادي", "دعاية وإعلان", "عينات"]
@@ -216,7 +220,8 @@ def permit_remaining(permit_id):
 
 def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", driver_phone="", notes="",
                     date=None, tones: dict | None = None, cp_number=None, trailer="", rep="", country=""):
-    """boxes: {permit_line_id: عدد الكراتين المصروفة} — بيعمل إذن مخزن CP وإذن تسليم De ويخصم من المخزون"""
+    """boxes: {permit_line_id: عدد الكراتين المصروفة} — المخزن: إذن صرف مخازن إنتاج تام (CP) ويخصم من المخزون.
+    الإذن بيروح للمبيعات (D_ISSUED) تطلّع إذن التسليم والفاتورة."""
     tones = tones or {}
     with db.session() as s:
         p = s.scalar(select(Permit).options(selectinload(Permit.lines)).where(Permit.id == permit_id))
@@ -225,7 +230,7 @@ def create_delivery(permit_id, boxes: dict, user_name="", car="", driver="", dri
                      cp_number=cp_number or _counter(s, "cp_next", _pref(s, "cp_prefix", "CP-"), Delivery),
                      permit_id=p.id, customer_id=p.customer_id, warehouse_id=default_warehouse_id(s),
                      date=date or dt.date.today(), car=car, driver=driver, driver_phone=driver_phone, notes=notes,
-                     trailer=trailer, rep=rep, country=country, created_by=user_name)
+                     trailer=trailer, rep=rep, country=country, created_by=user_name, status=D_ISSUED)
         calc = []; tb = tq = 0; i = 0
         for l in p.lines:
             b = _f(boxes.get(l.id))
@@ -298,7 +303,7 @@ def cps_list(d1=None, d2=None, q="", status=""):
     out = []
     for g in groups.values():
         st = g["statuses"]
-        g["status"] = D_WAIT if D_WAIT in st else (D_INVOICED if st == {D_INVOICED} else D_OUT)
+        g["status"] = (D_ISSUED if D_ISSUED in st else D_WAIT if D_WAIT in st else (D_INVOICED if st == {D_INVOICED} else D_OUT))
         g["permits_txt"] = " / ".join(g["permits"]); g["customers_txt"] = " / ".join(g["customers"])
         g["boxes"] = r2(g["boxes"]); g["meters"] = r2(g["meters"]); g["total"] = r2(g["total"])
         if not status or g["status"] == status: out.append(g)
@@ -306,11 +311,8 @@ def cps_list(d1=None, d2=None, q="", status=""):
 
 
 def export_issue_invoices(delivery_ids, user_name=""):
-    """فواتير التصدير: زي المحلي بالظبط — الشحنة لازم تتراجع وتتعتمد للفوترة الأول (D_APPROVED) وبعدين الفاتورة"""
-    with db.session() as s:
-        ok = [d.id for d in s.scalars(select(Delivery).where(Delivery.id.in_(delivery_ids))) if d.status == D_APPROVED]
-    if not ok: raise ValueError("الشحنات دي لسه متراجعتش — اعتمدها للفوترة الأول من «بانتظار المراجعة»")
-    return issue_invoices(ok, user_name)
+    """التصدير: موظف التصدير بيطلّع إذن التسليم + الفاتورة بعد إذن المخزن (CPS) — زي المبيعات"""
+    return sales_issue(delivery_ids, user_name)
 
 
 def get_delivery(delivery_id):
@@ -323,7 +325,10 @@ def get_delivery(delivery_id):
 def cancel_delivery(delivery_id, user_name=""):
     with db.session() as s:
         d = s.scalar(select(Delivery).options(selectinload(Delivery.lines)).where(Delivery.id == delivery_id))
-        if d.status != D_WAIT: raise ValueError(f"الإذن حالته «{d.status}» — الإلغاء قبل خروج العربية بس")
+        if d.status not in (D_ISSUED, D_WAIT): raise ValueError(f"الإذن حالته «{d.status}» — الإلغاء قبل خروج العربية بس")
+        if d.invoice_id:                       # الفاتورة لسه مسودة (مخرجتش) — بتتلغي مع الإذن
+            inv = s.get(Invoice, d.invoice_id)
+            if inv and inv.status == "مسودة": inv.status = "ملغاة"
         p = s.scalar(select(Permit).options(selectinload(Permit.lines)).where(Permit.id == d.permit_id))
         pl = {l.id: l for l in p.lines}
         for dl in d.lines:
@@ -346,7 +351,7 @@ def _delivery_row(d):
                 tax_id=c.tax_id if c else "", status=d.status, boxes=d.boxes, meters=d.meters,
                 before_tax=r2(d.subtotal - d.discount), vat=d.vat, total=d.total, car=d.car, driver=d.driver,
                 created_by=d.created_by, created_at=d.created_at, exit_by=d.exit_by, exit_at=d.exit_at,
-                reviewed_by=d.reviewed_by, reviewed_at=d.reviewed_at,
+                reviewed_by=d.reviewed_by, reviewed_at=d.reviewed_at, review_notes=getattr(d, "review_notes", "") or "",
                 invoice=d.invoice.number if d.invoice else "", invoice_id=d.invoice_id,
                 trailer=d.trailer, rep=d.rep, country=d.country, driver_phone=d.driver_phone,
                 currency=(d.permit.currency if d.permit else "EGP") or "EGP", rate=(d.permit.rate if d.permit else 1) or 1)
@@ -378,18 +383,29 @@ def delivery_stats(d1=None, d2=None, channel="local"):
         if d2: st = st.where(Delivery.date <= d2)
         c = dict(s.execute(st.group_by(Delivery.status)).all())
     return dict(total=sum(c.values()), wait=c.get(D_WAIT, 0), out=c.get(D_OUT, 0), approved=c.get(D_APPROVED, 0),
-                invoiced=c.get(D_INVOICED, 0))
+                invoiced=c.get(D_INVOICED, 0), issued=c.get(D_ISSUED, 0), fix=c.get(D_FIX, 0))
 
 
 # ---------------------------------------------------------------- بوابة الأمن
 def gate_exit(ids, user_name=""):
+    """الأمن: المطابقة وخروج العربية. المحلي/النقدي → المراجعة في المالية. التصدير → بيخلص على طول (مبيروحش مراجعة)."""
     n = 0
     with db.session() as s:
-        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+        for d in s.scalars(select(Delivery).options(selectinload(Delivery.permit)).where(Delivery.id.in_(ids))):
             if d.status == D_WAIT:
-                d.status = D_OUT; d.exit_by = user_name; d.exit_at = dt.datetime.now(); n += 1
+                d.exit_by = user_name; d.exit_at = dt.datetime.now(); n += 1
+                if d.permit and d.permit.channel == "export": _finish(s, d, user_name)
+                else: d.status = D_OUT
         s.commit()
     return n
+
+
+def _finish(s, d, user_name=""):
+    """الإذن خلص: الفاتورة بتبقى نهائية وجاهزة للإرسال للضرائب"""
+    d.status = D_INVOICED
+    if d.invoice_id:
+        inv = s.get(Invoice, d.invoice_id)
+        if inv and inv.status == "مسودة": inv.status = "نهائية"
 
 
 # ---------------------------------------------------------------- المراجعة
@@ -398,9 +414,23 @@ def review_approve(ids, user_name="", notes=""):
     with db.session() as s:
         for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
             if d.status == D_OUT:
-                d.status = D_APPROVED; d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
+                d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
                 if notes: d.review_notes = notes
+                if d.invoice_id: _finish(s, d, user_name)
+                else: d.status = D_APPROVED          # إذن قديم من غير فاتورة: يتفوتر بالطريقة القديمة
                 n += 1
+        s.commit()
+    return n
+
+
+def review_return(ids, reason, user_name=""):
+    """المراجعة لقت الورق مش مطابق: الإذن والفاتورة يرجعوا للمبيعات تتعدّل"""
+    if not (reason or "").strip(): raise ValueError("اكتب سبب الرجوع (إيه اللي مش مطابق)")
+    n = 0
+    with db.session() as s:
+        for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
+            if d.status == D_OUT:
+                d.status = D_FIX; d.review_notes = reason.strip(); d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now(); n += 1
         s.commit()
     return n
 
@@ -415,39 +445,58 @@ def review_undo(ids):
     return n
 
 
-# ---------------------------------------------------------------- إصدار الفواتير
+# ---------------------------------------------------------------- المبيعات: إذن التسليم + الفاتورة
+def sales_issue(ids, user_name=""):
+    """بعد إذن صرف المخزن: المبيعات بتطلّع إذن التسليم والفاتورة (مسودة لحد المراجعة) — والإذن يروح للأمن.
+    ولو الإذن راجع من المراجعة للتعديل: بيرجع للمراجعة تاني. بيرجّع أرقام الفواتير."""
+    out = []
+    with db.session() as s:
+        for d in s.scalars(select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit))
+                           .where(Delivery.id.in_(ids)).order_by(Delivery.id)):
+            if d.status == D_ISSUED:
+                if not d.invoice_id: out.append(_make_invoice(s, d, user_name, "مسودة"))
+                d.status = D_OUT if d.exit_at else D_WAIT       # فاتورة جديدة بدل ملغاة بعد الخروج ← على المراجعة على طول
+            elif d.status == D_FIX:
+                d.status = D_OUT; out.append(s.get(Invoice, d.invoice_id).number if d.invoice_id else "")
+        s.commit()
+    return out
+
+
+def _make_invoice(s, d, user_name, status="نهائية"):
+    p = d.permit
+    if p and p.channel == "export":
+        c = s.get(Setting, "exinv_next") or Setting(key="exinv_next", value="1"); n = int(c.value or 1)
+        pre = _pref(s, "exinv_prefix", "E-")
+        while s.scalar(select(func.count(Invoice.id)).where(Invoice.number == f"{pre}{n}")): n += 1
+        number = f"{pre}{n}"; c.value = str(n + 1); s.merge(c)
+    else:
+        number, n, cnt = next_number(s); cnt.value = str(n + 1)
+    inv = Invoice(number=number, date=dt.date.today(), customer_id=d.customer_id, warehouse_id=d.warehouse_id,
+                  payment=p.payment if p else "آجل", status=status, created_by=user_name,
+                  notes=f"إذن تسليم {d.number} / إذن مخزن {d.cp_number} / تصريح {p.number if p else ''}",
+                  delivery_id=d.id, channel=p.channel if p else "local",
+                  currency=(p.currency if p else "EGP") or "EGP", rate=(p.rate if p else 1) or 1,
+                  subtotal=d.subtotal, discount=d.discount, vat=d.vat, total=d.total)
+    for l in d.lines:
+        inv.lines.append(InvoiceLine(line_no=l.line_no, item_id=l.item_id, code=l.code,
+                                     gs1=(s.get(Item, l.item_id).gs1 if l.item_id else ""),
+                                     description=l.description, size=l.size, sorting=l.sorting, color=l.color,
+                                     tone=l.tone, boxes=l.boxes, qty=l.qty, unit_price=l.unit_price,
+                                     discount_pct=l.discount_pct, net=l.net, vat_rate=l.vat_rate, vat=l.vat,
+                                     total=l.total))
+    s.add(inv); s.flush(); d.invoice_id = inv.id
+    return number
+
+
+# ---------------------------------------------------------------- إصدار الفواتير (الطريقة القديمة — للإذون المعتمدة من غير فاتورة)
 def issue_invoices(ids=None, user_name=""):
-    """فاتورة نهائية لكل إذن تسليم معتمد للفوترة — بترجّع أرقام الفواتير"""
+    """إذون قديمة اتراجعت من غير فاتورة (D_APPROVED): فاتورة نهائية لكل إذن — بترجّع أرقام الفواتير"""
     out = []
     with db.session() as s:
         st = select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit)).where(Delivery.status == D_APPROVED)
         if ids is not None: st = st.where(Delivery.id.in_(ids))
         for d in s.scalars(st.order_by(Delivery.id)):
-            p = d.permit
-            if p and p.channel == "export":
-                c = s.get(Setting, "exinv_next") or Setting(key="exinv_next", value="1"); n = int(c.value or 1)
-                pre = _pref(s, "exinv_prefix", "E-")
-                while s.scalar(select(func.count(Invoice.id)).where(Invoice.number == f"{pre}{n}")): n += 1
-                number = f"{pre}{n}"; c.value = str(n + 1); s.merge(c)
-            else:
-                number, n, cnt = next_number(s); cnt.value = str(n + 1)
-            inv = Invoice(number=number, date=dt.date.today(), customer_id=d.customer_id, warehouse_id=d.warehouse_id,
-                          payment=p.payment if p else "آجل", status="نهائية", created_by=user_name,
-                          notes=f"إذن تسليم {d.number} / إذن مخزن {d.cp_number} / تصريح {p.number if p else ''}",
-                          delivery_id=d.id, channel=p.channel if p else "local",
-                          currency=(p.currency if p else "EGP") or "EGP", rate=(p.rate if p else 1) or 1,
-                          subtotal=d.subtotal, discount=d.discount, vat=d.vat, total=d.total)
-            for l in d.lines:
-                inv.lines.append(InvoiceLine(line_no=l.line_no, item_id=l.item_id, code=l.code,
-                                             gs1=(s.get(Item, l.item_id).gs1 if l.item_id else ""),
-                                             description=l.description, size=l.size, sorting=l.sorting, color=l.color,
-                                             tone=l.tone, boxes=l.boxes, qty=l.qty, unit_price=l.unit_price,
-                                             discount_pct=l.discount_pct, net=l.net, vat_rate=l.vat_rate, vat=l.vat,
-                                             total=l.total))
-            s.add(inv); s.flush()
-            d.invoice_id = inv.id; d.status = D_INVOICED
-            out.append(number)
-            s.flush()
+            out.append(_make_invoice(s, d, user_name, "نهائية")); d.status = D_INVOICED
         s.commit()
     return out
 
@@ -699,13 +748,15 @@ ALERTS = [
     ("approve_local", "تصاريح آجل مستنية اعتماد الحسابات", "اعتماد تصاريح البيع المحلي", "#D97706", "approve"),
     ("rejected", "تصاريح اترفضت ومحتاجة تعديل", "تصاريح مبيعات آجل", "#DC2626", "permit"),
     ("ready_issue", "تصاريح معتمدة مستنية صرف من المخزن", "إذون تسليم مبيعات محلي", "#0D9488", "truck"),
+    ("sales_issue", "إذون صرف مستنية المبيعات تطلّع إذن التسليم والفاتورة", "إصدار إذن التسليم والفاتورة", "#0F766E", "invoice"),
+    ("cash_issue", "إذون صرف نقدي مستنية إذن التسليم والفاتورة", "إصدار إذن التسليم والفاتورة نقدي", "#16A34A", "invoice"),
+    ("fix", "فواتير راجعة من المراجعة للتعديل", "إصدار إذن التسليم والفاتورة", "#DC2626", "edit"),
     ("ready_cps", "تصاريح تصدير مستنية إذن CPS", "إذون مخزن التصدير (CPS)", "#2563EB", "globe"),
     ("gate", "عربيات مستنية خروج من البوابة", "اعتماد خروج الشحنات", "#B91C1C", "gate"),
     ("review_local", "إذون آجل خرجت ومستنية مراجعة", "مراجعة إذون تسليم المبيعات آجل", "#7C3AED", "review"),
     ("review_cash", "إذون نقدي خرجت ومستنية مراجعة", "مراجعة وفوترة النقدي", "#16A34A", "review"),
     ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
-    ("export_review", "شحنات تصدير خرجت ومستنية مراجعة", "مراجعة وفوترة التصدير", "#0E7490", "review"),
-    ("export_invoice", "شحنات تصدير معتمدة مستنية فاتورة", "مراجعة وفوترة التصدير", "#1D4ED8", "invoice"),
+    ("export_invoice", "شحنات تصدير مستنية إذن التسليم والفاتورة", "مراجعة وفوترة التصدير", "#1D4ED8", "invoice"),
 ]
 
 
@@ -727,8 +778,10 @@ def alert_counts():
             "review_local": dc(("local",), D_OUT),
             "review_cash": dc(("cash",), D_OUT),
             "to_invoice": dc(("local", "cash"), D_APPROVED),
-            "export_review": dc(("export",), D_OUT),
-            "export_invoice": dc(("export",), D_APPROVED),
+            "sales_issue": dc(("local",), D_ISSUED),
+            "cash_issue": dc(("cash",), D_ISSUED),
+            "fix": dc(("local", "cash"), D_FIX),
+            "export_invoice": dc(("export",), D_ISSUED),
         }
 
 

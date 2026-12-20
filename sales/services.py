@@ -245,6 +245,11 @@ def save_invoice(data: dict, lines: list, user_name="", invoice_id=None):
             cnt.value = str(n + 1)
         inv.date = data["date"]; inv.customer_id = data["customer_id"]; inv.warehouse_id = data.get("warehouse_id")
         inv.payment = data.get("payment", "آجل"); inv.notes = data.get("notes", ""); inv.status = data.get("status", "مسودة")
+        if inv.status == "نهائية" and getattr(inv, "delivery_id", None):
+            from .models import Delivery
+            d = s.get(Delivery, inv.delivery_id)
+            if d and d.status != "تمت الفوترة":
+                inv.status = "مسودة"           # فاتورة إذن تسليم بتبقى نهائية لما المراجعة تعتمدها (أو بعد خروج التصدير)
         calc = []
         for i, l in enumerate(clean, 1):
             vr = _f(l.get("vat_rate", 14)); c = calc_line(l["qty"], l["unit_price"], l.get("discount_pct", 0), vr)
@@ -279,7 +284,7 @@ def set_status(invoice_id, status, user_name=""):
         if status == "ملغاة" and inv.delivery_id:          # الإذن يرجع "معتمد للفوترة" عشان يتفوتر تاني
             from .models import Delivery
             d = s.get(Delivery, inv.delivery_id)
-            if d and d.invoice_id == inv.id: d.status = "معتمد للفوترة"; d.invoice_id = None
+            if d and d.invoice_id == inv.id: d.status = "بانتظار إذن التسليم والفاتورة"; d.invoice_id = None
         s.commit()
 
 
@@ -569,7 +574,8 @@ def queue_eta(invoice_ids):
     with db.session() as s:
         for iid in invoice_ids:
             inv = s.get(Invoice, iid)
-            if inv.status != "نهائية": errors.append(f"{inv.number}: لازم تكون نهائية"); continue
+            if inv.status != "نهائية":
+                errors.append(f"{inv.number}: لسه مش نهائية" + (" — مستنية المراجعة في المالية" if getattr(inv, "delivery_id", None) else "")); continue
             if inv.eta_status in ("Valid", "Submitted", ETA_QUEUED): errors.append(f"{inv.number}: حالتها {inv.eta_status}"); continue
             if inv.kind == "return":
                 ref = inv.ref_invoice

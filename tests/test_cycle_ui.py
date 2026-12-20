@@ -46,12 +46,16 @@ def test_cycle_screens(boss):
     wh = w.pages["إذون تسليم مبيعات محلي"]; wh.reload(); assert wh.t1.rowCount() == 1
     d = DeliveryDialog(boss, p.id); d.car.setText("ن ب 123"); d.t.item(0, 11).setText("100"); assert d.t.item(0, 12).text() == "146.00"
     d.save(); assert d.did
+    theme.ask = lambda *a, **k: True; theme.info = lambda *a, **k: None
+    si = w.pages["إصدار إذن التسليم والفاتورة"]; si.reload(); assert si.t.rowCount() == 1
+    si._print_both = lambda ids: None
+    si.t.setCurrentCell(0, 0); si.issue(); assert cy.get_delivery(d.did).status == cy.D_WAIT and cy.get_delivery(d.did).invoice_id
     sec = w.pages["بوابة الأمن"]; sec.reload(); assert sec.t.rowCount() == 1
     sec.t.setCurrentCell(0, 0); monkeypatch_ask = lambda *a, **k: True
     theme.ask = monkeypatch_ask; sec.do_exit(); assert cy.get_delivery(d.did).status == cy.D_OUT
     rv = w.pages["مراجعة إذون تسليم المبيعات آجل"]; rv.reload(); assert rv.t.rowCount() == 1
-    rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_APPROVED
-    rv.issue(); assert cy.get_delivery(d.did).invoice_id
+    rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_INVOICED
+    assert cy.get_delivery(d.did).invoice.status == "نهائية"
     inq = w.pages["استعلام منصرف الأصناف بإذون"]; inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
     pr = w.pages["تعديل أسعار الأصناف"]; pr.method.setCurrentIndex(0); pr.value.setValue(5); pr.do_preview(); assert pr.t.rowCount() == 1
     pr.apply(); assert pr.lt.rowCount() == 1

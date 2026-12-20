@@ -18,7 +18,7 @@ from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
 from .permits_page import PermitsPage, ApprovalPage, CashPermitsPage
-from .deliveries_page import WarehousePage, SecurityPage, ReviewPage, CashReviewPage
+from .deliveries_page import WarehousePage, SecurityPage, ReviewPage, CashReviewPage, SalesIssuePage, CashSalesIssuePage
 from .extra_pages import InquiryPage, PricesPage, ArchivePage, CashSalesPage, ExportSalesPage
 from .export_pages import ExportAgentsPage, ExportPermitsPage, ExchangeRatePage, ExportWarehousePage, ExportInvoicesPage, ExportPriceListPage
 
@@ -220,11 +220,12 @@ NAV = [
     (None, [("الرئيسية", "home")]),
     ("المبيعات المحلية", [("دليل أصناف المبيعات", "box"), ("تعديل أسعار الأصناف", "tag"), ("دليل أصناف المبيعات (GS1)", "box"),
                           ("الوكلاء محلي (العملاء)", "users2"), ("تصاريح مبيعات آجل", "permit"), ("إنشاء تصريح آجل", "plus", "@new_permit"),
-                          ("اعتماد تصاريح البيع المحلي", "approve"), ("إذون تسليم مبيعات محلي", "truck"), ("إذون تسليم محلي (الأرشيف)", "archive"),
+                          ("اعتماد تصاريح البيع المحلي", "approve"), ("إذون تسليم مبيعات محلي", "truck"), ("إصدار إذن التسليم والفاتورة", "invoice"),
+                          ("إذون تسليم محلي (الأرشيف)", "archive"),
                           ("استعلام منصرف الأصناف بإذون", "search"), ("مراجعة إذون تسليم المبيعات آجل", "review"),
                           ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return")]),
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
-                          ("مراجعة وفوترة النقدي", "review")]),
+                          ("إصدار إذن التسليم والفاتورة نقدي", "invoice"), ("مراجعة وفوترة النقدي", "review")]),
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
@@ -264,7 +265,8 @@ class MainWindow(QMainWindow):
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok,
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
-                   "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
+                   "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
+                   "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "تصاريح مبيعات التصدير": c("export_sales"),
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
@@ -275,6 +277,7 @@ class MainWindow(QMainWindow):
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
                    "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
+                   "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}

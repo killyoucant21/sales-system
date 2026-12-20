@@ -32,14 +32,14 @@ dids = []
 for pid in cash[2:6] + loc[:2]:
     _, rem = cy.permit_remaining(pid)
     dids.append(cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, "أمين المخزن", car=random.choice(["ن ب ط 1234", "ر س ق 5521"]), driver="سيد حسن"))
-cy.gate_exit(dids[:3], "الأمن - بوابة 1"); cy.review_approve(dids[:2], "المراجعة")
+cy.sales_issue(dids[:3], "المبيعات"); cy.gate_exit(dids[:3], "الأمن - بوابة 1"); cy.review_approve(dids[:2], "المراجعة")
 import datetime as dt
-cy.review_approve(dids[:3], "المراجعة"); cy.issue_invoices(dids[:3], "المراجعة")
+cy.review_approve(dids[:3], "المراجعة")
 for k in range(5):
     pid = cy.save_permit(dict(customer_id=custs[k].id), [dict(code=items[k].code, boxes=10)], "خالد", submit=True)
     cy.approve_permits([pid], "حسام"); _, rem = cy.permit_remaining(pid)
     d = cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, "أمين", car="ن ب ط 1", driver="سيد")
-    cy.gate_exit([d], "الأمن"); cy.review_approve([d], "م"); cy.issue_invoices([d], "م")
+    cy.sales_issue([d], "المبيعات"); cy.gate_exit([d], "الأمن"); cy.review_approve([d], "م")
 from sales.models import Invoice
 from sqlalchemy import select
 sts = ["Valid", "Valid", "Submitted", "Invalid", "في الانتظار", "", "Valid", ""]
