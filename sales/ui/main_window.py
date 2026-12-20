@@ -20,7 +20,7 @@ from .eta_page import EtaPage
 from .permits_page import PermitsPage, ApprovalPage, CashPermitsPage
 from .deliveries_page import WarehousePage, SecurityPage, ReviewPage, CashReviewPage
 from .extra_pages import InquiryPage, PricesPage, ArchivePage, CashSalesPage, ExportSalesPage
-from .export_pages import ExportAgentsPage
+from .export_pages import ExportAgentsPage, ExportPermitsPage, ExchangeRatePage
 
 DEV_NAME = "محمد حازم نوار"
 
@@ -197,7 +197,8 @@ NAV = [
                           ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return")]),
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
                           ("مراجعة وفوترة النقدي", "review")]),
-    ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح وفواتير التصدير", "permit")]),
+    ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
+                        ("سعر صرف العملة (الدولار)", "tag"), ("تصاريح وفواتير التصدير", "invoice")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
@@ -227,7 +228,8 @@ class MainWindow(QMainWindow):
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok,
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
-                   "تصاريح وفواتير التصدير": c("export_sales"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
+                   "تصاريح وفواتير التصدير": c("export_sales"), "تصاريح مبيعات التصدير": c("export_sales"),
+                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "الفواتير الإلكترونية": inv_ok, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الإعدادات": sv.can(user, "settings")}
@@ -236,7 +238,7 @@ class MainWindow(QMainWindow):
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
                    "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
-                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح وفواتير التصدير": ExportSalesPage, "أرصدة المخزون": StockPage,
+                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "تصاريح وفواتير التصدير": ExportSalesPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
@@ -332,7 +334,7 @@ class MainWindow(QMainWindow):
             if hb.isChecked() != show: hb.blockSignals(True); hb.setChecked(show); hb.blockSignals(False)
 
     def command(self, cmd):
-        page = {"@new_permit": "تصاريح مبيعات آجل", "@new_cash_permit": "تصاريح مبيعات نقدي"}.get(cmd)
+        page = {"@new_permit": "تصاريح مبيعات آجل", "@new_cash_permit": "تصاريح مبيعات نقدي", "@new_export_permit": "تصاريح مبيعات التصدير"}.get(cmd)
         if page:
             self.go(page); w = self.pages.get(page)
             if w and hasattr(w, "new"): w.new()

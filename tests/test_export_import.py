@@ -61,3 +61,24 @@ def test_import_guard(fresh):
     rows = ig.log_rows(); assert sum(r["result"] == "فشل الباسورد" for r in rows) == 2 and rows[0]["computer"]
     for _ in range(3): ig.verify(boss, "bosspw", "wrong", "x")
     assert not ig.can_import(boss)[0]                 # 5 محاولات غلط = قفل لحد بكرة
+
+
+def test_rate_and_export_permit(fresh):
+    from sales import services as sv, export_sales as ex, cycle as cy, db
+    from sales.models import Item
+    sv.seed_export_agents_if_empty()
+    assert ex.current_rate()["date"] is None
+    ex.set_rate(55.74, user="Hossam"); ex.set_rate(54.50, user="Hossam")
+    assert ex.current_rate()["rate"] == 54.5
+    h = ex.rate_history(); assert len(h) == 2 and h[0]["change"] == -1.24
+    import pytest
+    with pytest.raises(ValueError): ex.set_rate(0.5)
+    with db.session() as s:
+        s.add(Item(code="E1", name="تصدير", size="60x60", meters_per_box=1.44, price=300, price_usd=4.5)); s.commit()
+    aid = ex.agents_list("KARMA")[0]["id"]
+    pid = cy.save_permit(dict(customer_id=aid, channel="export", payment="تحويل بنكي", sale_type="تجاري عادي", currency="USD", rate=54.5),
+                         [dict(code="E1", boxes=100, unit_price=4.5, vat_rate=0)], "exp")
+    cy.instant_approve(pid, "exp")
+    r = cy.permits_list(channel="export")[0]
+    assert r["currency"] == "USD" and r["total"] == 648.0 and r["total_egp"] == 35316.0 and r["country"] == "السودان"
+    assert r["agent_code"] == "10005" and r["status"] == cy.P_APPROVED

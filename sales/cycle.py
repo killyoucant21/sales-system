@@ -66,6 +66,7 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
         p.date = data.get("date") or dt.date.today(); p.customer_id = data["customer_id"]
         p.payment = data.get("payment", "آجل"); p.notes = data.get("notes", ""); p.channel = data.get("channel", "local")
         p.sale_type = data.get("sale_type") or "بيع عادي"
+        p.currency = data.get("currency") or ("USD" if p.channel == "export" else "EGP"); p.rate = float(data.get("rate") or 1)
         p.status = P_DRAFT; p.reject_reason = ""
         calc = []
         for i, (l, it, mpb, boxes, qty) in enumerate(clean, 1):
@@ -160,7 +161,9 @@ def _permit_row(p):
                 before_tax=r2(p.subtotal - p.discount), vat=p.vat, total=p.total, payment=p.payment,
                 created_by=p.created_by, created_at=p.created_at, submitted_at=p.submitted_at,
                 approved_by=p.approved_by, approved_at=p.approved_at, reject_reason=p.reject_reason, channel=p.channel,
-                channel_name=CHANNELS.get(p.channel, p.channel), sale_type=p.sale_type or "بيع عادي")
+                channel_name=CHANNELS.get(p.channel, p.channel), sale_type=p.sale_type or "بيع عادي",
+                currency=p.currency or "EGP", rate=p.rate or 1, total_egp=r2((p.total or 0) * (p.rate or 1)),
+                country=c.country if c else "", agent_code=c.old_code if c else "")
 
 
 def permits_list(d1=None, d2=None, status="", q="", channel="local", evening=None, statuses=None):

@@ -23,6 +23,11 @@ class PermitEditor(QDialog):
     def __init__(self, user, permit_id=None, parent=None, channel="local", readonly=False):
         super().__init__(parent); self.user = user; self.pid = permit_id; self.channel = channel; self.rows = []; self._busy = False
         self.status = cy.P_DRAFT; self.number = ""; self.vat_rate = float(sv.get_setting("vat_rate", "14") or 14)
+        self.export = channel == "export"; self.cur = "$" if self.export else "ج.م"
+        if self.export:
+            from .. import export_sales as ex
+            self.vat_rate = 0.0; self.rate = ex.current_rate()["rate"]
+        else: self.rate = 1.0
         self.can_price = sv.can(user, "price_edit")
         self.setWindowTitle("تصريح بيع"); self.resize(1420, 860)
         root = QVBoxLayout(self); root.setContentsMargins(24, 18, 24, 18); root.setSpacing(12)
@@ -34,6 +39,9 @@ class PermitEditor(QDialog):
         self.b_print = theme.btn("طباعة التصريح", "", self.do_print); self.b_print.setIcon(icon("print", "#334155"))
         self.b_save = theme.btn("حفظ كمسودة", "", lambda: self.save(False))
         self.b_submit = theme.btn("حفظ وإرسال للاعتماد", "primary", lambda: self.save(True)); self.b_submit.setIcon(icon("send", "white"))
+        if self.export:
+            self.b_submit.setText("حفظ واعتماد تصريح التصدير"); self.b_submit.setIcon(icon("check", "white"))
+            self.setWindowTitle("تصريح مبيعات تصدير"); self.hdr.setText("تصريح تصدير جديد")
         if channel == "cash":
             self.b_submit.setText("اعتماد فوري (جاهز للصرف بالمخزن)"); self.b_submit.setIcon(icon("check", "white"))
             self.setWindowTitle("تصريح مبيعات نقدي"); self.hdr.setText("تصريح مبيعات نقدي جديد")
@@ -55,14 +63,18 @@ class PermitEditor(QDialog):
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
         self.pay = QComboBox(); self.pay.addItems(["آجل", "نقدي"] if channel != "cash" else ["نقدي"])
-        self.stype = QComboBox(); self.stype.addItems(cy.SALE_TYPES)
+        self.stype = QComboBox()
+        if self.export:
+            from ..export_sales import EXPORT_TYPES
+            self.stype.addItems(EXPORT_TYPES); self.pay.clear(); self.pay.addItems(["تحويل بنكي", "مقدم", "آجل"])
+        else: self.stype.addItems(cy.SALE_TYPES)
         self.notes = QLineEdit(); self.notes.setPlaceholderText("ملاحظات (مكان التسليم، رقم التليفون…)")
         lab = lambda t: (lambda l: (l.setStyleSheet("color:#334155;font-weight:600"), l)[1])(QLabel(t))
         ch = QHBoxLayout(); ch.addWidget(self.cust, 1); ch.addWidget(self.add_cust)
         g.addWidget(lab("العميل / الوكيل"), 0, 0, 1, 2); g.addLayout(ch, 1, 0, 1, 2); g.addWidget(lab("التاريخ"), 0, 2); g.addWidget(self.date, 1, 2)
-        if channel == "cash":
+        if channel in ("cash", "export"):
             pw = QHBoxLayout(); pw.addWidget(self.pay); pw.addWidget(self.stype, 1)
-            g.addWidget(lab("الدفع / نوع البيع"), 2, 0); g.addLayout(pw, 3, 0)
+            g.addWidget(lab("الدفع / نوع التصريح" if self.export else "الدفع / نوع البيع"), 2, 0); g.addLayout(pw, 3, 0)
         else:
             g.addWidget(lab("الدفع"), 2, 0); g.addWidget(self.pay, 3, 0)
         g.addWidget(lab("ملاحظات"), 2, 1, 1, 2); g.addWidget(self.notes, 3, 1, 1, 2)
@@ -92,28 +104,48 @@ class PermitEditor(QDialog):
         ln = QFrame(); ln.setFixedHeight(1); ln.setStyleSheet("background:#CBD5E1"); sl.addWidget(ln)
         r = QHBoxLayout(); a = QLabel("الإجمالي"); a.setStyleSheet("font-weight:bold"); r.addWidget(a); r.addStretch()
         self.lbl["tot"] = QLabel("0.00"); self.lbl["tot"].setStyleSheet(f"font-weight:bold;font-size:15pt;color:{theme.PRIMARY}"); r.addWidget(self.lbl["tot"]); sl.addLayout(r)
+        if self.export:
+            for k, t in (("rate", "سعر الصرف المعتمد"), ("egp", "الإجمالي المعادل (ج.م)")):
+                r = QHBoxLayout(); a = QLabel(t); a.setStyleSheet("color:#475569"); r.addWidget(a); r.addStretch()
+                l = QLabel(""); l.setStyleSheet("font-weight:bold;color:#1D4ED8"); r.addWidget(l); self.lbl[k] = l; sl.addLayout(r)
+            self.lbl["rate"].setText(f"{self.rate:,.2f} ج.م / $")
+            nt = QLabel("ملاحظة نظام التصدير: الشحنة معفاة بالكامل من ضريبة القيمة المضافة (VAT 14%) وفقًا لقوانين التجارة الخارجية والتصدير.")
+            nt.setWordWrap(True); nt.setStyleSheet("background:#ECFDF5;color:#065F46;border-radius:8px;padding:8px;font-size:9pt"); sl.addWidget(nt)
         side.addWidget(sf)
 
         cf, cl = theme.card(); self.c_name = QLabel("اختار العميل"); self.c_name.setStyleSheet("font-weight:bold"); self.c_name.setWordWrap(True); cl.addWidget(self.c_name)
         self.c_gov = theme.hint(""); cl.addWidget(self.c_gov); self.c_bal = QLabel("—"); self.c_lim = QLabel("—")
-        for t, l in (("الرصيد الحالي (آجل)", self.c_bal), ("حد الائتمان", self.c_lim)):
+        for t, l in ((("الدولة (Destination)", self.c_bal), ("كود الوكيل", self.c_lim)) if self.export else (("الرصيد الحالي (آجل)", self.c_bal), ("حد الائتمان", self.c_lim))):
             r = QHBoxLayout(); a = QLabel(t); a.setStyleSheet("color:#475569"); r.addWidget(a); r.addStretch(); l.setStyleSheet("font-weight:600"); r.addWidget(l); cl.addLayout(r)
         self.c_warn = QLabel(""); self.c_warn.setWordWrap(True); self.c_warn.setStyleSheet(f"color:{theme.RED};font-size:9pt"); cl.addWidget(self.c_warn)
         side.addWidget(cf)
         self.flow = theme.hint("الدورة: المبيعات تعمل التصريح ← الحسابات تعتمد ← المخزن يصرف (إذن مخزن + إذن تسليم) ← بوابة الأمن ← المراجعة ← الفاتورة")
+        if self.export:
+            self.flow.setText("الدورة: التصدير يعمل التصريح ويعتمده ← مخزن التصدير يعمل إذن CPS ← مكتب الأمن ← فواتير التصدير"); self.add_cust.hide()
+        elif channel == "cash":
+            self.flow.setText("الدورة: التصريح النقدي بيتعتمد فوري ← المخزن يصرف ← مكتب الأمن ← المراجعة ← الفاتورة")
         side.addWidget(self.flow); side.addStretch()
         self.cust.currentIndexChanged.connect(self.update_customer)
 
         if permit_id: self.load(permit_id)
         else: self.add_row(); self.b_print.setEnabled(False)
-        if readonly or not sv.can(user, "permits") or self.status not in (cy.P_DRAFT, cy.P_REJECTED): self.set_readonly()
+        perm = {"cash": "cash_sales", "export": "export_sales"}.get(channel, "permits")
+        if readonly or not (sv.can(user, perm) or sv.can(user, "permits")) or self.status not in (cy.P_DRAFT, cy.P_REJECTED): self.set_readonly()
         self.set_badge(); self.update_customer()
 
     # ---------------- بيانات
     def load_customers(self, select_id=None):
         self.cust.clear()
         with db.session() as s:
-            for c in s.scalars(select(Customer).where(Customer.active == True, Customer.kind != "export").order_by(Customer.name)):  # noqa
+            if self.export:
+                from ..export_sales import agent_label
+                rows = list(s.scalars(select(Customer).where(Customer.active == True, Customer.kind == "export")))  # noqa
+                rows.sort(key=lambda c: (len(c.old_code or ""), c.old_code or ""))
+                for c in rows: self.cust.addItem(agent_label(c), c.id)
+                rows = []
+            else:
+                rows = s.scalars(select(Customer).where(Customer.active == True, Customer.kind != "export").order_by(Customer.name))  # noqa
+            for c in rows:
                 self.cust.addItem(c.name + (f"  ({c.nickname})" if c.nickname and c.nickname != c.name else "") + (f"  — {c.governorate}" if c.governorate else ""), c.id)
         self.cust.setCurrentIndex(-1)
         if select_id: self.cust.setCurrentIndex(self.cust.findData(select_id))
@@ -125,7 +157,7 @@ class PermitEditor(QDialog):
 
     def load(self, pid):
         p = cy.get_permit(pid); self.number, self.status = p.number, p.status
-        self.hdr.setText(f"تصريح بيع {p.number}"); self.cust.setCurrentIndex(self.cust.findData(p.customer_id))
+        self.hdr.setText(f"{'تصريح تصدير' if self.export else 'تصريح بيع'} {p.number}"); self.cust.setCurrentIndex(self.cust.findData(p.customer_id))
         if self.cust.currentIndex() < 0: self.cust.addItem(p.customer.name, p.customer_id); self.cust.setCurrentIndex(self.cust.count() - 1)
         self.date.setDate(QDate(p.date.year, p.date.month, p.date.day)); self.pay.setCurrentText(p.payment); self.notes.setText(p.notes)
         self.stype.setCurrentText(p.sale_type or "بيع عادي")
@@ -178,9 +210,10 @@ class PermitEditor(QDialog):
             it = s.get(Item, item_id)
             self.rows[r] = dict(item_id=it.id, mpb=it.meters_per_box or 0)
             for c, v in ((C_CODE, it.code), (C_DESC, " ".join(x for x in (it.kind, it.name) if x)), (C_SIZE, it.size), (C_SORT, it.sorting),
-                         (C_COLOR, it.color), (C_MPB, fmt(it.meters_per_box or 0, 3)), (C_PRICE, fmt(it.price or 0)), (C_DISC, "0")):
+                         (C_COLOR, it.color), (C_MPB, fmt(it.meters_per_box or 0, 3)),
+                         (C_PRICE, fmt((it.price_usd or 0) if self.export else (it.price or 0))), (C_DISC, "0")):
                 self.put(r, c, v)
-            f = self.t.item(r, C_PRICE).flags(); ok = self.can_price or not it.price
+            f = self.t.item(r, C_PRICE).flags(); ok = self.can_price or self.export or not it.price
             self._busy = True; self.t.item(r, C_PRICE).setFlags(f | Qt.ItemIsEditable if ok else f & ~Qt.ItemIsEditable); self._busy = False
         if not num(self.t.item(r, C_BOX).text()): self.put(r, C_BOX, "1")
         self.recalc(r); self.t.setCurrentCell(r, C_BOX)
@@ -241,12 +274,17 @@ class PermitEditor(QDialog):
         t = sv.calc_totals(calc)
         self.lbl["boxes"].setText(fmt(sum(l["boxes"] for l in ls), 3) or "0"); self.lbl["meters"].setText(fmt(sum(l["qty"] for l in ls)))
         self.lbl["sub"].setText(fmt(t["subtotal"])); self.lbl["disc"].setText(fmt(t["discount"])); self.lbl["net"].setText(fmt(t["net"]))
-        self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " ج.م")
+        self.lbl["vat"].setText(fmt(t["vat"])); self.lbl["tot"].setText(fmt(t["total"]) + " " + self.cur)
+        if self.export: self.lbl["egp"].setText(fmt(t["total"] * self.rate) + " ج.م")
         self.items_title.setText(f"الأصناف  ({len(ls)} صنف)"); self.total = t["total"]; self.check_credit()
 
     def update_customer(self, *_):
         cid = self.cust.currentData()
         if not cid: self.c_name.setText("اختار العميل"); self.c_gov.setText(""); self.c_bal.setText("—"); self.c_lim.setText("—"); self.c_warn.setText(""); self.ci = None; return
+        if self.export:
+            with db.session() as s: c = s.get(Customer, cid)
+            self.c_name.setText(c.name); self.c_gov.setText(" · ".join(x for x in (c.country, c.address) if x))
+            self.c_bal.setText(c.country or "—"); self.c_lim.setText(f"#{c.old_code}"); self.c_warn.setText(""); self.ci = None; return
         self.ci = sv.customer_balance(cid)
         with db.session() as s: gov = (s.get(Customer, cid).governorate or "")
         self.c_name.setText(self.ci["name"]); self.c_gov.setText(" · ".join(x for x in (gov, self.ci["tax_id"]) if x))
@@ -264,14 +302,15 @@ class PermitEditor(QDialog):
         self.err.setText("")
         try:
             pid = cy.save_permit(dict(date=self.date.date().toPython(), customer_id=self.cust.currentData(), payment=self.pay.currentText(),
-                                      notes=self.notes.text().strip(), channel=self.channel, sale_type=self.stype.currentText()),
-                                 self.line_data(), self.user.username, self.pid, submit and self.channel != "cash")
-            if submit and self.channel == "cash": cy.instant_approve(pid, self.user.username)
+                                      notes=self.notes.text().strip(), channel=self.channel, sale_type=self.stype.currentText(),
+                                      currency="USD" if self.export else "EGP", rate=self.rate),
+                                 self.line_data(), self.user.username, self.pid, submit and self.channel not in ("cash", "export"))
+            if submit and self.channel in ("cash", "export"): cy.instant_approve(pid, self.user.username)
         except ValueError as e:
             self.err.setText(str(e)); return
         self.pid = pid; p = cy.get_permit(pid); self.number, self.status = p.number, p.status
-        if self.channel == "cash":
-            msg = " واتعتمد فوري — جاهز للصرف في المخزن." if submit else " كمسودة."
+        if self.channel in ("cash", "export"):
+            msg = " واتعتمد — جاهز للصرف في المخزن." if submit else " كمسودة."
         else:
             msg = " واتبعت للحسابات للاعتماد." if submit else " كمسودة."
         theme.info(self, f"اتحفظ التصريح {p.number}" + msg, "تم")
@@ -307,7 +346,8 @@ class PermitsPage(QWidget):
     SUB = "التصريح بيتعمل من المبيعات ويروح للحسابات تعتمده قبل ما المخزن يصرف"
 
     def __init__(self, user):
-        super().__init__(); self.user = user; self.can_edit = sv.can(user, "permits"); v = cw.page_layout(self)
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        self.can_edit = sv.can(user, "permits") or sv.can(user, {"cash": "cash_sales", "export": "export_sales"}.get(self.CHANNEL, "permits"))
         self.b_new = theme.btn("+ إنشاء تصريح", "primary", self.new) if self.can_edit else None
         v.addWidget(cw.banner(self.TITLE, self.SUB, [self.b_new, theme.btn("تحديث", "", self.reload)], self.COLOR))
         self.k = cw.Kpis(6); v.addWidget(self.k)

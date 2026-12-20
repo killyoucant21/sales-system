@@ -1,7 +1,9 @@
 """مبيعات التصدير — دليل الوكلاء والعملاء الدوليين."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QDialog, QFormLayout, QLineEdit, QComboBox, QCheckBox, QLabel, QPushButton,
-                               QTableWidgetItem)
+from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QDialog, QFormLayout, QLineEdit, QComboBox, QCheckBox, QLabel, QPushButton,
+                               QTableWidgetItem, QDoubleSpinBox, QDateEdit, QFrame)
+from PySide6.QtCore import QDate
+from .. import cycle as cy
 from .. import services as sv, export_sales as ex
 from . import theme, table_tools as tt, cycle_widgets as cw, import_dialog as imp
 from .icons import icon
@@ -151,3 +153,101 @@ class ExportAgentsPage(QWidget):
         head = ["الكود", "اسم العميل / الشركة", "اسم الشهرة", "الدولة", "العنوان وميناء الاستلام", "الحالة"]
         rows = [[r["code"], r["name"], r["nickname"], r["country"], r["address"], r["status"]] for r in self.rows]
         tt.print_html(self, "دليل الوكلاء والعملاء الدوليين", tt.table_html("دليل الوكلاء والعملاء الدوليين", head, rows), landscape=True)
+
+
+
+# ====================================================================== سعر صرف العملة (الدولار)
+class ExchangeRatePage(QWidget):
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        self.can_edit = sv.can(user, "export_sales")
+        top = QFrame(); top.setObjectName("banner"); top.setStyleSheet("QFrame#banner{background:#1E293B}")
+        th = QHBoxLayout(top); th.setContentsMargins(28, 20, 28, 20); tv = QVBoxLayout()
+        a = QLabel("$ سعر الدولار اليوم"); a.setStyleSheet("color:#CBD5E1;font-size:12pt;background:transparent"); tv.addWidget(a)
+        self.big = QLabel(""); self.big.setStyleSheet("color:#38BDF8;font-size:40pt;font-weight:bold;background:transparent"); tv.addWidget(self.big)
+        self.meta = QLabel(""); self.meta.setStyleSheet("color:#CBD5E1;background:transparent"); tv.addWidget(self.meta)
+        th.addLayout(tv, 1)
+        if self.can_edit:
+            fb = theme.btn("↻ جلب السعر من الإنترنت (API)", "", self.fetch); fb.setMinimumHeight(46); th.addWidget(fb)
+        v.addWidget(top)
+        row = QHBoxLayout(); row.setSpacing(16)
+        ff, fl = theme.card(); fl.addWidget(theme.h2("✎ تحديث سعر العملة"))
+        f = QFormLayout(); self.new = QDoubleSpinBox(); self.new.setRange(0, 1000); self.new.setDecimals(2); self.new.setSuffix(" ج.م"); self.new.setMinimumHeight(40)
+        self.d = QDateEdit(QDate.currentDate()); self.d.setCalendarPopup(True); self.d.setDisplayFormat("yyyy-MM-dd"); self.d.setMinimumHeight(40)
+        f.addRow("السعر الجديد *", self.new); f.addRow("تاريخ التحديث *", self.d); fl.addLayout(f)
+        sb = theme.btn("💾 حفظ التحديث", "primary", self.save); sb.setMinimumHeight(44); sb.setEnabled(self.can_edit); fl.addWidget(sb)
+        fl.addWidget(theme.hint("السعر ده بيتحط تلقائي في كل تصريح تصدير جديد، والتصريح بيحفظ السعر بتاعه وقت ما اتعمل.")); fl.addStretch()
+        row.addWidget(ff, 1)
+        hf, hl = theme.card(); hh = QHBoxLayout(); hh.addWidget(theme.h2("⟲ سجل التحديثات السابقة")); hh.addStretch()
+        self.cnt = QLabel(""); self.cnt.setStyleSheet("background:#2563EB;color:white;border-radius:8px;padding:2px 10px;font-weight:bold"); hh.addWidget(self.cnt)
+        hh.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل سعر الدولار"))); hl.addLayout(hh)
+        self.t = cw.table(["السعر", "التغيير", "التاريخ", "وقت التسجيل", "المستخدم", "المصدر"], (110, 90, 110, 150, 120, 80)); hl.addWidget(self.t)
+        row.addWidget(hf, 2); v.addLayout(row, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        r = ex.current_rate()
+        self.big.setText(f"{r['rate']:,.2f}"); self.new.setValue(r["rate"])
+        self.meta.setText(f"📅 تاريخ التحديث: {r['date']:%Y-%m-%d}    👤 آخر تحديث بواسطة: {r['by']}" if r["date"] else "لسه متسجلش سعر — اكتب سعر الدولار واحفظه")
+        rows = ex.rate_history(); self.cnt.setText(str(len(rows)))
+        cw.fill(self.t, rows, [("rate", "b"), (lambda x: "" if x["change"] is None else (f"▲ {x['change']:,.2f}" if x["change"] > 0 else f"▼ {abs(x['change']):,.2f}" if x["change"] < 0 else "—"), ""),
+                               ("date", "d"), ("at", "t"), ("by", ""), ("source", "")])
+        for i, x in enumerate(rows):
+            if x["change"]: self.t.item(i, 1).setForeground(Qt.red if x["change"] > 0 else Qt.darkGreen)
+
+    def save(self):
+        try: ex.set_rate(self.new.value(), self.d.date().toPython(), self.user.username)
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"اتحفظ سعر الدولار: {self.new.value():,.2f} ج.م", "تم"); self.reload()
+
+    def fetch(self):
+        try: r = ex.fetch_rate_online()
+        except RuntimeError as e: theme.warn(self, str(e)); return
+        if theme.ask(self, f"السعر من الإنترنت دلوقتي: {r:,.2f} ج.م للدولار\nأحفظه كسعر النهارده؟"):
+            ex.set_rate(r, None, self.user.username, "API"); self.reload()
+
+
+# ====================================================================== تصاريح مبيعات التصدير
+from .permits_page import PermitsPage   # noqa: E402
+
+EXPORT_HEAD = ["رقم التصريح", "التاريخ", "كود الوكيل", "العميل الدولي", "الدولة", "نوع التصريح", "الكراتين", "الأمتار م2",
+               "الإجمالي ($)", "سعر الصرف", "المعادل (ج.م)", "الحالة", "المسؤول", "وقت الاعتماد"]
+EXPORT_COLS = [("number", "b"), ("date", "d"), ("agent_code", ""), ("customer", "r"), ("country", ""), ("sale_type", ""), ("boxes", "n"),
+               ("meters", "n"), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"), ("total_egp", "m"), ("status", "s"), ("created_by", ""), ("approved_at", "t")]
+
+
+class ExportPermitsPage(PermitsPage):
+    CHANNEL = "export"; TITLE = "تصاريح البيع للتصدير"; COLOR = EXPORT_COLOR
+    SUB = "تصريح التصدير بالدولار على دليل الوكلاء الدوليين ← إذن مخزن تصدير (CPS) ← مكتب الأمن ← فواتير التصدير"
+
+    def __init__(self, user):
+        super().__init__(user)
+        if self.b_new: self.b_new.setText("+ تصريح تصدير جديد")
+        for b in self.findChildren(QPushButton):
+            if b.text() == "إرسال للاعتماد": b.setText("اعتماد المختار"); b.clicked.disconnect(); b.clicked.connect(self.approve_now)
+        self.t.setColumnCount(len(EXPORT_HEAD)); self.t.setHorizontalHeaderLabels(EXPORT_HEAD)
+        for i, w in enumerate((100, 95, 85, 260, 90, 140, 75, 85, 110, 75, 120, 130, 90)): self.t.setColumnWidth(i, w)
+        self.reload()
+
+    def reload(self, *_):
+        if not hasattr(self, "t") or self.t.columnCount() != len(EXPORT_HEAD): return super().reload()
+        d1, d2 = self.dr.range()
+        rows = cy.permits_list(d1, d2, self.st.currentData(), self.q.text(), self.CHANNEL)
+        cw.fill(self.t, rows, EXPORT_COLS)
+        allr = cy.permits_list(None, None, "", "", self.CHANNEL)
+        live = [r for r in allr if r["status"] != cy.P_CANCEL]
+        self.k.set([("إجمالي التصاريح", len(allr), "#0F172A"), ("مسودة", sum(r["status"] == cy.P_DRAFT for r in allr), "#475569"),
+                    ("معتمدة", sum(r["status"] in (cy.P_APPROVED, cy.P_PARTIAL) for r in allr), theme.GREEN),
+                    ("تم التسليم", sum(r["status"] == cy.P_DONE for r in allr), "#1D4ED8"),
+                    ("إجمالي ($)", f"{sum(r['total'] for r in live):,.0f}", "#2563EB"), ("سعر الصرف", f"{ex.current_rate()['rate']:,.2f}", theme.AMBER)])
+        self.sum.setText(f"{len(rows)} تصريح — $ {sum(r['total'] for r in rows if r['status'] != cy.P_CANCEL):,.2f}")
+
+    def approve_now(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار تصريح أو أكتر"); return
+        n = 0
+        for i in ids:
+            try: cy.instant_approve(i, self.user.username); n += 1
+            except ValueError: pass
+        theme.info(self, f"اتعتمد {n} تصريح — جاهزين للصرف في مخزن التصدير.", "تم"); self.reload()

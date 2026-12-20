@@ -76,6 +76,7 @@ class Item(Base):
     price: Mapped[float] = mapped_column(Float, default=0)              # سعر المتر
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     added_at: Mapped[str] = mapped_column(String(20), default="")
+    price_usd: Mapped[float] = mapped_column(Float, default=0)                # سعر التصدير بالدولار للمتر
 
 
 class Invoice(Base):
@@ -169,7 +170,9 @@ class Permit(Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
     channel: Mapped[str] = mapped_column(String(10), default="local")               # local / cash / export
     payment: Mapped[str] = mapped_column(String(10), default="آجل")
-    sale_type: Mapped[str] = mapped_column(String(20), default="بيع عادي")              # بيع عادي / دعاية وإعلان / عينات
+    sale_type: Mapped[str] = mapped_column(String(30), default="بيع عادي")              # بيع عادي / دعاية وإعلان / عينات
+    currency: Mapped[str] = mapped_column(String(3), default="EGP")                       # التصدير: USD
+    rate: Mapped[float] = mapped_column(Float, default=1)                                 # سعر الصرف وقت التصريح
     # مسودة / بانتظار الاعتماد / معتمد / مرفوض / مصروف جزئي / مصروف بالكامل / ملغى
     status: Mapped[str] = mapped_column(String(20), default="مسودة", index=True)
     notes: Mapped[str] = mapped_column(String(400), default="")
@@ -330,3 +333,15 @@ class ImportLog(Base):
     ip: Mapped[str] = mapped_column(String(60), default="")
     result: Mapped[str] = mapped_column(String(30), default="")        # تم / فشل الباسورد / إلغاء / خطأ
     note: Mapped[str] = mapped_column(String(400), default="")
+
+
+class ExchangeRate(Base):
+    """سعر صرف الدولار — كل تحديث سطر جديد (السجل)"""
+    __tablename__ = "exchange_rates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    rate: Mapped[float] = mapped_column(Float)
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    by: Mapped[str] = mapped_column(String(60), default="")
+    at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    source: Mapped[str] = mapped_column(String(30), default="يدوي")

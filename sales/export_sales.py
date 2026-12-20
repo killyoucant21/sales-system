@@ -2,7 +2,8 @@
 from __future__ import annotations
 from sqlalchemy import select, func, or_
 from . import db
-from .models import Customer
+from .models import Customer, ExchangeRate
+import datetime as dt
 
 # كود الدولة (ISO) لكل دولة معروفة — بيتحط تلقائي لو الكود فاضي
 COUNTRY_CODES = {
@@ -149,3 +150,51 @@ def import_agents(path: str, apply: bool = True) -> dict:
                 s.add(o); have[code] = o; new += 1
         if apply: s.commit()
     return dict(new=new, updated=upd, errors=errors, preview=preview)
+
+
+# ====================================================================== سعر صرف الدولار
+DEFAULT_RATE = 50.0
+
+
+def current_rate() -> dict:
+    with db.session() as s:
+        r = s.scalar(select(ExchangeRate).where(ExchangeRate.currency == "USD").order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()))
+        if not r: return dict(rate=DEFAULT_RATE, date=None, by="", at=None, source="")
+        return dict(rate=r.rate, date=r.date, by=r.by, at=r.at, source=r.source)
+
+
+def set_rate(rate: float, date=None, user="", source="يدوي") -> int:
+    rate = float(rate)
+    if not (1 <= rate <= 1000): raise ValueError("سعر الصرف مش منطقي — اكتب سعر الدولار بالجنيه (مثلاً 54.50)")
+    with db.session() as s:
+        r = ExchangeRate(currency="USD", rate=round(rate, 4), date=date or dt.date.today(), by=user, source=source)
+        s.add(r); s.commit(); return r.id
+
+
+def rate_history(limit=500) -> list[dict]:
+    with db.session() as s:
+        rows = s.scalars(select(ExchangeRate).where(ExchangeRate.currency == "USD").order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()).limit(limit))
+        out = [dict(id=r.id, rate=r.rate, date=r.date, by=r.by, at=r.at, source=r.source) for r in rows]
+    for i, r in enumerate(out):
+        prev = out[i + 1]["rate"] if i + 1 < len(out) else None
+        r["change"] = None if prev is None else round(r["rate"] - prev, 4)
+    return out
+
+
+def fetch_rate_online(timeout=8) -> float:
+    """جلب السعر من الإنترنت (open.er-api.com) — لو مفيش نت بيرجّع خطأ واضح"""
+    import json, urllib.request
+    try:
+        with urllib.request.urlopen("https://open.er-api.com/v6/latest/USD", timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        return float(data["rates"]["EGP"])
+    except Exception as e:
+        raise RuntimeError(f"مقدرتش أجيب السعر من الإنترنت ({e}). اكتب السعر يدوي.")
+
+
+EXPORT_TYPES = ["تجاري عادي", "دعاية وعينات مجانية"]
+
+
+def agent_label(c: Customer) -> str:
+    nick = f" ({c.nickname})" if c.nickname and c.nickname != c.name else ""
+    return f"#{c.old_code} - {c.name}{nick} - [{c.country_code or c.country}]"
