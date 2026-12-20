@@ -9,3 +9,6 @@ requests
 cryptography
 PyKCS11
 xlwt
+msoffcrypto-tool
+pdfplumber
+python-bidi

@@ -49,6 +49,33 @@ def run(parent, user, page, importer):
     if not d.exec(): return None
     ok, why = ig.verify(user, d.upw.text(), d.ipw.text(), page)
     if not ok: theme.warn(parent, why, "باسورد غلط"); return None
+    src = p; p = open_file(parent, p)
+    if not p: ig.log(user.username, page, src, result="إلغاء", note="ملف متقفل بباسورد ومتفتحش"); return None
+    try:
+        return _run(parent, user, page, importer, p)
+    finally:
+        if p != src:
+            try: os.remove(p)                  # النسخة المفكوكة المؤقتة
+            except OSError: pass
+
+
+def open_file(parent, p):
+    """لو الملف متقفل بباسورد فتح: بيسأل عن الباسورد (3 محاولات) ويرجّع نسخة مفكوكة مؤقتة — الباسورد مش بيتحفظ"""
+    from PySide6.QtWidgets import QInputDialog, QLineEdit
+    from .. import table_reader as tr
+    if not tr.is_encrypted(p): return p
+    try: return tr.decrypt_to_temp(p, "VelvetSweatshop")
+    except ValueError: pass
+    for k in range(3):
+        pw, ok = QInputDialog.getText(parent, "ملف متقفل بباسورد", ("الباسورد غلط — جرّب تاني.\n" if k else "") +
+                                      f"الملف «{os.path.basename(p)}» متقفل بباسورد.\nاكتب باسورد الملف (مش بيتحفظ):", QLineEdit.Password)
+        if not ok: return None
+        try: return tr.decrypt_to_temp(p, pw)
+        except ValueError: continue
+    theme.warn(parent, "باسورد الملف غلط 3 مرات."); return None
+
+
+def _run(parent, user, page, importer, p):
     try:
         pre = importer(p, False)
     except Exception as e:

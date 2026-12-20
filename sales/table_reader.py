@@ -16,7 +16,8 @@
 import csv, html.parser, io, os, re, zipfile
 import xml.etree.ElementTree as ET
 
-FILE_FILTER = ("كل ملفات الجداول (*.xlsx *.xlsm *.xltx *.xltm *.xls *.xlsb *.ods *.fods *.csv *.tsv *.txt *.prn *.dat *.html *.htm *.xml);;"
+FILE_FILTER = ("كل ملفات الجداول (*.xlsx *.xlsm *.xltx *.xltm *.xls *.xlsb *.ods *.fods *.csv *.tsv *.txt *.prn *.dat *.html *.htm *.xml *.pdf);;"
+               "PDF (*.pdf);;"
                "Excel (*.xlsx *.xlsm *.xls *.xlsb *.xml);;CSV / نص (*.csv *.tsv *.txt *.prn *.dat);;LibreOffice (*.ods);;HTML (*.html *.htm);;كل الملفات (*)")
 
 _AR = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ـ": "", "\u200f": "", "\u200e": "", "\ufeff": ""})
@@ -180,9 +181,100 @@ def _sheets_xml2003(path):
         yield ws.get(N + "Name") or "Sheet", rows
 
 
+# ------------------------------------------------------------------ PDF
+def _clean_ar(t):
+    import unicodedata
+    if not t: return t
+    if any("\uFB50" <= ch <= "\uFEFF" for ch in t): t = unicodedata.normalize("NFKC", t)     # أشكال الحروف المتصلة ← حروف عادية
+    return "".join(ch for ch in t if not ("\ue000" <= ch <= "\uf8ff"))                     # رموز خاصة بالخط
+
+
+def _is_ar(t): return bool(t) and any("\u0600" <= ch <= "\u06FF" for ch in t)
+
+
+def _visual(texts) -> bool:
+    """الـ PDF بيطلّع العربي بالترتيب البصري (معكوس) في أغلب البرامج — بنقرر للملف كله من كلمات «ال»"""
+    words = [w for t in texts if _is_ar(t) for w in t.split() if _is_ar(w)]
+    fwd = sum(w.startswith("ال") for w in words); back = sum(w.endswith("لا") for w in words)
+    return back > fwd
+
+
+def _merge_cols(tb):
+    """الخلايا المدموجة بتخلّي الأعمدة تتزحلق — بندمج كل عمودين جنب بعض مفيش صف فيه قيمة في الاتنين، ونشيل الأعمدة الفاضية"""
+    if not tb: return tb
+    n = max(len(r) for r in tb); rows = [list(r) + [None] * (n - len(r)) for r in tb]
+    full = lambda v: v not in (None, "")
+    cols = [[r[c] for r in rows] for c in range(n)]
+    out = []
+    for col in cols:
+        if not any(full(v) for v in col): continue
+        if out and not any(full(a) and full(b) for a, b in zip(out[-1], col)):
+            out[-1] = [a if full(a) else b for a, b in zip(out[-1], col)]
+        else:
+            out.append(col)
+    return [[out[c][r] if full(out[c][r]) else None for c in range(len(out))] for r in range(len(rows))]
+
+
+def _sheets_pdf(path):
+    """جداول من PDF (اللي فيه نص — مش صورة متصورة سكانر). كل صفحة = شيت. لو مفيش جدول مرسوم بخطوط بنقسم السطور بالمسافات."""
+    import pdfplumber, re
+    pages = []
+    with pdfplumber.open(path) as pdf:
+        for page in pdf.pages:
+            rows = []
+            for tb in page.extract_tables() or []:
+                tb = [[_clean_ar(" ".join(str(c).split())) if c not in (None, "") else c for c in r] for r in tb]
+                rows += _merge_cols(tb); rows.append([])
+            if not rows:
+                for line in (page.extract_text(layout=True) or "").splitlines():
+                    parts = [_clean_ar(p) for p in re.split(r"\s{2,}", line.strip()) if p]
+                    if parts: rows.append(parts)
+            pages.append(rows)
+    texts = [c for rows in pages for r in rows for c in r if isinstance(c, str)]
+    if not any(t.strip() for t in texts):
+        raise ValueError("الـ PDF ده صورة (سكانر) ومفيهوش نص يتقري — محتاج ملف PDF طالع من برنامج، أو Excel")
+    if _visual(texts):
+        from bidi.algorithm import get_display
+        flip = lambda c: get_display(c) if isinstance(c, str) and _is_ar(c) else c
+        pages = [[[flip(c) for c in r] for r in rows] for rows in pages]
+    for n, rows in enumerate(pages, 1): yield f"صفحة {n}", rows
+
+
+# ------------------------------------------------------------------ ملفات Excel متقفلة بباسورد
+class EncryptedFile(Exception):
+    """الملف متقفل بباسورد فتح"""
+
+
+def is_encrypted(path) -> bool:
+    try:
+        import msoffcrypto
+        with open(path, "rb") as f:
+            if f.read(4) != b"\xd0\xcf\x11\xe0": return False
+            f.seek(0)
+            return bool(msoffcrypto.OfficeFile(f).is_encrypted())
+    except Exception:
+        return False
+
+
+def decrypt_to_temp(path, password) -> str:
+    """بيفك الملف لنسخة مؤقتة (بتتمسح بعد الاستيراد) — الباسورد مش بيتحفظ في أي حتة"""
+    import msoffcrypto, tempfile
+    ext = os.path.splitext(path)[1] or ".xlsx"
+    fd, out = tempfile.mkstemp(prefix="vz_imp_", suffix=ext); os.close(fd)
+    try:
+        with open(path, "rb") as f, open(out, "wb") as o:
+            of = msoffcrypto.OfficeFile(f); of.load_key(password=password, verify_password=True); of.decrypt(o)
+    except Exception as e:
+        try: os.remove(out)
+        except OSError: pass
+        raise ValueError("باسورد الملف غلط") from e
+    return out
+
+
 def _sniff(path):
     """نوع الملف الحقيقي من أول بايتات (مش من الامتداد بس)"""
     with open(path, "rb") as f: head = f.read(2048)
+    if head.lstrip()[:5] == b"%PDF-": return "pdf"
     if head.startswith(b"PK"):
         try:
             with zipfile.ZipFile(path) as z: names = z.namelist()
@@ -200,10 +292,19 @@ def _sniff(path):
     return "text"
 
 
-READERS = {"xlsx": _sheets_openpyxl, "xls": _sheets_xls, "xlsb": _sheets_xlsb, "ods": _sheets_ods, "text": _sheets_text, "html": _sheets_html, "xml2003": _sheets_xml2003}
+READERS = {"xlsx": _sheets_openpyxl, "xls": _sheets_xls, "xlsb": _sheets_xlsb, "ods": _sheets_ods, "text": _sheets_text, "html": _sheets_html, "xml2003": _sheets_xml2003, "pdf": _sheets_pdf}
 
 
 def sheets(path):
+    if is_encrypted(path):
+        try:                                   # «للقراءة فقط» بالباسورد الافتراضي بتاع Excel
+            tmp = decrypt_to_temp(path, "VelvetSweatshop")
+        except ValueError:
+            raise EncryptedFile("الملف متقفل بباسورد — اكتب باسورد الملف عشان أفتحه")
+        try: return sheets(tmp)
+        finally:
+            try: os.remove(tmp)
+            except OSError: pass
     kind = _sniff(path)
     try:
         return list(READERS[kind](path))
