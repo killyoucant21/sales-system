@@ -783,19 +783,22 @@ def recent_invoices(n=6):
 
 
 # ------------------------------------------------------------------ قسم الفواتير الإلكترونية
-def eta_documents(d1, d2, status="", kind="", q=""):
-    """الفواتير والمرتجعات النهائية في الفترة مع حالتها عند المصلحة"""
+def eta_documents(d1, d2, status="", kind="", q="", channel=""):
+    """الفواتير والمرتجعات النهائية في الفترة مع حالتها عند المصلحة — channel: local (مبيعات محلي) / export (تصدير) / "" الاتنين"""
     from sqlalchemy.orm import joinedload
     with db.session() as s:
         sel = (select(Invoice).options(joinedload(Invoice.customer), joinedload(Invoice.ref_invoice))
                .where(Invoice.date >= d1, Invoice.date <= d2, Invoice.status == "نهائية"))
         if kind: sel = sel.where(Invoice.kind == kind)
+        if channel == "export": sel = sel.where(Invoice.currency == "USD")
+        elif channel == "local": sel = sel.where(Invoice.currency != "USD")
         if status == "لم ترسل": sel = sel.where(Invoice.eta_status == "")
         elif status == "مرفوضة": sel = sel.where(Invoice.eta_status.in_(["Invalid", "Rejected", "Error"]))
         elif status == "في الانتظار": sel = sel.where(Invoice.eta_status.in_([ETA_QUEUED, "جاري الإرسال"]))
         elif status: sel = sel.where(Invoice.eta_status == status)
         if q: sel = sel.join(Customer, Invoice.customer_id == Customer.id).where(Invoice.number.contains(q) | Customer.name.contains(q) | Invoice.eta_uuid.contains(q))
         return [dict(id=i.id, number=i.number, kind=i.kind, date=i.date, customer=i.customer.name, tax_id=i.customer.tax_id, total=i.total,
+                     channel="export" if i.currency == "USD" else "local",
                      eta=i.eta_status, uuid=i.eta_uuid, env=i.eta_env, err=i.eta_error, sent=i.eta_sent_at,
                      ref=i.ref_invoice.number if i.ref_invoice else "")
                 for i in s.scalars(sel.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(5000))]

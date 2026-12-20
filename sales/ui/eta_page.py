@@ -29,6 +29,37 @@ def account_box():
     return comp, env
 
 
+from PySide6.QtCore import Signal
+
+
+class TypeSelector(QWidget):
+    """اختيار نوع الفواتير: الاتنين / مبيعات محلي / تصدير (/ مرتجعات) — أزرار واضحة بدل قايمة"""
+    changed = Signal()
+    OPTS = [("all", "الاتنين (محلي + تصدير)", "invoice", "#0F766E"), ("local", "مبيعات محلي بس", "invoice", "#0D9488"),
+            ("export", "تصدير بس", "globe", "#2563EB")]
+
+    def __init__(self, with_returns=False):
+        super().__init__(); self.setStyleSheet("background:transparent")
+        from PySide6.QtWidgets import QPushButton, QButtonGroup
+        h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(8)
+        a = QLabel("نوع الفواتير:"); a.setStyleSheet("font-weight:bold"); h.addWidget(a)
+        self.g = QButtonGroup(self); self.b = {}
+        opts = self.OPTS + ([("return", "مرتجعات بس", "return", "#B91C1C")] if with_returns else [])
+        for key, text, ic, col in opts:
+            b = QPushButton("  " + text); b.setCheckable(True); b.setCursor(Qt.PointingHandCursor); b.setIcon(icon(ic, col, 16)); b.setMinimumHeight(34)
+            b.setStyleSheet(f"QPushButton{{background:white;border:2px solid #CBD5E1;border-radius:9px;font-weight:600;color:#334155;padding:0 12px}}"
+                            f"QPushButton:checked{{background:{col};border-color:{col};color:white}}")
+            self.g.addButton(b); self.b[key] = b; h.addWidget(b); b.clicked.connect(lambda *_: self.changed.emit())
+        self.b["all"].setChecked(True); h.addStretch()
+
+    def key(self):
+        return next(k for k, b in self.b.items() if b.isChecked())
+
+    def value(self):
+        """(kind, channel) لـ eta_documents"""
+        return {"all": ("", ""), "local": ("sale", "local"), "export": ("sale", "export"), "return": ("return", "")}[self.key()]
+
+
 def edit_invoice_gs1(parent, invoice_id):
     """تعديل GS1 لأصناف فاتورة (حتى لو نهائية أو مرفوضة) — وبعدها عرض الإرسال"""
     info = sv.invoice_gs1_lines(invoice_id)
@@ -74,8 +105,8 @@ class EtaPage(QWidget):
         for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd")
         bar.addWidget(QLabel("من")); bar.addWidget(self.d1); bar.addWidget(QLabel("إلى")); bar.addWidget(self.d2)
         self.st = QComboBox(); self.st.addItems(STATUSES); bar.addWidget(self.st)
-        self.kind = QComboBox(); self.kind.addItem("فواتير ومرتجعات", ""); self.kind.addItem("فواتير بس", "sale"); self.kind.addItem("مرتجعات بس", "return"); bar.addWidget(self.kind)
         v.addLayout(bar)
+        self.kindsel = TypeSelector(with_returns=True); self.kindsel.changed.connect(self.reload); v.addWidget(self.kindsel)
         b2 = QHBoxLayout()
         sb = theme.btn("إرسال المعلَّم للضرائب", "primary", self.send); sb.setIcon(icon("send", "white")); b2.addWidget(sb)
         b2.addWidget(theme.btn("إرسال كل اللي «لم ترسل»", "", self.send_all))
@@ -91,13 +122,13 @@ class EtaPage(QWidget):
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False); self.t.verticalHeader().setDefaultSectionSize(42)
         self.t.setAlternatingRowColors(True); self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        for i, wd in enumerate((90, 70, 95, 0, 110, 110, 180, 70, 170, 260)):
+        for i, wd in enumerate((90, 110, 95, 0, 110, 110, 180, 70, 150, 240)):
             if wd: self.t.setColumnWidth(i, wd)
         from . import cycle_widgets as cw
         self.chk = cw.CheckBar(self.t, "المعلَّم للإرسال"); v.addWidget(self.chk)
         v.addWidget(self.t, 1)
         self.sum = theme.hint(""); v.addWidget(self.sum)
-        self.q.textChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload); self.kind.currentIndexChanged.connect(self.reload)
+        self.q.textChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload); None
         self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload)
         return w
 
@@ -143,6 +174,9 @@ class EtaPage(QWidget):
         try: sv.set_eta_target(self.t_comp.currentText(), env, self.user)
         except PermissionError as e:
             theme.warn(self, str(e)); self.envb[old["env"]].setChecked(True); return
+        if hasattr(self, "env"):                     # تبويب الإكسل يمشي على نفس الاختيار
+            self.env.setCurrentIndex(max(0, self.env.findData(env)))
+            if self.comp.findText(self.t_comp.currentText()) >= 0: self.comp.setCurrentText(self.t_comp.currentText())
         self._paint_target(); self.reload()
 
     # ---------- دليل ألوان الحالات
@@ -180,11 +214,12 @@ class EtaPage(QWidget):
         self.kpi_card(7, "مرفوضة / أخطاء", str(k["rejected"]), "#FEE2E2", "#B91C1C", "x", "شوف «ملاحظات الرد»")
         if not hasattr(self, "t"): return
         st = self.st.currentText(); st = "" if st == "كل الحالات" else st
-        rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), st, self.kind.currentData(), self.q.text().strip())
+        kind, ch = self.kindsel.value()
+        rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), st, kind, self.q.text().strip(), ch)
         from . import cycle_widgets as cw
         self.t.blockSignals(True); self.t.setRowCount(0); self.t.setRowCount(len(rows)); tot = 0
         for r, d in enumerate(rows):
-            vals = (d["number"], "مرتجع" if d["kind"] == "return" else "فاتورة", f"{d['date']:%Y-%m-%d}", d["customer"], d["tax_id"],
+            vals = (d["number"], "مرتجع" if d["kind"] == "return" else ("تصدير" if d["channel"] == "export" else "مبيعات محلي"), f"{d['date']:%Y-%m-%d}", d["customer"], d["tax_id"],
                     f"{d['total']:,.2f}", theme.PILL.get(d["eta"], (d["eta"],))[0], {"prod": "فعلي", "preprod": "تجريبي"}.get(d["env"], ""), d["uuid"], d["err"])
             for c_, val in enumerate(vals):
                 it = QTableWidgetItem(val or "")
@@ -232,7 +267,8 @@ class EtaPage(QWidget):
         theme.info(self, msg, "إرسال للضرائب"); self.reload()
 
     def send_all(self):
-        rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), "لم ترسل", self.kind.currentData())
+        kind, ch = self.kindsel.value()
+        rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), "لم ترسل", kind, "", ch)
         if not rows: theme.info(self, "مفيش فواتير «لم ترسل» في الفترة دي"); return
         if not theme.ask(self, f"تبعت {len(rows)} مستند للضرائب؟"): return
         if not self.check_gs1([d["id"] for d in rows]): return
@@ -295,14 +331,23 @@ class EtaPage(QWidget):
                                "الإرسال هنا بيمضي بالتوكن المتركب في الجهاز ده على طول، والنتايج بتتكتب في نفس الملف."))
         r1 = QHBoxLayout()
         self.comp, self.env = account_box(); r1.addWidget(QLabel("الشركة")); r1.addWidget(self.comp, 1); r1.addWidget(QLabel("البيئة")); r1.addWidget(self.env)
-        self.file = QLineEdit(); self.file.setReadOnly(True); self.file.setPlaceholderText("اختار ملف الفواتير…"); r1.addWidget(self.file, 2)
-        ob = theme.btn("اختيار ملف", "excel", self.pick_file); ob.setIcon(icon("upload", "#15803D")); r1.addWidget(ob); v.addLayout(r1)
+        v.addLayout(r1)
+        rf = QHBoxLayout(); self.files = {}
+        for key, text in (("local", "ملف مبيعات محلي"), ("export", "ملف التصدير")):
+            e = QLineEdit(); e.setReadOnly(True); e.setPlaceholderText(f"{text}…"); self.files[key] = e
+            rf.addWidget(QLabel(text)); rf.addWidget(e, 1)
+            ob = theme.btn("اختيار", "excel", lambda _=False, k=key: self.pick_file(k)); ob.setIcon(icon("upload", "#15803D")); rf.addWidget(ob)
+            rf.addWidget(theme.btn("✕", "", lambda _=False, k=key: (self.files[k].clear(), self.x_load())))
+        v.addLayout(rf)
+        self.file = self.files["local"]          # توافق مع الكود القديم
+        self.xkind = TypeSelector(); self.xkind.changed.connect(self.x_filter); v.addWidget(self.xkind)
         r2 = QHBoxLayout()
         sb = theme.btn("إرسال المعلَّم", "primary", self.x_send); sb.setIcon(icon("send", "white")); r2.addWidget(sb)
         r2.addWidget(theme.btn("تحديث الحالة من المصلحة", "", self.x_refresh)); r2.addWidget(theme.btn("تحميل PDF للمقبولة", "", self.x_pdf))
         r2.addWidget(theme.btn("إضافة / تعديل GS1", "", self.x_gs1)); r2.addWidget(theme.btn("فحص التوكن", "", self.x_token)); r2.addStretch()
         self.only_new = QCheckBox("علّم اللي ينفع يتبعت بس لوحده"); self.only_new.setChecked(True); r2.addWidget(self.only_new); v.addLayout(r2)
         self.xt = QTableWidget(0, 7); self.xt.setHorizontalHeaderLabels(["الرقم", "النوع", "العميل", "الإجمالي", "الحالة", "UUID", "مشاكل / ملاحظات"])
+        self.xt.setColumnWidth(1, 150)
         self.xt.setSelectionBehavior(QAbstractItemView.SelectRows); self.xt.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.xt.setEditTriggers(QAbstractItemView.NoEditTriggers); self.xt.verticalHeader().setVisible(False); self.xt.verticalHeader().setDefaultSectionSize(38)
         self.xt.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
@@ -321,31 +366,51 @@ class EtaPage(QWidget):
         if not self.comp.currentText(): raise RuntimeError("مفيش حسابات — ضيفها من «حسابات الضرائب»")
         return eta_bridge.profile(self.comp.currentText(), self.env.currentData())
 
-    def pick_file(self):
-        p, _ = QFileDialog.getOpenFileName(self, "ملف الفواتير", "", "Excel / CSV (*.xlsx *.xlsm *.xls *.csv)")
-        if p: self.file.setText(p); self.x_load()
+    def pick_file(self, key="local"):
+        from ..table_reader import FILE_FILTER
+        p, _ = QFileDialog.getOpenFileName(self, "ملف الفواتير", "", FILE_FILTER)
+        if p: self.files[key].setText(p); self.x_load()
 
     def x_load(self):
         from eta.builder import load_invoices
-        try: self.invs = load_invoices(self.file.text(), self.prof())
-        except Exception as e: theme.warn(self, str(e)); return
+        self.invs = []
+        for key, e in self.files.items():
+            if not e.text(): continue
+            try: got = load_invoices(e.text(), self.prof())
+            except Exception as ex: theme.warn(self, f"{e.text()}:\n{ex}"); continue
+            for i in got: i.src = e.text()
+            if got and got[0].kind != key:          # الملف اتحط في الخانة الغلط — ننقله للخانة الصح
+                other = "export" if key == "local" else "local"
+                if not self.files[other].text(): self.files[other].setText(e.text()); e.clear()
+            self.invs += got
         from . import cycle_widgets as cw
         self.xt.blockSignals(True); self.xt.setRowCount(0); self.xt.setRowCount(len(self.invs))
         for r, i in enumerate(self.invs):
             notes = " | ".join(i.problems or []) or " | ".join(i.warnings or []) or i.err
-            vals = (i.internal_id, i.type_ar, i.customer, f"{i.total:,.2f}", i.status or "لم ترسل", i.uuid, notes)
+            vals = (i.internal_id, ("تصدير" if i.kind == "export" else "مبيعات محلي") + (" — " + i.type_ar if i.doc_type != "I" else ""),
+                    i.customer, f"{i.total:,.2f}", i.status or "لم ترسل", i.uuid, notes)
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(str(val or ""))
                 if c == 6 and i.problems: it.setForeground(QBrush(QColor(theme.RED)))
                 self.xt.setItem(r, c, it)
             cw.make_checkable(self.xt.item(r, 0), self.only_new.isChecked() and i.sendable)
-        self.xt.blockSignals(False); self.xchk.update()
+        self.xt.blockSignals(False); self.x_filter()
         ok = sum(1 for i in self.invs if i.sendable)
         self.L(f"اتقرا {len(self.invs)} مستند — جاهز للإرسال: {ok} — فيه مشاكل: {sum(1 for i in self.invs if i.problems)}")
 
+    def x_filter(self, *_):
+        """إظهار النوع المختار بس (والمخفي بيتشال منه العلامة عشان ميتبعتش)"""
+        k = self.xkind.key(); self.xt.blockSignals(True)
+        for r, i in enumerate(self.invs):
+            hide = k != "all" and i.kind != k
+            self.xt.setRowHidden(r, hide)
+            if hide and self.xt.item(r, 0): self.xt.item(r, 0).setCheckState(Qt.Unchecked)
+        self.xt.blockSignals(False); self.xchk.update()
+
     def x_sel(self):
         from . import cycle_widgets as cw
-        rows = cw.checked_rows(self.xt) or sorted({i.row() for i in self.xt.selectedIndexes()}); return [self.invs[r] for r in rows]
+        rows = cw.checked_rows(self.xt) or sorted({i.row() for i in self.xt.selectedIndexes()})
+        return [self.invs[r] for r in rows if not self.xt.isRowHidden(r)]
 
     def _apply(self, results):
         from eta.engine import write_back
@@ -353,8 +418,10 @@ class EtaPage(QWidget):
         for i in self.invs:
             r = by.get(i.internal_id)
             if r: i.status = r["status"]; i.uuid = r.get("uuid") or i.uuid
-        try: out = write_back(self.file.text(), self.invs, results); self.L(f"النتايج اتكتبت في: {out}")
-        except Exception as e: self.L(f"⚠ {e}")
+        for src in dict.fromkeys(getattr(i, "src", "") for i in self.invs):
+            if not src: continue
+            try: out = write_back(src, [i for i in self.invs if getattr(i, "src", "") == src], results); self.L(f"النتايج اتكتبت في: {out}")
+            except Exception as e: self.L(f"⚠ {e}")
         self.x_load()
 
     def x_send(self):
@@ -421,8 +488,10 @@ class EtaPage(QWidget):
         for c, g in d.result.items(): G.save_override(c, g)
         sv.set_items_gs1(d.result)
         if d.extra_checked:
-            try: self.L(f"اتكتب GS1 في {G.write_to_excel(self.file.text(), d.result)} صف في الملف")
-            except Exception as e: theme.warn(self, str(e))
+            for e in self.files.values():
+                if not e.text(): continue
+                try: self.L(f"اتكتب GS1 في {G.write_to_excel(e.text(), d.result)} صف في {os.path.basename(e.text())}")
+                except Exception as ex: theme.warn(self, str(ex))
         self.L(f"اتحفظ {len(d.result)} كود GS1 (بيتفتكروا في المرات الجاية)"); self.x_load()
 
     def x_token(self):
