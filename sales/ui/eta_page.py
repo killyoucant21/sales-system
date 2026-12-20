@@ -212,13 +212,13 @@ class EtaPage(QWidget):
                             f"QPushButton:checked{{background:{col};border-color:{col};color:white}}")
             self.envg.addButton(b); self.envb[key] = b; h.addWidget(b)
         self.t_note = QLabel(""); self.t_note.setStyleSheet("background:transparent;font-weight:600"); h.addWidget(self.t_note, 1)
-        # ---- الإرسال دايماً بتاريخ اليوم (المصلحة مبتقبلش تاريخ قديم)
-        self.today_btn = QPushButton("  📅 الإرسال بتاريخ اليوم ✓"); self.today_btn.setCheckable(True); self.today_btn.setChecked(True)
-        self.today_btn.setEnabled(False); self.today_btn.setMinimumHeight(38)
-        self.today_btn.setToolTip("كل الفواتير بتتبعت بتاريخ ووقت يوم الإرسال — فواتير يوم 20 اللي بتترفع يوم 21 بتتبعت بتاريخ 21.\n"
-                                  "تاريخ الفاتورة في البرنامج وعلى الورق بيفضل زي ما هو.")
-        self.today_btn.setStyleSheet("QPushButton{background:#7C3AED;border:2px solid #7C3AED;border-radius:10px;font-weight:bold;color:white;padding:0 14px}")
-        h.addWidget(self.today_btn)
+        # ---- مربع احتياطي: إرسال بتاريخ اليوم (فاضي = بتاريخ الفاتورة)
+        from PySide6.QtWidgets import QCheckBox
+        self.today_cb = QCheckBox("📅 إرسال بتاريخ اليوم (احتياطي)")
+        self.today_cb.setToolTip("فاضي (العادي): الفواتير بتتبعت بتاريخها.\nمتعلّم: أي فاتورة تتبعت بتاريخ ووقت الإرسال (النهارده) — للاستخدام لو حصلت مشكلة.")
+        self.today_cb.setStyleSheet("QCheckBox{background:transparent;font-weight:bold;color:#6D28D9;font-size:10.5pt} QCheckBox:checked{color:#B91C1C}")
+        self.today_cb.setChecked((sv.get_setting("eta_send_today", "0") or "0") == "1")
+        self.today_cb.toggled.connect(self.set_today_mode); h.addWidget(self.today_cb)
         t = sv.eta_target()
         if t["company"]: self.t_comp.setCurrentText(t["company"])
         self.envb.get(t["env"], self.envb["preprod"]).setChecked(True); self._paint_target(f)
@@ -226,6 +226,12 @@ class EtaPage(QWidget):
         self.envb["preprod"].clicked.connect(lambda: self.set_target("preprod")); self.envb["prod"].clicked.connect(lambda: self.set_target("prod"))
         self.t_comp.currentIndexChanged.connect(lambda *_: self.set_target(self.env_now(), quiet=True))
         return f
+
+    def set_today_mode(self, on):
+        sv.set_settings({"eta_send_today": "1" if on else "0"})
+        from .. import eta_bridge as _eb
+        _eb.apply_date_mode()
+        if on: theme.info(self, "اتعلّم «إرسال بتاريخ اليوم»: الفواتير اللي هتتبعت من دلوقتي هتاخد تاريخ ووقت الإرسال.\nشيل العلامة لما تخلص عشان يرجع للعادي.", "تنبيه")
 
     def env_now(self):
         return "prod" if self.envb["prod"].isChecked() else "preprod"
