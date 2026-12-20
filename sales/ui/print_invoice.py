@@ -57,12 +57,12 @@ def invoice_html(inv_id) -> str:
         inv = s.scalar(select(Invoice).options(joinedload(Invoice.customer), joinedload(Invoice.warehouse), joinedload(Invoice.lines), joinedload(Invoice.ref_invoice)).where(Invoice.id == inv_id))
         d = s.get(Delivery, inv.delivery_id) if getattr(inv, "delivery_id", None) else None
         g = lambda k, dflt="": sv.get_setting(k, dflt) or dflt
-        logo = db.resource("assets", "logo_v.png")
-        logo_tag = f'<img src="{logo}" width="62">' if os.path.exists(logo) else ""
+        logo = db.resource("assets", "logo.png")
+        logo_tag = f'<img src="{logo}" width="110">' if os.path.exists(logo) else ""
         export = (getattr(inv, "currency", "EGP") or "EGP") == "USD"
         rate = float(getattr(inv, "rate", 1) or 1)
         cur = "$" if export else "ج.م"
-        RED, NAVY, GREY = "#B00F25", "#0B1B2B", "#475569"
+        RED, NAVY, GREY, TEAL = "#B91C1C", "#0B1B2B", "#475569", "#0F766E"
         name_ar = g("company_name_ar", "شركة سيراميكا فينيسيا (ش.م.م)")
         if "شركة" not in name_ar: name_ar = f"شركة {name_ar}"
         if "ش.م.م" not in name_ar: name_ar += " (ش.م.م)"
@@ -110,13 +110,19 @@ def invoice_html(inv_id) -> str:
         else:
             tot += [("القيمة المضافة 14%", f"{M(inv.vat)} ج.م"), ("إجمالي قيمة الفاتورة", f"{M(inv.total)} ج.م")]
         tot_rows = "".join(
-            f"<tr{' bgcolor=\'#FCE7EA\'' if lbl == 'إجمالي قيمة الفاتورة' else ''}><td style='padding:5px'><b>{lbl}</b></td>"
+            f"<tr{' bgcolor=\'#CCFBF1\'' if lbl == 'إجمالي قيمة الفاتورة' else ''}><td style='padding:5px'><b>{lbl}</b></td>"
             f"<td align='center' style='padding:5px'>{'<b>' if lbl == 'إجمالي قيمة الفاتورة' else ''}{val}{'</b>' if lbl == 'إجمالي قيمة الفاتورة' else ''}</td></tr>"
             for lbl, val in tot)
         eta = (f"<p style='color:{GREY};font-size:7.5pt'>كود الفاتورة الإلكترونية (UUID): <b>{E(inv.eta_uuid)}</b></p>"
                if getattr(inv, "eta_uuid", "") else "")
         export_note = ("<p style='color:#065F46;font-size:8pt'>الشحنة معفاة من ضريبة القيمة المضافة (تصدير) — الأسعار تسليم أرض المصنع.</p>" if export else "")
         return _mirror_rows(f"""<html dir="rtl"><body style="font-family:Tahoma; font-size:9pt; color:#0F172A">
+<table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="100%" align="center"><table dir="rtl" cellpadding="0" cellspacing="0"><tr>
+<td valign="middle" align="right"><span style="font-size:19pt;font-weight:bold;color:{NAVY}">{E(g('company_name_ar', 'سيراميكا فينيسيا').replace('شركة ', '').replace(' (ش.م.م)', ''))}</span><br>
+<span style="font-size:11pt;font-weight:bold;color:{TEAL}">{E(g('company_name_en', 'Ceramica Venezia'))}</span></td>
+<td width="10"></td><td valign="middle">{logo_tag}</td></tr></table></td></tr></table>
+<hr style="color:{TEAL}">
 <table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td width="34%" valign="top">
   <table dir="rtl" width="100%" border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse; border-color:{NAVY}"><tr><td align="center">
@@ -127,18 +133,17 @@ def invoice_html(inv_id) -> str:
 <td width="36%" align="center" valign="top">
   <span style="font-size:17pt;font-weight:bold;color:{NAVY}">{title}</span><br>
   <span style="font-size:7.5pt;color:{GREY}">{'Export Invoice' if export else ('Credit Note' if inv.kind == 'return' else 'Tax Invoice')}</span><br><br>
-  <span style="color:{GREY}">{'رقم الإشعار' if inv.kind == 'return' else 'رقم الفاتورة'}</span> &nbsp;<b style="font-size:13pt;color:{RED}">{E(inv.number)}</b><br>
+  <span style="color:{GREY}">{'رقم الإشعار' if inv.kind == 'return' else 'رقم الفاتورة'}</span> &nbsp;<b style="font-size:13pt;color:{TEAL}">{E(inv.number)}</b><br>
   {(f"<span style='color:{GREY}'>تسليم مبيعات رقم</span> &nbsp;<b style='font-size:11pt'>{E(d.number)}</b>") if d else ""}</td>
 <td width="30%" align="left" valign="top">
-  <table dir="rtl" cellpadding="0" cellspacing="0"><tr><td align="center">{logo_tag}<br>
-  <b style="font-size:10pt">Ceramica</b><br><b style="font-size:11pt;letter-spacing:2px">VENEZIA</b><br>
-  <span style="font-size:7pt;color:{GREY}">{E(name_ar)}</span><br>
-  <b style="font-size:10pt">{inv.date:%Y/%m/%d}</b></td></tr></table></td>
+  <table dir="rtl" border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse; border-color:{NAVY}"><tr><td align="center">
+  <span style="color:{GREY}">التاريخ</span><br><b style="font-size:12pt;color:{NAVY}">{inv.date:%Y/%m/%d}</b><br>
+  <span style="color:{GREY}">{'الدفع: ' + E(inv.payment) if not export else 'العملة: دولار أمريكي'}</span></td></tr></table></td>
 </tr></table>
-<hr style="color:{RED}">{status_note}
+<hr style="color:{TEAL}">{status_note}
 <table dir="rtl" width="100%" cellpadding="2" cellspacing="0"><tr>
 <td width="72%" valign="top" align="right" style="font-size:9.5pt">{cust}</td>
-<td width="28%" valign="top" align="left" style="color:{GREY}; font-size:8pt">{('<br>'.join(refs))}{('<br>الدفع: ' + E(inv.payment)) if not export else ''}</td>
+<td width="28%" valign="top" align="left" style="color:{GREY}; font-size:8pt">{('<br>'.join(refs))}</td>
 </tr></table><br>
 <table dir="rtl" width="100%" border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse; border-color:#94A3B8; font-size:8pt">
 <tr bgcolor="{NAVY}" style="color:white"><th width="16%">كود الصنف</th><th width="26%">اسم الصنف</th><th width="9%">المقاس</th><th width="7%">الفرز</th>
