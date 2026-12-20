@@ -635,3 +635,62 @@ def archive_filter_values():
     with db.session() as s:
         col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
         return dict(customers=col(ArchiveDelivery.customer), governorates=col(ArchiveDelivery.governorate))
+
+
+
+# ====================================================================== مكتب الأمن: بيان المنصرف اليومي
+SORT_COLS = ["أول", "ثاني", "تجاري", "رابع"]
+
+
+def _sort_key(sorting: str) -> str:
+    t = (sorting or "").strip().replace("ى", "ي").replace("ا", "ا")
+    if not t: return "أول"
+    if t in ("1", "اول", "أول", "فرز اول", "فرز أول", "A"): return "أول"
+    if t in ("2", "ثاني", "تاني", "ثانى", "تانى", "فرز ثاني", "B"): return "ثاني"
+    if "تجار" in t or t in ("3", "C"): return "تجاري"
+    if "رابع" in t or t in ("4", "D"): return "رابع"
+    if "اول" in t or "أول" in t: return "أول"
+    if "ثان" in t or "تان" in t: return "ثاني"
+    return "تجاري"
+
+
+def daily_dispatch(day=None, channel=None):
+    """بيان المنصرف اليومي (اللي خرج من البوابة في اليوم ده) مجمّع بالمقاس والسعة (متر الكرتونة) × الفرز بالمتر"""
+    day = day or dt.date.today()
+    start = dt.datetime.combine(day, dt.time()); end = start + dt.timedelta(days=1)
+    with db.session() as s:
+        st = (select(DeliveryLine, Delivery).join(Delivery, DeliveryLine.delivery_id == Delivery.id).join(Permit, Delivery.permit_id == Permit.id)
+              .where(Delivery.exit_at >= start, Delivery.exit_at < end, Delivery.status != D_CANCEL))
+        if channel: st = st.where(Permit.channel == channel)
+        groups, cars = {}, set()
+        for l, d in s.execute(st):
+            k = (l.size or "—", round(l.m_per_box or 0, 3))
+            g = groups.setdefault(k, dict(size=k[0], mpb=k[1], boxes=0, **{c: 0.0 for c in SORT_COLS}))
+            g[_sort_key(l.sorting)] += l.qty or 0; g["boxes"] += l.boxes or 0; cars.add(d.id)
+    rows = []
+    for g in sorted(groups.values(), key=lambda x: (x["size"], x["mpb"])):
+        g["total"] = r2(sum(g[c] for c in SORT_COLS))
+        for c in SORT_COLS: g[c] = r2(g[c])
+        g["boxes"] = r2(g["boxes"]); rows.append(g)
+    tot = dict(size="الإجمالي", mpb="", boxes=r2(sum(r["boxes"] for r in rows)), total=r2(sum(r["total"] for r in rows)),
+               **{c: r2(sum(r[c] for r in rows)) for c in SORT_COLS})
+    return dict(day=day, rows=rows, total=tot, deliveries=len(cars))
+
+
+# ====================================================================== واتساب للعميل عند الخروج
+def whatsapp_link(delivery_id) -> tuple[str, str]:
+    """(رابط wa.me, رقم العميل) — الرقم من بيانات العميل. لو مفيش رقم بيرجّع ("", "")"""
+    import urllib.parse, re
+    d = get_delivery(delivery_id)
+    c = d.customer; phone = re.sub(r"\D", "", (c.phone if c else "") or "")
+    if not phone: return "", ""
+    if phone.startswith("00"): phone = phone[2:]
+    elif phone.startswith("01") and len(phone) == 11: phone = "2" + phone          # مصر: 01xxxxxxxxx → 201xxxxxxxxx
+    msg = (f"السلام عليكم {c.name}\n"
+           f"شحنتكم خرجت من مصنع سيراميكا فينيسيا ✅\n"
+           f"إذن التسليم: {d.number}  —  إذن المخزن: {d.cp_number}\n"
+           f"الكمية: {d.boxes:,.0f} كرتونة / {d.meters:,.2f} م2\n"
+           f"العربية: {d.car or '-'}  —  السائق: {d.driver or '-'}" + (f" ({d.driver_phone})" if d.driver_phone else "") + "\n"
+           f"وقت الخروج: {(d.exit_at or dt.datetime.now()):%Y-%m-%d %H:%M}\n"
+           f"شكرًا لتعاملكم معنا")
+    return "https://wa.me/" + phone + "?text=" + urllib.parse.quote(msg), phone

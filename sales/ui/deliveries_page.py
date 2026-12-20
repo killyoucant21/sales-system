@@ -220,7 +220,10 @@ class SecurityPage(QWidget):
         b = QHBoxLayout()
         self.b_exit = theme.btn("✓ العربية مطابقة — خروج", "primary", self.do_exit); self.b_exit.setMinimumHeight(50)
         self.b_exit.setStyleSheet(f"QPushButton{{background:{theme.GREEN};color:white;font-size:13pt;border:none;border-radius:12px;padding:8px 26px}}")
-        b.addWidget(self.b_exit); b.addWidget(theme.btn("🔍 فحص الإذن (الأصناف)", "", self.inspect)); b.addStretch()
+        b.addWidget(self.b_exit); b.addWidget(theme.btn("🔍 فحص الإذن (الأصناف)", "", self.inspect))
+        self.b_wa = theme.btn("واتساب للعميل", "", self.whatsapp)
+        self.b_wa.setStyleSheet("QPushButton{background:#25D366;color:white;border:none;border-radius:10px;padding:8px 18px;font-weight:bold}")
+        b.addWidget(self.b_wa); b.addWidget(theme.btn("🖨 بيان المنصرف اليومي", "", self.daily)); b.addStretch()
         self.sum = theme.hint(""); b.addWidget(self.sum); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "النوع", "إذن المخزن", "التصريح", "العميل / الوكيل", "العربية", "السائق", "الكراتين", "الأمتار م2", "وقت الإذن",
                            "الحالة", "خروج", "موظف الأمن"], (100, 60, 90, 90, 240, 110, 130, 80, 90, 140, 150, 140))
@@ -247,7 +250,22 @@ class SecurityPage(QWidget):
         names = [self.t.item(r, 0).text() + "  (" + self.t.item(r, 4).text() + ")" for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) in ids]
         if not theme.ask(self, "تأكيد إن العربية مطابقة للورق وتخرج:\n\n" + "\n".join(names)): return
         n = cy.gate_exit(ids, self.user.username); self.q.clear(); self.reload()
-        theme.info(self, f"اتسجّل خروج {n} إذن — وراحوا للمراجعة.", "تم")
+        if len(ids) == 1 and cy.whatsapp_link(ids[0])[0]:
+            if theme.ask(self, f"اتسجّل الخروج ✓\nتبعت رسالة واتساب للعميل إن الشحنة خرجت؟", "واتساب"): self.whatsapp(ids[0])
+        else:
+            theme.info(self, f"اتسجّل خروج {n} إذن — وراحوا للمراجعة.", "تم")
+
+    def whatsapp(self, did=None):
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        did = did or cw.current_id(self.t)
+        if not did: theme.info(self, "اختار إذن التسليم الأول"); return
+        url, phone = cy.whatsapp_link(did)
+        if not url: theme.warn(self, "العميل ده مالوش رقم موبايل في بياناته.\nضيف الرقم من «الوكلاء محلي (العملاء)» وجرّب تاني."); return
+        QDesktopServices.openUrl(QUrl(url))
+
+    def daily(self):
+        DailyDispatchDialog(self, self.CHANNEL).exec()
 
     def inspect(self):
         did = cw.current_id(self.t)
@@ -345,3 +363,49 @@ def issue_invoices(parent, user, channel="local"):
 
 class CashReviewPage(ReviewPage):
     CHANNEL = "cash"; TITLE = "مراجعة وفوترة إذون التسليم النقدي"
+
+
+
+class DailyDispatchDialog(QDialog):
+    """بيان المنصرف اليومي بمكتب الأمن — بالمقاس والسعة والفرز (م2)"""
+    def __init__(self, parent=None, channel=None):
+        super().__init__(parent); self.channel = channel; self.setWindowTitle("بيان المنصرف اليومي — مكتب الأمن"); self.resize(1100, 640)
+        from PySide6.QtWidgets import QDateEdit
+        from PySide6.QtCore import QDate
+        v = QVBoxLayout(self)
+        h = QHBoxLayout(); t = QLabel("بيان المنصرف اليومي بمكتب الأمن"); t.setStyleSheet("font-size:15pt;font-weight:bold"); h.addWidget(t); h.addStretch()
+        self.d = QDateEdit(QDate.currentDate()); self.d.setCalendarPopup(True); self.d.setDisplayFormat("yyyy-MM-dd"); self.d.setMinimumHeight(38)
+        self.d.dateChanged.connect(self.reload); h.addWidget(QLabel("التاريخ:")); h.addWidget(self.d)
+        for txt, dd in (("أمس", -1), ("النهارده", 0)):
+            h.addWidget(theme.btn(txt, "", lambda _=False, x=dd: self.d.setDate(QDate.currentDate().addDays(x))))
+        v.addLayout(h)
+        self.info = theme.hint(""); v.addWidget(self.info)
+        self.t = cw.table(["المقاس", "السعة (م2/كرتونة)", "الكراتين"] + [f"فرز {c} (م2)" for c in cy.SORT_COLS] + ["الإجمالي (م2)"],
+                          (140, 150, 100, 120, 120, 130, 120, 140))
+        v.addWidget(self.t, 1)
+        h = QHBoxLayout(); h.addWidget(theme.btn("🖨 طباعة A4", "primary", self.print_)); h.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "بيان المنصرف اليومي")))
+        h.addStretch(); h.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(h); self.reload()
+
+    def reload(self, *_):
+        self.data = cy.daily_dispatch(self.d.date().toPython(), self.channel)
+        rows = self.data["rows"] + ([self.data["total"]] if self.data["rows"] else [])
+        f2 = lambda k: (lambda r: f"{r[k]:,.2f}" if r[k] else "—")
+        cols = [("size", "b"), ("mpb", ""), (lambda r: f"{r['boxes']:,.0f}", "")] + [(f2(c), "") for c in cy.SORT_COLS] + [(f2("total"), "b")]
+        cw.fill(self.t, [dict(r, id=i) for i, r in enumerate(rows)], cols)
+        if self.data["rows"]:
+            for c in range(self.t.columnCount()):
+                it = self.t.item(len(rows) - 1, c)
+                if it: it.setBackground(Qt.lightGray); f = it.font(); f.setBold(True); it.setFont(f)
+        self.info.setText(f"{self.data['deliveries']} إذن خرج — {self.data['total']['boxes']:,.0f} كرتونة — {self.data['total']['total']:,.2f} م2"
+                          if self.data["rows"] else "مفيش حاجة خرجت في اليوم ده")
+
+    def print_(self):
+        rows = [[r["size"], r["mpb"], f"{r['boxes']:,.0f}"] + [f"{r[c]:,.2f}" if r[c] else "" for c in cy.SORT_COLS] + [f"{r['total']:,.2f}"]
+                for r in self.data["rows"]]
+        tot = self.data["total"]
+        rows.append(["الإجمالي", "", f"{tot['boxes']:,.0f}"] + [f"{tot[c]:,.2f}" for c in cy.SORT_COLS] + [f"{tot['total']:,.2f}"])
+        h = cw.document_html("بيان المنصرف اليومي بمكتب الأمن", f"{self.data['day']:%Y-%m-%d}",
+                             [("التاريخ", f"{self.data['day']:%Y-%m-%d}"), ("عدد الإذون", str(self.data["deliveries"]))],
+                             ["المقاس", "السعة", "الكراتين"] + [f"فرز {c}" for c in cy.SORT_COLS] + ["الإجمالي م2"], rows, [],
+                             ("مسئول الأمن", "مدير الأمن", "المخازن"))
+        tt.print_html(self, "بيان المنصرف اليومي", h, landscape=False)

@@ -84,3 +84,22 @@ def test_cash_cycle(env):
     cy.issue_invoices([did], "boss")
     assert cy.get_delivery(did).status == cy.D_INVOICED
     with pytest.raises(ValueError): cy.instant_approve(pid, "x")
+
+
+def test_daily_dispatch_and_whatsapp(env):
+    cid, a, b = env
+    from sales import db
+    from sales.models import Customer
+    with db.session() as s:
+        c = s.get(Customer, cid); c.phone = "0100 123 4567"; s.commit()
+    pid = cy.save_permit(dict(customer_id=cid), [dict(code="F31", boxes=10)], "x", submit=True); cy.approve_permits([pid], "acc")
+    _, rem = cy.permit_remaining(pid)
+    did = cy.create_delivery(pid, {rem[0]["id"]: 10}, "store", car="ن ب 1", driver="سيد")
+    assert cy.daily_dispatch()["rows"] == []                 # لسه مخرجش
+    cy.gate_exit([did], "gate")
+    d = cy.daily_dispatch()
+    assert d["deliveries"] == 1 and d["total"]["boxes"] == 10 and d["total"]["total"] > 0
+    assert sum(d["total"][k] for k in cy.SORT_COLS) == d["total"]["total"]
+    url, phone = cy.whatsapp_link(did)
+    assert phone == "201001234567" and url.startswith("https://wa.me/201001234567?text=")
+    assert cy._sort_key("ثانى") == "ثاني" and cy._sort_key("تجاري") == "تجاري" and cy._sort_key("") == "أول"
