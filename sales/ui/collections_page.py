@@ -32,7 +32,9 @@ class PaymentDialog(QDialog):
         self.ref = QLineEdit(); self.ref.setPlaceholderText("رقم الشيك / الإيصال / التحويل"); f.addRow("رقم المرجع", self.ref)
         from .. import banks
         self.bank = QComboBox(); self.bank.setEditable(True); self.bank.setInsertPolicy(QComboBox.NoInsert); self.bank.setMinimumHeight(36)
-        self.bank.addItem(""); self.bank.addItems(banks.BANKS); self.bank.setCurrentIndex(0)
+        self.bank.addItem("")
+        for nm in banks.BANKS: self.bank.addItem(banks.badge(nm), nm)
+        self.bank.setCurrentIndex(0)
         self.bank.lineEdit().setPlaceholderText("اختار أو اكتب اسم البنك"); f.addRow("البنك", self.bank)
         self.due = QDateEdit(QDate.currentDate()); self.due.setCalendarPopup(True); self.due.setDisplayFormat("yyyy-MM-dd"); f.addRow("استحقاق الشيك", self.due)
         self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
