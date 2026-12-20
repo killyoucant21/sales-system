@@ -170,3 +170,20 @@ def test_monthly_manual_rate_vs_market(fresh):
     ex.set_rate(49.8, None, "h", ex.MARKET)                              # سعر السوق مش بيأثر على الفواتير
     assert ex.current_rate(dt.date(2026, 12, 20))["rate"] == 54.5 and ex.market_rate()["rate"] == 49.8
     assert [x["rate"] for x in ex.rate_history()] == [54.5, 50.0] and ex.rate_history(market=True)[0]["rate"] == 49.8
+
+
+def test_export_price_list(fresh):
+    from types import SimpleNamespace as N
+    from sales import export_sales as ex
+    assert ex.seed_price_rules_if_empty() == 8
+    it = lambda size, spec, sort, color="بيج": N(size=size, pricing_spec=spec, name="", sorting=sort, color=color)
+    assert ex.export_price_for(it("60×30", "لامع", "أول"))[0] == 2.50
+    assert ex.export_price_for(it("30*60", "ديكور فلات لامع", "ثانى"))[0] == 2.30
+    assert ex.export_price_for(it("60×60", "قطع ليزر", "أول"))[0] == 2.60
+    assert ex.export_price_for(it("60×60", "H.D", "ثاني"))[0] == 2.60
+    assert ex.export_price_for(it("60×20", "شرائح", "أول"))[0] == 2.90
+    assert ex.export_price_for(it("50×50", "لامع", "أول", "اسود"))[0] == pytest.approx(3.10)
+    assert ex.export_price_for(it("50×50", "لامع", "أول", "موف"))[0] == pytest.approx(3.45)
+    assert ex.export_price_for(it("50×50", "قطع ليزر", "أول"))[0] == pytest.approx(2.80)      # مفيش سطر ليزر للمقاس ده
+    assert ex.export_price_for(it("50×50", "لامع", "تجاري"))[0] == 0                  # التجاري مش في القايمة
+    assert ex.export_price_for(it("50×25", "لامع", "أول"))[0] == 0

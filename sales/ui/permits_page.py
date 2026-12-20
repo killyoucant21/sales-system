@@ -177,6 +177,13 @@ class PermitEditor(QDialog):
         if p.status in (cy.P_DRAFT, cy.P_REJECTED): self.add_row(blocked=True)
         self.totals()
 
+    def _usd_price(self, it):
+        """سعر التصدير: سعر الصنف بالدولار لو متسجّل، وإلا من «قائمة أسعار التصدير» (مقاس + مواصفات + فرز + لون)"""
+        if it.price_usd: return it.price_usd
+        from .. import export_sales as ex
+        p, _ = ex.export_price_for(it)
+        return p
+
     def _set_rate(self, v):
         self.rate = v; self.rate_lbl.setText(f"{v:,.2f} ج.م / $"); self.totals()
 
@@ -227,7 +234,7 @@ class PermitEditor(QDialog):
             self.rows[r] = dict(item_id=it.id, mpb=it.meters_per_box or 0)
             for c, v in ((C_CODE, it.code), (C_DESC, " ".join(x for x in (it.kind, it.name) if x)), (C_SIZE, it.size), (C_SORT, it.sorting),
                          (C_COLOR, it.color), (C_MPB, fmt(it.meters_per_box or 0, 3)),
-                         (C_PRICE, fmt((it.price_usd or 0) if self.export else (it.price or 0))), (C_DISC, "0")):
+                         (C_PRICE, fmt(self._usd_price(it) if self.export else (it.price or 0))), (C_DISC, "0")):
                 self.put(r, c, v)
             f = self.t.item(r, C_PRICE).flags(); ok = self.can_price or self.export or not it.price
             self._busy = True; self.t.item(r, C_PRICE).setFlags(f | Qt.ItemIsEditable if ok else f & ~Qt.ItemIsEditable); self._busy = False

@@ -340,6 +340,18 @@ class ImportLog(Base):
     note: Mapped[str] = mapped_column(String(400), default="")
 
 
+class ExportPriceRule(Base):
+    """قائمة أسعار التصدير بالدولار للمتر: مقاس + مواصفات → سعر الفرز الأول والثاني"""
+    __tablename__ = "export_price_rules"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sizes: Mapped[str] = mapped_column(String(80), default="")        # «60*30» أو أكتر من مقاس «60*20|60*14.5»
+    spec: Mapped[str] = mapped_column(String(20), default="digital")   # digital / heavy / laser / strips
+    label: Mapped[str] = mapped_column(String(120), default="")        # المواصفات زي ما في الورقة
+    first: Mapped[float] = mapped_column(Float, default=0)
+    second: Mapped[float] = mapped_column(Float, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class ExchangeRate(Base):
     """سعر صرف الدولار — كل تحديث سطر جديد (السجل)"""
     __tablename__ = "exchange_rates"

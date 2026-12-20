@@ -460,3 +460,77 @@ class ExportInvoicesPage(QWidget):
         try: nums = cy.export_issue_invoices(ids, self.user.username)
         except ValueError as e: theme.warn(self, str(e)); return
         theme.info(self, "اتعملت فواتير التصدير:\n" + "، ".join(nums), "تم"); self.reload()
+
+
+# ====================================================================== قائمة أسعار التصدير
+class ExportPriceListPage(QWidget):
+    """أسعار التصدير بالدولار للمتر (حسب المقاس والمواصفات والفرز) + الزيادات — بتنزل لوحدها في تصريح التصدير"""
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        self.can_edit = sv.can(user, "exchange_rate")
+        self.b_save = theme.btn("💾 حفظ قائمة الأسعار", "primary", self.save); self.b_save.setVisible(self.can_edit)
+        v.addWidget(cw.banner("قائمة أسعار التصدير", "سعر المتر بالدولار لجميع الدول حسب المقاس والمواصفات — الفرز الأول والثاني، والزيادات للألوان والليزر",
+                              [self.b_save, theme.btn("تحديث", "", self.reload)], EXPORT_COLOR))
+        row = QHBoxLayout(); row.setSpacing(14)
+        lf, ll = theme.card(); ll.addWidget(theme.h2("الأسعار ($ للمتر) — أرض المصنع"))
+        self.t = cw.table(["المقاس", "المواصفات", "الوصف (زي الورقة)", "أول ($)", "ثاني ($)"], (150, 230, 300, 100, 100), multi=False)
+        self.t.setEditTriggers(cw.QAbstractItemView.AllEditTriggers if self.can_edit else cw.QAbstractItemView.NoEditTriggers)
+        ll.addWidget(self.t, 1)
+        if self.can_edit:
+            h = QHBoxLayout(); h.addWidget(theme.btn("+ سطر", "", self.add_row)); h.addWidget(theme.btn("حذف السطر", "danger", self.del_row)); h.addStretch(); ll.addLayout(h)
+        row.addWidget(lf, 3)
+        rf, rl = theme.card(); rl.addWidget(theme.h2("الزيادات ($ للمتر)"))
+        f = QFormLayout(); self.sp = {}
+        for k, t in (("exp_add_dark", "الألوان الأسود والكحلي"), ("exp_add_red", "الألوان الأحمر والموف"),
+                     ("exp_add_laser", "قطع الليزر (للمقاسات اللي ملهاش سطر ليزر)"), ("exp_second_diff", "الفرز الثاني أقل من الأول بـ")):
+            d = QDoubleSpinBox(); d.setRange(0, 20); d.setDecimals(3); d.setSuffix(" $"); d.setEnabled(self.can_edit); self.sp[k] = d; f.addRow(t, d)
+        rl.addLayout(f)
+        rl.addWidget(theme.hint("الأسعار قابلة للزيادة حسب أسعار سوق الصرف. سعر الصنف بالدولار لو متسجّل في «دليل الأصناف» بيتقدّم على القايمة."))
+        rl.addWidget(theme.h2("التطبيق على الأصناف"))
+        self.cov = QLabel(""); self.cov.setWordWrap(True); self.cov.setStyleSheet("font-weight:600"); rl.addWidget(self.cov)
+        self.miss = cw.table(["أصناف ملهاش سعر (مقاس — مواصفات — فرز)", "العدد"], (300, 70), multi=False); rl.addWidget(self.miss, 1)
+        if not self.can_edit: rl.addWidget(theme.hint("🔒 التعديل محتاج صلاحية «سعر الدولار الشهري وأسعار التصدير»."))
+        row.addWidget(rf, 2); v.addLayout(row, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def _put(self, r, rule):
+        from PySide6.QtWidgets import QTableWidgetItem
+        self.t.setItem(r, 0, QTableWidgetItem(rule["sizes"]))
+        c = QComboBox()
+        for k, t in ex.SPECS.items(): c.addItem(t, k)
+        c.setCurrentIndex(max(0, c.findData(rule["spec"]))); c.setEnabled(self.can_edit); self.t.setCellWidget(r, 1, c)
+        self.t.setItem(r, 2, QTableWidgetItem(rule.get("label", "")))
+        for col, k in ((3, "first"), (4, "second")):
+            it = QTableWidgetItem(f"{float(rule[k]):.2f}"); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(r, col, it)
+
+    def reload(self, *_):
+        ex.seed_price_rules_if_empty()
+        rules = ex.price_rules(); self.t.setRowCount(len(rules))
+        for r, rule in enumerate(rules): self._put(r, rule)
+        for k, v in ex.surcharges().items(): self.sp[k].setValue(v)
+        c = ex.price_coverage()
+        pct = c["priced"] / c["total"] * 100 if c["total"] else 0
+        self.cov.setText(f"{c['priced']:,} صنف من {c['total']:,} اتسعّروا من القايمة ({pct:.0f}%) — الباقي سعره بيتكتب في التصريح أو يتضاف له سطر هنا")
+        cw.fill(self.miss, [dict(id=i, k=k, n=n) for i, (k, n) in enumerate(c["missing"])], [("k", "r"), ("n", "n")])
+
+    def add_row(self):
+        r = self.t.rowCount(); self.t.setRowCount(r + 1); self._put(r, dict(sizes="", spec="digital", label="", first=0, second=0))
+
+    def del_row(self):
+        r = self.t.currentRow()
+        if r >= 0: self.t.removeRow(r)
+
+    def save(self):
+        if not sv.can(self.user, "exchange_rate"): theme.warn(self, "مالكش صلاحية تعديل أسعار التصدير."); return
+        rows = []
+        try:
+            for r in range(self.t.rowCount()):
+                g = lambda c: (self.t.item(r, c).text().strip() if self.t.item(r, c) else "")
+                if not g(0): continue
+                rows.append(dict(sizes=g(0).replace("×", "*").replace("x", "*"), spec=self.t.cellWidget(r, 1).currentData(), label=g(2),
+                                 first=float(g(3) or 0), second=float(g(4) or 0)))
+            if not theme.ask(self, f"تحفظ قائمة أسعار التصدير ({len(rows)} سطر)؟\nالتصاريح الجديدة هتاخد الأسعار دي، والقديمة مش هتتغير."): return
+            ex.save_price_rules(rows, {k: d.value() for k, d in self.sp.items()}, self.user.username)
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, "اتحفظت قائمة أسعار التصدير ✓", "تم"); self.reload()

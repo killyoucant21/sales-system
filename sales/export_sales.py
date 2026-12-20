@@ -233,3 +233,113 @@ EXPORT_TYPES = ["تجاري عادي", "دعاية وعينات مجانية"]
 def agent_label(c: Customer) -> str:
     nick = f" ({c.nickname})" if c.nickname and c.nickname != c.name else ""
     return f"#{c.old_code} - {c.name}{nick} - [{c.country_code or c.country}]"
+
+
+# ====================================================================== قائمة أسعار التصدير (بالدولار للمتر)
+from .models import ExportPriceRule, Item   # noqa: E402
+
+SPECS = {"digital": "ديجيتال (لامع / مط / ديكور / فورم)", "heavy": "هيفي 12 مللي (H.D / H.W)", "laser": "ديجيتال قطع ليزر", "strips": "شرائح"}
+# من ورقة «قوائم الأسعار 15/10/2026 (جميع الدول)»
+PRICE_LIST_SEED = [
+    ("60*30", "digital", "ديجيتال لامع + مط", 2.50, 2.30),
+    ("60*20|60*14.5", "strips", "شرائح — ديجيتال لامع + فارمة + مط قطع ليزر", 2.90, 2.70),
+    ("80*40", "digital", "ديجيتال لامع + مط", 2.70, 2.50),
+    ("41.9*41.9", "heavy", "هيفي 12 مللي", 2.75, 2.55),
+    ("50*50", "digital", "ديجيتال لامع + مط", 2.60, 2.40),
+    ("60*60", "heavy", "هيفي 12 مللي", 2.80, 2.60),
+    ("60*60", "laser", "ديجيتال قطع ليزر", 2.60, 2.40),
+    ("120*60", "laser", "ديجيتال قطع ليزر", 3.65, 3.45),
+]
+# الزيادات المكتوبة تحت الجدول (بالدولار) — بتتعدل من صفحة «قائمة أسعار التصدير»
+SURCHARGE_DEFAULTS = {"exp_add_dark": "0.50", "exp_add_red": "0.85", "exp_add_laser": "0.20", "exp_second_diff": "0.20"}
+DARK = ("اسود", "أسود", "كحلي", "كحلى", "كحلي")
+RED = ("احمر", "أحمر", "موف")
+
+
+def _dims(size: str):
+    """«60×30» / «30*60» / «60 x 30» → (30.0, 60.0) — الترتيب مش مهم"""
+    import re
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str(size or "").replace("،", "."))]
+    return tuple(sorted(nums[:2])) if len(nums) >= 2 else None
+
+
+def spec_of(item) -> str:
+    t = f"{item.pricing_spec or ''} {item.name or ''}".lower()
+    if "ليزر" in t: return "laser"
+    if "شرائح" in t: return "strips"
+    if "h.d" in t or "h.w" in t or "هيفي" in t or "heavy" in t: return "heavy"
+    return "digital"
+
+
+def seed_price_rules_if_empty():
+    from .services import set_settings, get_setting
+    with db.session() as s:
+        if s.scalar(select(func.count(ExportPriceRule.id))): return 0
+        for i, (sz, sp, lb, a, b) in enumerate(PRICE_LIST_SEED):
+            s.add(ExportPriceRule(sizes=sz, spec=sp, label=lb, first=a, second=b, sort_order=i))
+        s.commit()
+    set_settings({k: get_setting(k, v) or v for k, v in SURCHARGE_DEFAULTS.items()})
+    return len(PRICE_LIST_SEED)
+
+
+def price_rules() -> list[dict]:
+    with db.session() as s:
+        return [dict(id=r.id, sizes=r.sizes, spec=r.spec, label=r.label, first=r.first, second=r.second)
+                for r in s.scalars(select(ExportPriceRule).order_by(ExportPriceRule.sort_order, ExportPriceRule.id))]
+
+
+def save_price_rules(rows: list[dict], surcharges: dict, user=""):
+    from .services import set_settings
+    for r in rows:
+        if not _dims(r["sizes"].split("|")[0]): raise ValueError(f"المقاس «{r['sizes']}» مش مفهوم — اكتبه زي 60*30")
+        if r["spec"] not in SPECS: raise ValueError("المواصفات لازم تكون من القايمة")
+        if not (0 <= float(r["first"]) < 100 and 0 <= float(r["second"]) < 100): raise ValueError("السعر بالدولار للمتر مش منطقي")
+    with db.session() as s:
+        for o in s.scalars(select(ExportPriceRule)): s.delete(o)
+        for i, r in enumerate(rows):
+            s.add(ExportPriceRule(sizes=r["sizes"], spec=r["spec"], label=r.get("label", ""), first=float(r["first"]), second=float(r["second"]), sort_order=i))
+        s.commit()
+    set_settings({k: str(float(v)) for k, v in surcharges.items()})
+
+
+def surcharges() -> dict:
+    from .services import get_setting
+    out = {}
+    for k, v in SURCHARGE_DEFAULTS.items():
+        try: out[k] = float(get_setting(k, v) or v)
+        except ValueError: out[k] = float(v)
+    return out
+
+
+def export_price_for(item, rules=None, sur=None):
+    """سعر المتر بالدولار للصنف من قائمة الأسعار → (السعر, الشرح) — 0 لو مفيش قاعدة (الفرز التجاري/الرابع أو مقاس مش في القايمة)"""
+    from .services import canon_sorting
+    rules = rules if rules is not None else price_rules(); sur = sur or surcharges()
+    d = _dims(item.size); sp = spec_of(item); sort = canon_sorting(item.sorting)
+    if not d or sort not in ("أول", "ثاني"): return 0.0, ""
+    cands = [r for r in rules if any(_dims(x) == d for x in r["sizes"].split("|"))]
+    rule = next((r for r in cands if r["spec"] == sp), None)
+    extra = 0.0; why = []
+    if not rule and sp == "laser":                         # مقاس مالوش سطر ليزر: سعر الديجيتال + زيادة الليزر
+        rule = next((r for r in cands if r["spec"] == "digital"), None)
+        if rule: extra += sur["exp_add_laser"]; why.append(f"+{sur['exp_add_laser']:g} ليزر")
+    if not rule and len(cands) == 1: rule = cands[0]
+    if not rule: return 0.0, ""
+    base = rule["first"] if sort == "أول" else (rule["second"] or rule["first"] - sur["exp_second_diff"])
+    col = str(item.color or "")
+    if any(w in col for w in DARK): extra += sur["exp_add_dark"]; why.append(f"+{sur['exp_add_dark']:g} لون غامق")
+    elif any(w in col for w in RED): extra += sur["exp_add_red"]; why.append(f"+{sur['exp_add_red']:g} أحمر/موف")
+    return round(base + extra, 4), " ".join([f"{rule['sizes']} {SPECS.get(rule['spec'], '')} ({sort})"] + why)
+
+
+def price_coverage() -> dict:
+    """إحصائية: كام صنف نشط اتسعّر من القايمة، والمقاسات اللي ملهاش سعر"""
+    from collections import Counter
+    rules = price_rules(); sur = surcharges(); priced = 0; miss = Counter()
+    with db.session() as s:
+        items = list(s.scalars(select(Item).where(Item.active == True)))  # noqa: E712
+    for it in items:
+        p, _ = export_price_for(it, rules, sur)
+        if p: priced += 1
+        else: miss[f"{it.size or '؟'} — {it.pricing_spec or '-'} — {it.sorting or '-'}"] += 1
+    return dict(total=len(items), priced=priced, missing=miss.most_common(40))
