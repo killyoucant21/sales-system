@@ -177,7 +177,10 @@ class SettingsPage(QWidget):
 
     def __init__(self, user):
         from . import cycle_widgets as cw
-        super().__init__(); self.user = user; v = QVBoxLayout(self); v.addWidget(cw.banner("الإعدادات", "بيانات الشركة، الترقيم، الضريبة، النسخ الاحتياطي، وباسورد الاستيراد", [], "#334155"))
+        super().__init__(); self.user = user
+        from PySide6.QtWidgets import QScrollArea
+        outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0); sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QScrollArea.NoFrame)
+        inner = QWidget(); sc.setWidget(inner); outer.addWidget(sc); v = QVBoxLayout(inner); v.addWidget(cw.banner("الإعدادات", "بيانات الشركة، الترقيم، الضريبة، النسخ الاحتياطي، وباسورد الاستيراد", [], "#334155"))
         g = QGroupBox("بيانات الشركة (بتظهر على الفاتورة المطبوعة)"); f = QFormLayout(g); self.w = {}
         for k, lbl in self.FIELDS:
             self.w[k] = QLineEdit(sv.get_setting(k)); f.addRow(lbl, self.w[k])
