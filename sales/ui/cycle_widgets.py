@@ -82,7 +82,7 @@ def status_cell(status):
 
 def fill(t, rows, cols, id_key="id"):
     """cols: [(key أو دالة, نوع)] — النوع: "" نص / "m" فلوس / "n" رقم / "d" تاريخ / "t" وقت / "s" حالة / "r" نص يمين"""
-    t.setSortingEnabled(False); t.setRowCount(len(rows))
+    t.setSortingEnabled(False); t.setRowCount(0); t.setRowCount(len(rows))   # الصفر الأول بيمسح أزرار الإجراءات القديمة
     for r, row in enumerate(rows):
         for c, (key, kind) in enumerate(cols):
             v = key(row) if callable(key) else row.get(key)
@@ -194,9 +194,12 @@ def add_actions(t, rows, make, id_key="id"):
     """بيحط عمود الإجراءات (آخر عمود) لكل صف؛ make(row) بترجع قايمة action_buttons"""
     col = t.columnCount() - 1
     hh = t.horizontalHeader()
-    if hh.stretchLastSection():
+    if getattr(t, "_act_col", None) != col:            # الجدول اتغيّر عدد أعمدته (صفحات النقدي/التصدير)
+        old = getattr(t, "_act_col", None)
+        if old is not None and old - 1 < t.columnCount(): hh.setSectionResizeMode(old - 1, QHeaderView.Interactive)
         hh.setStretchLastSection(False); t.setColumnWidth(col, 124)
         if col > 0: hh.setSectionResizeMode(col - 1, QHeaderView.Stretch)
+        t._act_col = col
     for r, row in enumerate(rows):
         t.setCellWidget(r, col, action_buttons(make(row)))
 

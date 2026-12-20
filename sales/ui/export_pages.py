@@ -228,7 +228,7 @@ class ExportPermitsPage(PermitsPage):
         for b in self.findChildren(QPushButton):
             if b.text() == "إرسال للاعتماد": b.setText("اعتماد تصريح العميل"); b.clicked.disconnect(); b.clicked.connect(self.approve_now)
         self.t.setColumnCount(len(EXPORT_HEAD)); self.t.setHorizontalHeaderLabels(EXPORT_HEAD)
-        for i, w in enumerate((100, 95, 85, 260, 90, 140, 75, 85, 110, 75, 120, 130, 90)): self.t.setColumnWidth(i, w)
+        for i, w in enumerate((90, 92, 78, 200, 75, 118, 68, 78, 105, 62, 112, 125, 92, 130)): self.t.setColumnWidth(i, w)
         self.reload()
 
     def reload(self, *_):
