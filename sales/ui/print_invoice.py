@@ -59,6 +59,8 @@ def invoice_html(inv_id) -> str:
         g = lambda k, dflt="": sv.get_setting(k, dflt) or dflt
         logo = db.resource("assets", "logo.png")
         logo_tag = f'<img src="{logo}" width="110">' if os.path.exists(logo) else ""
+        v = db.resource("assets", "logo_v.png")
+        v_tag = f'<img src="{v}" width="58">' if os.path.exists(v) else ""
         export = (getattr(inv, "currency", "EGP") or "EGP") == "USD"
         rate = float(getattr(inv, "rate", 1) or 1)
         cur = "$" if export else "ج.م"
@@ -136,9 +138,11 @@ def invoice_html(inv_id) -> str:
   <span style="color:{GREY}">{'رقم الإشعار' if inv.kind == 'return' else 'رقم الفاتورة'}</span> &nbsp;<b style="font-size:13pt;color:{TEAL}">{E(inv.number)}</b><br>
   {(f"<span style='color:{GREY}'>تسليم مبيعات رقم</span> &nbsp;<b style='font-size:11pt'>{E(d.number)}</b>") if d else ""}</td>
 <td width="30%" align="left" valign="top">
-  <table dir="rtl" border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse; border-color:{NAVY}"><tr><td align="center">
-  <span style="color:{GREY}">التاريخ</span><br><b style="font-size:12pt;color:{NAVY}">{inv.date:%Y/%m/%d}</b><br>
-  <span style="color:{GREY}">{'الدفع: ' + E(inv.payment) if not export else 'العملة: دولار أمريكي'}</span></td></tr></table></td>
+  <table dir="rtl" cellpadding="0" cellspacing="0"><tr><td align="center">{v_tag}<br>
+  <b style="font-size:10pt">Ceramica</b><br><b style="font-size:11pt;letter-spacing:2px">VENEZIA</b><br>
+  <span style="font-size:7pt;color:{GREY}">{E(name_ar)}</span><br>
+  <b style="font-size:10pt">{inv.date:%Y/%m/%d}</b><br>
+  <span style="font-size:8pt;color:{GREY}">{'الدفع: ' + E(inv.payment) if not export else 'العملة: دولار أمريكي'}</span></td></tr></table></td>
 </tr></table>
 <hr style="color:{TEAL}">{status_note}
 <table dir="rtl" width="100%" cellpadding="2" cellspacing="0"><tr>
