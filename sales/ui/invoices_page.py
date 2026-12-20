@@ -416,12 +416,8 @@ class InvoiceEditor(QDialog):
 
 
 def export_invoices(parent, ids, name):
-    p, _ = QFileDialog.getSaveFileName(parent, "تصدير Excel", f"فواتير_{name}.xlsx", "Excel (*.xlsx)")
-    if not p: return
     heads, lines = sv.invoices_export_data(ids)
-    try: tt.write_xlsx(p, "", None, None, sheets=[("الفواتير", sv.INVOICE_HEAD, heads), ("البنود", sv.LINE_HEAD, lines)])
-    except PermissionError: theme.warn(parent, "الملف مفتوح في Excel — اقفله وجرّب تاني"); return
-    theme.info(parent, f"اتصدّر {len(heads)} فاتورة ({len(lines)} سطر) في:\n{p}", "تم التصدير")
+    tt.save_export(parent, f"فواتير_{name}.xlsx", "الفواتير", None, None, sheets=[("الفواتير", sv.INVOICE_HEAD, heads), ("البنود", sv.LINE_HEAD, lines)])
 
 
 ETA_COLOR = {"Valid": "#166534", "Submitted": "#1d4ed8", "في الانتظار": "#b45309", "Invalid": "#b91c1c", "Rejected": "#b91c1c", "Error": "#b91c1c"}

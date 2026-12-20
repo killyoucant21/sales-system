@@ -44,6 +44,14 @@ def _nums(model, ids):
         return _ids(ids)
 
 
+def _cname(cid):
+    try:
+        from .models import Customer
+        with db.session() as s:
+            c = s.get(Customer, cid); return c.name if c else str(cid)
+    except Exception: return str(cid)
+
+
 def _res(r):
     if isinstance(r, (list, tuple)): return "، ".join(str(x) for x in r)
     if isinstance(r, int): return f"العدد: {r}"
@@ -78,7 +86,7 @@ def _wrap(mod, name, action, user_arg="user_name", target=None, details=None):
 def install():
     """بيتنادى مرة عند فتح البرنامج"""
     from . import cycle as cy, services as sv, export_sales as ex
-    from .models import Delivery, Permit, Invoice
+    from .models import Delivery, Permit, Invoice, Customer
     D = lambda a, k="ids": _nums(Delivery, a.get(k)); P = lambda a, k="ids": _nums(Permit, a.get(k)); I = lambda a, k="invoice_id": _nums(Invoice, a.get(k))
     W = _wrap
     W(cy, "save_permit", "حفظ تصريح", target=lambda a: a.get("permit_id") or "جديد",
@@ -108,6 +116,10 @@ def install():
       details=lambda a, r: "; ".join(f"{k}={'***' if k == 'new_password' else v}" for k, v in a.items() if k != "uid" and v is not None))
     W(sv, "set_eta_target", "تغيير بيئة/شركة الضرائب", user_arg="user", target=lambda a: f"{a.get('company')} / {a.get('env')}")
     W(sv, "queue_eta", "إرسال للضرائب (الطابور)", user_arg="-", target=lambda a: I(a, "invoice_ids"))
+    from . import collections as col
+    W(col, "add_payment", "تحصيل من عميل", details=lambda a, r: f"{r} — {a.get('amount')} {a.get('method', 'نقدي')} {a.get('ref', '')}",
+      target=lambda a: _cname(a.get("customer_id")))
+    W(col, "cancel_payment", "إلغاء إيصال تحصيل", target=lambda a: f"id {a.get('payment_id')}", details=lambda a, r: f"{r} — السبب: {a.get('reason')}")
     W(ex, "set_rate", "سعر الصرف", user_arg="user", target=lambda a: f"{a.get('rate')} ({a.get('source', 'يدوي')})")
     W(ex, "save_price_rules", "قائمة أسعار التصدير", user_arg="user", details=lambda a, r: f"{len(a.get('rows') or [])} سطر")
 

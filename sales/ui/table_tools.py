@@ -26,14 +26,103 @@ def _num(v):
 def export_view(parent, view, title):
     """زرار «تصدير Excel» في أي قسم"""
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
-    p, _ = QFileDialog.getSaveFileName(parent, "تصدير Excel", f"{title}_{stamp}.xlsx", "Excel (*.xlsx)")
+    p, flt = QFileDialog.getSaveFileName(parent, "تصدير Excel", f"{title}_{stamp}.xlsx", EXPORT_FILTER)
     if not p: return
+    p = _with_ext(p, flt)
     head, rows = _grid(view)
     try:
-        write_xlsx(p, title, head, [[_num(v) for v in r] for r in rows])
+        write_any(p, title, head, [[_num(v) for v in r] for r in rows])
     except PermissionError:
         theme.warn(parent, "الملف مفتوح في Excel — اقفله وجرّب تاني"); return
     theme.info(parent, f"اتصدّر {len(rows):,} صف في:\n{p}", "تم التصدير")
+
+
+EXPORT_FILTER = ("Excel (*.xlsx);;Excel 97-2003 (*.xls);;CSV — UTF-8 (*.csv);;CSV — عربي Windows (*.csv);;"
+                 "LibreOffice / OpenOffice (*.ods);;صفحة ويب HTML (*.html);;XML Spreadsheet 2003 (*.xml);;نص مفصول بـ Tab (*.txt)")
+
+
+def _with_ext(p, flt):
+    import os, re
+    m = re.search(r"\*(\.\w+)", flt or "")
+    ext = m.group(1) if m else ".xlsx"
+    root, e = os.path.splitext(p)
+    if e.lower() != ext: p = root + ext
+    if "عربي" in (flt or ""): p = p[:-4] + ".ar.csv"
+    return p
+
+
+def write_any(path, title, head, rows):
+    """تصدير بأي صيغة حسب الامتداد: xlsx / xls / csv (UTF-8 أو عربي Windows .ar.csv) / ods / html / xml / txt"""
+    import os, csv
+    low = path.lower(); rows = [list(r) for r in rows]
+    if low.endswith(".xlsx") or low.endswith(".xlsm"): return write_xlsx(path, title, head, rows)
+    if low.endswith(".xls"):
+        import xlwt
+        wb = xlwt.Workbook(encoding="utf-8"); ws = wb.add_sheet(title[:31] or "Sheet"); ws.cols_right_to_left = True
+        hs = xlwt.easyxf("font: bold on, colour white; pattern: pattern solid, fore_colour dark_blue; align: horiz center")
+        for c, h in enumerate(head): ws.write(0, c, str(h), hs); ws.col(c).width = 256 * 18
+        for r, row in enumerate(rows[:65534], 1):
+            for c, v in enumerate(row): ws.write(r, c, v if isinstance(v, (int, float)) or v is None else str(v))
+        wb.save(path); return
+    if low.endswith(".csv") or low.endswith(".txt"):
+        enc = "cp1256" if low.endswith(".ar.csv") else "utf-8-sig"
+        with open(path, "w", newline="", encoding=enc, errors="replace") as f:
+            w = csv.writer(f, delimiter="\t" if low.endswith(".txt") else ","); w.writerow(head); w.writerows(rows)
+        return
+    if low.endswith(".html") or low.endswith(".htm"):
+        with open(path, "w", encoding="utf-8") as f: f.write(table_html(title, head, rows))
+        return
+    if low.endswith(".xml"):
+        from xml.sax.saxutils import escape as X
+        def cell(v):
+            if isinstance(v, (int, float)): return f'<Cell><Data ss:Type="Number">{v}</Data></Cell>'
+            return f'<Cell><Data ss:Type="String">{X("" if v is None else str(v))}</Data></Cell>'
+        body = "".join("<Row>" + "".join(cell(v) for v in r) + "</Row>" for r in [head] + rows)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n'
+                    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
+                    f'<Worksheet ss:Name="{X(title[:31] or "Sheet")}"><Table>{body}</Table>'
+                    '<WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><DisplayRightToLeft/></WorksheetOptions></Worksheet></Workbook>')
+        return
+    if low.endswith(".ods"): return write_ods(path, title, head, rows)
+    return write_xlsx(os.path.splitext(path)[0] + ".xlsx", title, head, rows)
+
+
+def save_export(parent, default_name, title, head, rows, sheets=None):
+    """حوار الحفظ بكل الصيغ — sheets: أكتر من جدول (في xlsx بيبقوا شيتات، وفي باقي الصيغ ملف لكل جدول)"""
+    import os
+    p, flt = QFileDialog.getSaveFileName(parent, "تصدير Excel", default_name, EXPORT_FILTER)
+    if not p: return None
+    p = _with_ext(p, flt)
+    try:
+        if sheets and p.lower().endswith(".xlsx"): write_xlsx(p, title, None, None, sheets=sheets)
+        elif sheets:
+            root, ext = os.path.splitext(p)
+            for k, (nm, h, rs) in enumerate(sheets):
+                write_any(p if k == 0 else f"{root}_{nm}{ext}", nm, h, rs)
+        else: write_any(p, title, head, rows)
+    except PermissionError:
+        theme.warn(parent, "الملف مفتوح في Excel — اقفله وجرّب تاني"); return None
+    theme.info(parent, f"اتصدّر في:\n{p}", "تم التصدير"); return p
+
+
+def write_ods(path, title, head, rows):
+    """ODS بسيط (من غير مكتبات) — بيفتح في LibreOffice وExcel"""
+    import zipfile
+    from xml.sax.saxutils import escape as X
+    def cell(v):
+        if isinstance(v, (int, float)): return f'<table:table-cell office:value-type="float" office:value="{v}"><text:p>{v}</text:p></table:table-cell>'
+        return f'<table:table-cell office:value-type="string"><text:p>{X("" if v is None else str(v))}</text:p></table:table-cell>'
+    body = "".join("<table:table-row>" + "".join(cell(v) for v in r) + "</table:table-row>" for r in [head] + rows)
+    content = ('<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+               'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">'
+               f'<office:body><office:spreadsheet><table:table table:name="{X(title[:31] or "Sheet")}">{body}</table:table></office:spreadsheet></office:body></office:document-content>')
+    manifest = ('<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">'
+                '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>'
+                '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>')
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(zipfile.ZipInfo("mimetype"), "application/vnd.oasis.opendocument.spreadsheet")
+        z.writestr("content.xml", content, zipfile.ZIP_DEFLATED); z.writestr("META-INF/manifest.xml", manifest, zipfile.ZIP_DEFLATED)
 
 
 def write_xlsx(path, title, head, rows, sheets=None):
@@ -55,7 +144,8 @@ def write_xlsx(path, title, head, rows, sheets=None):
 
 
 def table_html(title, head, rows, subtitle=""):
-    company = html.escape(sv.get_setting("company_name_ar"))
+    try: company = html.escape(sv.get_setting("company_name_ar") or "")
+    except Exception: company = ""
     th = "".join(f"<th>{html.escape(str(h))}</th>" for h in head)
     tr = "".join("<tr>" + "".join(f"<td>{html.escape('' if v is None else str(v))}</td>" for v in r) + "</tr>" for r in rows)
     return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:9pt">

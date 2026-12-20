@@ -16,8 +16,8 @@
 import csv, html.parser, io, os, re, zipfile
 import xml.etree.ElementTree as ET
 
-FILE_FILTER = ("كل ملفات الجداول (*.xlsx *.xlsm *.xltx *.xltm *.xls *.xlsb *.ods *.csv *.tsv *.txt *.html *.htm);;"
-               "Excel (*.xlsx *.xlsm *.xls *.xlsb);;CSV / نص (*.csv *.tsv *.txt);;LibreOffice (*.ods);;كل الملفات (*)")
+FILE_FILTER = ("كل ملفات الجداول (*.xlsx *.xlsm *.xltx *.xltm *.xls *.xlsb *.ods *.fods *.csv *.tsv *.txt *.prn *.dat *.html *.htm *.xml);;"
+               "Excel (*.xlsx *.xlsm *.xls *.xlsb *.xml);;CSV / نص (*.csv *.tsv *.txt *.prn *.dat);;LibreOffice (*.ods);;HTML (*.html *.htm);;كل الملفات (*)")
 
 _AR = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ـ": "", "\u200f": "", "\u200e": "", "\ufeff": ""})
 
@@ -156,6 +156,30 @@ def _sheets_html(path):
     for i, t in enumerate(p.tables, 1): yield f"جدول {i}", t
 
 
+def _sheets_xml2003(path):
+    """«XML Spreadsheet 2003» — صيغة بتطلعها أنظمة ERP كتير (أحياناً بامتداد .xls)"""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(_decode(open(path, "rb").read()).encode("utf-8"))
+    N = "{urn:schemas-microsoft-com:office:spreadsheet}"
+    for ws in root.iter(N + "Worksheet"):
+        rows = []
+        for tr in ws.iter(N + "Row"):
+            row = []
+            for c in tr.findall(N + "Cell"):
+                idx = c.get(N + "Index")
+                if idx:
+                    while len(row) < int(idx) - 1: row.append(None)
+                d = c.find(N + "Data"); v = None
+                if d is not None:
+                    v = "".join(d.itertext())
+                    if d.get(N + "Type") == "Number":
+                        try: v = float(v)
+                        except ValueError: pass
+                row.append(v)
+            rows.append(row)
+        yield ws.get(N + "Name") or "Sheet", rows
+
+
 def _sniff(path):
     """نوع الملف الحقيقي من أول بايتات (مش من الامتداد بس)"""
     with open(path, "rb") as f: head = f.read(2048)
@@ -170,12 +194,13 @@ def _sniff(path):
     low = head.lower().lstrip()
     for bom in (b"\xef\xbb\xbf",):
         if low.startswith(bom): low = low[len(bom):]
+    if b"urn:schemas-microsoft-com:office:spreadsheet" in head and b"<html" not in low: return "xml2003"
     if b"<table" in low or low.startswith(b"<html") or low.startswith(b"<!doctype") or b"<?xml" in low[:10] and b"html" in low:
         return "html"
     return "text"
 
 
-READERS = {"xlsx": _sheets_openpyxl, "xls": _sheets_xls, "xlsb": _sheets_xlsb, "ods": _sheets_ods, "text": _sheets_text, "html": _sheets_html}
+READERS = {"xlsx": _sheets_openpyxl, "xls": _sheets_xls, "xlsb": _sheets_xlsb, "ods": _sheets_ods, "text": _sheets_text, "html": _sheets_html, "xml2003": _sheets_xml2003}
 
 
 def sheets(path):

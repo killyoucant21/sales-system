@@ -45,6 +45,15 @@ def set_import_password(admin, new_pw: str):
     log(admin.username, "الإعدادات", result="تغيير الباسورد", note="الأدمن غيّر باسورد استيراد الإكسل")
 
 
+def lock_import(admin):
+    """قفل الاستيراد على الكل فوراً — الباسورد القديم بيبطل، ومحدش يستورد لحد ما الأدمن يحط باسورد جديد"""
+    if not admin.is_admin: raise PermissionError("الأدمن بس")
+    with db.session() as s:
+        st = s.get(Setting, "import_pw_hash") or Setting(key="import_pw_hash")
+        st.value = ""; s.merge(st); s.commit()
+    log(admin.username, "الإعدادات", result="قفل الاستيراد", note="الأدمن قفل الاستيراد على الكل (الباسورد القديم بطل)")
+
+
 def fails_today(username) -> int:
     start = dt.datetime.combine(dt.date.today(), dt.time())
     with db.session() as s:

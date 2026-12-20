@@ -134,12 +134,7 @@ class ExportAgentsPage(QWidget):
         ex.set_active(ids, active); self.reload()
 
     def export(self):
-        from PySide6.QtWidgets import QFileDialog
-        p, _ = QFileDialog.getSaveFileName(self, "تصدير Excel", "دليل وكلاء التصدير.xlsx", "Excel (*.xlsx)")
-        if not p: return
-        try: tt.write_xlsx(p, "الوكلاء الدوليين", ex.AGENT_COLS, ex.agents_export_rows(self.rows))
-        except PermissionError: theme.warn(self, "الملف مفتوح في Excel — اقفله وجرّب تاني"); return
-        theme.info(self, f"اتصدّر {len(self.rows):,} وكيل في:\n{p}", "تم التصدير")
+        tt.save_export(self, "دليل وكلاء التصدير.xlsx", "الوكلاء الدوليين", ex.AGENT_COLS, ex.agents_export_rows(self.rows))
 
     def template(self):
         imp.save_template(self, "دليل وكلاء التصدير", ex.AGENT_COLS, ex.agents_template_rows(),

@@ -227,6 +227,7 @@ class SettingsPage(QWidget):
             self.imp_pw2 = QLineEdit(); self.imp_pw2.setEchoMode(QLineEdit.Password); self.imp_pw2.setPlaceholderText("تأكيد الباسورد")
             h5.addWidget(self.imp_pw); h5.addWidget(self.imp_pw2); h5.addWidget(theme.btn("حفظ باسورد الاستيراد", "primary", self.save_imp_pw))
             h5.addWidget(theme.btn("سجل الاستيراد", "", self.show_log)); f5.addLayout(h5)
+            h6 = QHBoxLayout(); h6.addWidget(theme.btn("🔒 قفل الاستيراد دلوقتي (على الكل)", "danger", self.lock_imp)); h6.addStretch(); f5.addLayout(h6)
             v.addWidget(g5); self.user = user; self._imp_state()
         v.addStretch()
 
@@ -240,6 +241,11 @@ class SettingsPage(QWidget):
         try: ig.set_import_password(self.user, self.imp_pw.text())
         except (ValueError, PermissionError) as e: theme.warn(self, str(e)); return
         self.imp_pw.clear(); self.imp_pw2.clear(); self._imp_state(); theme.info(self, "اتحفظ باسورد الاستيراد الجديد ✓", "تم")
+
+    def lock_imp(self):
+        from .. import import_guard as ig
+        if not theme.ask(self, "قفل الاستيراد على الكل دلوقتي؟\nالباسورد الحالي هيبطل، ومحدش هيقدر يستورد لحد ما تحط باسورد جديد."): return
+        ig.lock_import(self.user); self._imp_state(); theme.info(self, "اتقفل الاستيراد ✓ — حط باسورد جديد لما تحب تفتحه.", "تم")
 
     def show_log(self):
         ImportLogDialog(self).exec()

@@ -94,13 +94,20 @@ def run(name, d1, d2, warehouse_id=None, code=""):
                 if len(cs) != 1: raise ValueError("مالقيتش العميل" if not cs else "فيه أكتر من عميل بالاسم ده: " + "، ".join(x.name for x in cs))
                 c = cs[0]
             usd = c.kind == "export"; cur = "$" if usd else "ج.م"
+            from .models import Payment
             invs = list(s.scalars(select(Invoice).where(Invoice.customer_id == c.id, Invoice.status == "نهائية").order_by(Invoice.date, Invoice.id)))
+            pays = list(s.scalars(select(Payment).where(Payment.customer_id == c.id, Payment.status == "مسجل").order_by(Payment.date, Payment.id)))
             bal = 0.0; out = []
-            opening = sum((i.total if i.kind == "sale" else -i.total) for i in invs if i.date < d1 and (i.payment == "آجل" or usd))
+            opening = sum((i.total if i.kind == "sale" else -i.total) for i in invs if i.date < d1 and (i.payment == "آجل" or usd)) \
+                - sum(p.amount for p in pays if p.date < d1)
             bal = opening
+            evs = [(i.date, 0, i.id, i) for i in invs if d1 <= i.date <= d2] + [(p.date, 1, p.id, p) for p in pays if d1 <= p.date <= d2]
+            evs.sort(key=lambda e: (e[0], e[1], e[2]))
             out.append([f"{d1:%Y-%m-%d}", "", "رصيد أول المدة", 0.0, 0.0, _r(bal)])
-            for i in invs:
-                if i.date < d1 or i.date > d2: continue
+            for _, typ, _, i in evs:
+                if typ == 1:
+                    lbl = f"تحصيل {i.method}" + (f" {i.ref}" if i.ref else "")
+                    out.append([f"{i.date:%Y-%m-%d}", i.number, lbl, 0.0, _r(i.amount), _r(bal - i.amount)]); bal -= i.amount; continue
                 if i.kind == "sale":
                     out.append([f"{i.date:%Y-%m-%d}", i.number, f"فاتورة {i.payment}", _r(i.total), 0.0, _r(bal + i.total)]); bal += i.total
                     if i.payment == "نقدي" and not usd:

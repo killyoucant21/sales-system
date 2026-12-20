@@ -350,6 +350,28 @@ class ImportLog(Base):
     note: Mapped[str] = mapped_column(String(400), default="")
 
 
+class Payment(Base):
+    """التحصيل: فلوس العميل اللي اتحصّلت — بتنزّل رصيده (آجل) وبتظهر في كشف الحساب"""
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True, index=True)       # RC-1
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    currency: Mapped[str] = mapped_column(String(3), default="EGP")
+    method: Mapped[str] = mapped_column(String(20), default="نقدي")                # نقدي / شيك / تحويل بنكي / إيداع
+    ref: Mapped[str] = mapped_column(String(60), default="")                        # رقم الشيك / الإيصال / التحويل
+    bank: Mapped[str] = mapped_column(String(80), default="")
+    due_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)           # استحقاق الشيك
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)    # مسجل / ملغي
+    cancel_reason: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+    customer: Mapped[Customer] = relationship()
+
+
 class AuditLog(Base):
     """سجل الحركات: مين عمل إيه وإمتى ومن أنهي جهاز — للأدمن بس، ومفيش مسح من البرنامج"""
     __tablename__ = "audit_log"

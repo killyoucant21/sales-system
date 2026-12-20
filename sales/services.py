@@ -755,13 +755,15 @@ def single_warehouse() -> bool:
 
 
 def customer_balance(customer_id):
-    """رصيد العميل = فواتير الآجل النهائية − مرتجعات الآجل (لسه مفيش موديول تحصيل)"""
+    """رصيد العميل = فواتير الآجل النهائية − مرتجعات الآجل − التحصيل"""
     with db.session() as s:
         q = lambda kind: s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(
             Invoice.customer_id == customer_id, Invoice.kind == kind, Invoice.status == "نهائية", Invoice.payment == "آجل")) or 0
         c = s.get(Customer, customer_id)
         first = s.scalar(select(func.min(Invoice.date)).where(Invoice.customer_id == customer_id))
-        return dict(balance=r2(q("sale") - q("return")), limit=r2(c.credit_limit or 0) if c else 0,
+        from .models import Payment
+        paid = s.scalar(select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.customer_id == customer_id, Payment.status == "مسجل")) or 0
+        return dict(balance=r2(q("sale") - q("return") - paid), limit=r2(c.credit_limit or 0) if c else 0, paid=r2(paid),
                     since=(c.since if c and c.since else (str(first.year) if first else "")), name=c.name if c else "",
                     tax_id=c.tax_id if c else "")
 
