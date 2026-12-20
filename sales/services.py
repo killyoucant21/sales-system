@@ -157,7 +157,7 @@ ITEM_COLS = {
     "code": ("كود الصنف", "كود"), "gs1": ("باركود GS1", "GS1"), "name": ("اسم الصنف", "الاسم"), "size": ("المقاس",),
     "category": ("الفئة العامة",), "kind": ("النوع", "التصنيف"), "sorting": ("الفرز",), "pricing_spec": ("مواصفات التسعير",),
     "color": ("اللون",), "tiles": ("البلاطات",), "meters": ("المتر", "السعه المترية", "السعة المترية"), "price": ("السعر", "السعر (ج.م)"), "price_usd": ("السعر بالدولار", "سعر التصدير ($)", "السعر ($)"),
-    "status": ("الحالة",), "added": ("تاريخ الإضافة",),
+    "min_stock": ("حد الطلب (م2)", "حد الطلب", "الحد الأدنى"), "status": ("الحالة",), "added": ("تاريخ الإضافة",),
 }
 
 
@@ -178,7 +178,7 @@ def import_items(path, apply=True):
                         category=_t(pick(row, "category")), kind=_t(pick(row, "kind")), sorting=canon_sorting(_t(pick(row, "sorting"))),
                         pricing_spec=_t(pick(row, "pricing_spec")), color=_t(pick(row, "color")),
                         tiles_per_box=_f(pick(row, "tiles")), meters_per_box=_f(pick(row, "meters")),
-                        price=_f(pick(row, "price")), price_usd=_f(pick(row, "price_usd")), active=_t(pick(row, "status")) != "معطل",
+                        price=_f(pick(row, "price")), price_usd=_f(pick(row, "price_usd")), min_stock=_f(pick(row, "min_stock")), active=_t(pick(row, "status")) != "معطل",
                         added_at=_t(pick(row, "added"))[:16])
             o = existing.get(code)
             if not o and not vals["name"]: errors.append(f"سطر {n}: صنف جديد ({code}) من غير اسم"); continue
@@ -188,7 +188,7 @@ def import_items(path, apply=True):
                 upd += 1
                 if apply:
                     for k, v in vals.items():
-                        if k in ("price", "price_usd") and not v: continue   # ملف مفيهوش السعر: ما نمسحش السعر الموجود
+                        if k in ("price", "price_usd", "min_stock") and not v: continue   # ملف مفيهوش السعر: ما نمسحش السعر الموجود
                         setattr(o, k, v)
             else:
                 new += 1
@@ -496,6 +496,18 @@ def stock_balances(warehouse_id=None, q="", only_nonzero=True):
     return [r[:6] + (r2(r[6]), r2(r[7])) for r in rows]
 
 
+def low_stock() -> list[dict]:
+    """الأصناف اللي ليها «حد طلب» ورصيدها (كل المخازن) أقل منه"""
+    with db.session() as s:
+        bal = (select(StockMove.item_id, func.coalesce(func.sum(StockMove.qty), 0).label("q"), func.coalesce(func.sum(StockMove.boxes), 0).label("b"))
+               .group_by(StockMove.item_id).subquery())
+        rows = s.execute(select(Item.id, Item.code, Item.name, Item.size, Item.sorting, Item.min_stock, func.coalesce(bal.c.q, 0), func.coalesce(bal.c.b, 0))
+                         .outerjoin(bal, bal.c.item_id == Item.id).where(Item.min_stock > 0, Item.active == True))  # noqa
+        out = [dict(id=r[0], code=r[1], name=r[2], size=r[3], sorting=r[4], min=r2(r[5]), qty=r2(r[6]), boxes=r2(r[7]), short=r2(r[5] - r[6]))
+               for r in rows if (r[6] or 0) < r[5]]
+    return sorted(out, key=lambda x: -x["short"])
+
+
 def item_balance(item_id, warehouse_id=None):
     with db.session() as s:
         sel = select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == item_id)
@@ -664,12 +676,15 @@ def eta_counts():
 
 
 # ------------------------------------------------------------------ التقارير
-REPORTS = ["المبيعات اليومية", "المبيعات حسب العميل", "المبيعات حسب الصنف", "المرتجعات", "أرصدة المخزون",
+REPORTS = ["تقرير آخر اليوم (بالوردية)", "تقرير تسليم الوردية", "مقارنة شهرية", "الأصناف الأكتر والأقل مبيعاً", "كشف حساب عميل",
+           "نقص المخزون (تحت حد الطلب)", "المبيعات اليومية", "المبيعات حسب العميل", "المبيعات حسب الصنف", "المرتجعات", "أرصدة المخزون",
            "حركة صنف", "الفاتورة الإلكترونية"]
 
 
 def report(name, d1, d2, warehouse_id=None, item_code=""):
     """بيرجّع (العناوين, الصفوف, سطر الإجمالي أو None)"""
+    from . import reports2
+    if name in reports2.NAMES: return reports2.run(name, d1, d2, warehouse_id, item_code)
     from sqlalchemy.orm import selectinload
     with db.session() as s:
         base = select(Invoice).where(Invoice.date >= d1, Invoice.date <= d2, Invoice.status == "نهائية")

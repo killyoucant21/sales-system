@@ -55,7 +55,7 @@ def test_reports():
     inv = make_invoice(lines=(("P1", 100, 285, 10), ("P2", 10, 45, 0)))
     r = sv.returnable_lines(inv); sv.create_return(inv, {r["lines"][0]["line_id"]: 10}, status="نهائية")
     d = dt.date.today()
-    for name in sv.REPORTS:
+    for name in [n for n in sv.REPORTS if n != "كشف حساب عميل"]:
         head, rows, tot = sv.report(name, d, d, None, "P1")
         assert head and isinstance(rows, list)
     head, rows, tot = sv.report("المبيعات اليومية", d, d)

@@ -510,9 +510,13 @@ class ApprovalPage(QWidget):
         if not ids: theme.info(self, "اختار تصريح أو أكتر"); return
         over = [self.t.item(r, 0).text() for r in range(self.t.rowCount())
                 if self.t.item(r, 0).data(Qt.UserRole) in ids and self.t.item(r, 8).toolTip()]
-        msg = f"اعتماد {len(ids)} تصريح؟" + (f"\n\n⚠ التصاريح دي هتعدّي حد الائتمان: {'، '.join(over)}" if over else "")
+        over_l = cy.over_credit(ids); can_ov = sv.can(self.user, "credit_override")
+        if over_l and not can_ov:
+            theme.warn(self, "مينفعش تتعتمد — بتعدّي حد ائتمان العميل:\n" + "\n".join(f"• {o['number']} — {o['customer']}: الحد {o['limit']:,.2f} والرصيد هيبقى {o['after']:,.2f}" for o in over_l)
+                       + "\n\nاعتمد الباقي من غيرها، أو اطلب من صاحب صلاحية «اعتماد تصريح بيعدّي حد الائتمان».", "حد الائتمان"); return
+        msg = f"اعتماد {len(ids)} تصريح؟" + (f"\n\n⚠ التصاريح دي هتعدّي حد الائتمان (وهتتسجل باسمك): {'، '.join(o['number'] for o in over_l)}" if over_l else "")
         if not theme.ask(self, msg): return
-        n = cy.approve_permits(ids, self.user.username); theme.info(self, f"اتعتمد {n} تصريح — وظهروا عند المخزن للصرف.", "تم"); self.reload()
+        n = cy.approve_permits(ids, self.user.username, override=bool(over_l)); theme.info(self, f"اتعتمد {n} تصريح — وظهروا عند المخزن للصرف.", "تم"); self.reload()
 
     def approve(self): self._approve(cw.selected_ids(self.t))
 

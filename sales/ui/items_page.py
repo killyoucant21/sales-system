@@ -59,8 +59,8 @@ class ItemDialog(QDialog):
                            ("pricing_spec", "مواصفات التسعير"), ("color", "اللون")):
             self.w[key] = QLineEdit(); f.addRow(label, self.w[key])
         for key, label in (("tiles_per_box", "عدد البلاطات في الكرتونة"), ("meters_per_box", "المتر المربع في الكرتونة"), ("price", "سعر المتر (ج.م)"),
-                           ("price_usd", "سعر التصدير للمتر ($)")):
-            sp = QDoubleSpinBox(); sp.setRange(0, 10_000_000); sp.setDecimals(3 if key not in ("price", "price_usd") else 2); self.w[key] = sp; f.addRow(label, sp)
+                           ("price_usd", "سعر التصدير للمتر ($)"), ("min_stock", "حد الطلب (م²) — تنبيه لو الرصيد قل عنه")):
+            sp = QDoubleSpinBox(); sp.setRange(0, 10_000_000); sp.setDecimals(3 if key not in ("price", "price_usd", "min_stock") else 2); self.w[key] = sp; f.addRow(label, sp)
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
         f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
@@ -169,14 +169,15 @@ class ItemsPage(QWidget):
     def template(self):
         from . import import_dialog as imp
         head = ["كود الصنف", "اسم الصنف", "باركود GS1", "المقاس", "الفئة العامة", "النوع", "الفرز", "مواصفات التسعير", "اللون",
-                "البلاطات", "المتر", "السعر", "السعر بالدولار", "الحالة"]
-        ex = [["1010101", "بورسلين ماربل وايت 60×60", "6221234567890", "60×60", "بورسلين", "أرضيات", "أول", "عادي", "أبيض", 4, 1.44, 285, 6.5, "نشط"]]
+                "البلاطات", "المتر", "السعر", "السعر بالدولار", "حد الطلب (م2)", "الحالة"]
+        ex = [["1010101", "بورسلين ماربل وايت 60×60", "6221234567890", "60×60", "بورسلين", "أرضيات", "أول", "عادي", "أبيض", 4, 1.44, 285, 6.5, 500, "نشط"]]
         imp.save_template(self, "دليل الأصناف", head, ex, notes=(
             "كود الصنف إجباري — لو الكود موجود الصنف بيتحدّث، ولو جديد بيتضاف.",
             "الصنف الجديد لازم يبقى ليه اسم.",
             "السعر بالجنيه للمتر، و«السعر بالدولار» ده سعر التصدير للمتر.",
             "لو سبت خانة السعر فاضية، السعر القديم بيفضل زي ما هو (مش بيتمسح).",
             "المتر = السعة المترية للكرتونة (م2).",
+            "«حد الطلب (م2)»: لو رصيد الصنف قل عنه بيظهر تنبيه في الجرس (فاضي = من غير تنبيه).",
             "الحالة: نشط أو معطل."), choices={"الحالة": ["نشط", "معطل"], "الفرز": ["أول", "ثاني", "تجاري", "رابع"]})
 
 class ItemPicker(QDialog):

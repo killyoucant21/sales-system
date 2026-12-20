@@ -78,6 +78,7 @@ class Item(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     added_at: Mapped[str] = mapped_column(String(20), default="")
     price_usd: Mapped[float] = mapped_column(Float, default=0)                # سعر التصدير بالدولار للمتر
+    min_stock: Mapped[float] = mapped_column(Float, default=0)             # حد الطلب بالمتر — تنبيه لما الرصيد يقل عنه (0 = من غير تنبيه)
 
 
 class Invoice(Base):

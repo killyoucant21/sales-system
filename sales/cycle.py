@@ -121,7 +121,31 @@ def instant_approve(permit_id, user_name=""):
         s.commit()
 
 
-def approve_permits(ids, user_name=""):
+def over_credit(ids) -> list[dict]:
+    """التصاريح الآجل اللي هتعدّي حد ائتمان العميل لو اتعتمدت (رصيد العميل + التصاريح المعتمدة اللي لسه متفوترتش + التصريح ده)"""
+    from .services import customer_balance
+    out, extra = [], {}
+    with db.session() as s:
+        ps = list(s.scalars(select(Permit).where(Permit.id.in_(ids), Permit.status == P_PENDING, Permit.payment == "آجل").order_by(Permit.id)))
+        for p in ps:
+            ci = customer_balance(p.customer_id)
+            if not ci["limit"]: continue
+            if p.customer_id not in extra:
+                extra[p.customer_id] = s.scalar(select(func.coalesce(func.sum(Permit.total), 0)).where(
+                    Permit.customer_id == p.customer_id, Permit.status.in_((P_APPROVED, P_PARTIAL)), Permit.payment == "آجل")) or 0
+            after = ci["balance"] + extra[p.customer_id] + (p.total or 0)
+            extra[p.customer_id] += p.total or 0
+            if after > ci["limit"] + 0.01:
+                out.append(dict(id=p.id, number=p.number, customer=ci["name"], limit=ci["limit"], after=round(after, 2)))
+    return out
+
+
+def approve_permits(ids, user_name="", override=False):
+    """override: اللي معاه صلاحية «اعتماد تصريح بيعدّي حد الائتمان» — من غيرها التصاريح اللي بتعدّي الحد مبتتعتمدش"""
+    over = over_credit(ids)
+    if over and not override:
+        raise ValueError("التصاريح دي بتعدّي حد ائتمان العميل ومحتاجة موافقة صاحب الصلاحية:\n"
+                         + "\n".join(f"• {o['number']} — {o['customer']}: الحد {o['limit']:,.2f} والرصيد هيبقى {o['after']:,.2f}" for o in over))
     n = 0
     with db.session() as s:
         for p in s.scalars(select(Permit).where(Permit.id.in_(ids))):
@@ -759,6 +783,7 @@ ALERTS = [
     ("review_cash", "إذون نقدي خرجت ومستنية مراجعة", "مراجعة وفوترة النقدي", "#16A34A", "review"),
     ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
     ("export_invoice", "شحنات تصدير مستنية إذن التسليم والفاتورة", "مراجعة وفوترة التصدير", "#1D4ED8", "invoice"),
+    ("low_stock", "أصناف رصيدها قل عن حد الطلب", "أرصدة المخزون", "#EA580C", "box"),
     ("eta_late", "فواتير نهائية من أيام فاتت لسه متبعتتش للضرائب", "الفواتير الإلكترونية", "#DC2626", "send"),
     ("review_export", "فواتير تصدير خرجت ومستنية مراجعة المالية", "مراجعة التصدير (المالية)", "#0E7490", "review"),
 ]
@@ -786,6 +811,7 @@ def alert_counts():
             "cash_issue": dc(("cash",), D_ISSUED),
             "fix": dc(("local", "cash"), D_FIX),
             "export_invoice": dc(("export",), D_ISSUED),
+            "low_stock": len(__import__("sales.services", fromlist=["x"]).low_stock()),
             "eta_late": s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", Invoice.date < dt.date.today(),
                                                                    or_(Invoice.eta_status.in_(("", "Error")), Invoice.eta_status.is_(None)))) or 0,
             "review_export": s.scalar(select(func.count(Delivery.id)).join(Permit, Delivery.permit_id == Permit.id)

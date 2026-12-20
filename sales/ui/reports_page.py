@@ -20,7 +20,7 @@ class ReportsPage(QWidget):
         bar.addWidget(QLabel("من")); bar.addWidget(self.d1); bar.addWidget(QLabel("إلى")); bar.addWidget(self.d2)
         self.wh = warehouses_combo(); bar.addWidget(self.wh)
         if sv.single_warehouse(): self.wh.hide()
-        self.code = QLineEdit(); self.code.setPlaceholderText("كود الصنف (لحركة صنف / فلتر الأرصدة)"); bar.addWidget(self.code, 1)
+        self.code = QLineEdit(); self.code.setPlaceholderText("كود الصنف (لحركة صنف) — أو كود/اسم العميل (لكشف الحساب)"); bar.addWidget(self.code, 1)
         bar.addWidget(theme.btn("عرض التقرير", "primary", self.run)); v.addLayout(bar)
         bar2 = QHBoxLayout()
         self.t = QTableWidget(0, 0)
