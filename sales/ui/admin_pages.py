@@ -116,13 +116,18 @@ class UsersPage(QWidget):
     def __init__(self, user):
         from . import cycle_widgets as cw
         super().__init__(); v = QVBoxLayout(self); v.addWidget(cw.banner("المستخدمين والصلاحيات", "كل موظف بيدخل باسمه، والأدمن بيحدد كل واحد يقدر يعمل إيه", [], "#334155"))
-        bar = QHBoxLayout(); bar.addWidget(theme.btn("+ مستخدم جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit)); bar.addStretch(); v.addLayout(bar)
+        self.user = user
+        bar = QHBoxLayout(); bar.addWidget(theme.btn("+ مستخدم جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
+        if user.is_admin:
+            self.b_rec = theme.btn("🔑 مفتاح الطوارئ", "", self.recovery_key); bar.addWidget(self.b_rec)
+            self.rec_lbl = theme.hint(""); bar.addWidget(self.rec_lbl)
+        bar.addStretch(); v.addLayout(bar)
         self.t = QTableWidget(0, 5); self.t.setHorizontalHeaderLabels(["المستخدم", "الاسم", "النوع", "الحالة", "إجراءات"]); self.t.verticalHeader().setDefaultSectionSize(36)
         tt.bar_buttons(bar, self, self.t, "المستخدمين")
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
         for i, w in enumerate((160, 220, 120)): self.t.setColumnWidth(i, w)
-        v.addWidget(self.t); self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload()
+        v.addWidget(self.t); self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload(); self._rec_info()
 
     def reload(self):
         with db.session() as s: rows = list(s.scalars(select(User).order_by(User.id)))
@@ -132,6 +137,30 @@ class UsersPage(QWidget):
             for i, val in enumerate((u.full_name, "مدير" if u.is_admin else "مستخدم", "نشط" if u.active else "موقوف"), 1): self.t.setItem(r, i, QTableWidgetItem(val))
         from . import cycle_widgets as cw
         cw.add_actions(self.t, [u.id for u in rows], lambda uid: [("edit", cw.on_row(self.t, uid, self.edit))])
+
+    def _rec_info(self):
+        if not getattr(self, "rec_lbl", None): return
+        from .. import recovery
+        i = recovery.info()
+        self.rec_lbl.setText(f"✓ في مفتاح طوارئ — اتعمل {i['at']} بواسطة {i['by']}" if i["exists"] else "⚠ مفيش مفتاح طوارئ — اعمل واحد")
+        self.rec_lbl.setStyleSheet(f"color:{theme.GREEN if i['exists'] else theme.RED};font-weight:bold")
+
+    def recovery_key(self):
+        from .. import recovery
+        if not theme.ask(self, ("اعمل مفتاح طوارئ جديد؟ المفتاح القديم هيتلغي.\n\n" if recovery.exists() else "اعمل مفتاح طوارئ؟\n\n")
+                         + "المفتاح ده بيرجّع باسورد أي أدمن لو اتنسي. هيظهر مرة واحدة بس — اكتبه على ورقة وشيلها في مكان أمين.\n"
+                         "ماتبعتهوش لحد على الموبايل أو الإيميل أو الشات."): return
+        key = recovery.create(self.user)
+        d = QDialog(self); d.setWindowTitle("مفتاح الطوارئ"); d.setLayoutDirection(Qt.RightToLeft); d.setMinimumWidth(520); v = QVBoxLayout(d)
+        v.addWidget(theme.h2("اكتب المفتاح ده على ورقة دلوقتي"))
+        kl = QLabel(key); kl.setAlignment(Qt.AlignCenter); kl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        kl.setStyleSheet("font-family:Consolas,monospace;font-size:20pt;font-weight:bold;letter-spacing:2px;background:#F1F5F9;border:2px dashed #0F766E;border-radius:12px;padding:16px")
+        v.addWidget(kl)
+        n = QLabel("• مش هيظهر تاني — البرنامج مش حافظه، حافظ نسخة متشفّرة بس.\n• بيشتغل مرة واحدة من شاشة الدخول «نسيت الباسورد؟».\n"
+                   "• لو حد عرفه: اعمل مفتاح جديد فوراً (القديم بيتلغي).\n• ماتصوّرهوش وماتبعتهوش لحد.")
+        n.setWordWrap(True); v.addWidget(n)
+        b = QHBoxLayout(); b.addStretch(); b.addWidget(theme.btn("كتبته — إغلاق", "primary", d.accept)); v.addLayout(b); d.exec()
+        self._rec_info()
 
     def new(self):
         if UserDialog(self).exec(): self.reload()

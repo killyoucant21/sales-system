@@ -49,6 +49,9 @@ class LoginDialog(QDialog):
         f.addStretch()
         ok = theme.btn("إنشاء الحساب والدخول" if self.first else "دخول", "primary", self.go); ok.setDefault(True); ok.setMinimumHeight(46); f.addWidget(ok)
         f.addWidget(theme.btn("خروج", "", self.reject))
+        if not self.first:
+            fg = QLabel("<a href='#'>نسيت الباسورد؟ (مفتاح الطوارئ)</a>"); fg.setAlignment(Qt.AlignCenter); fg.setStyleSheet("background:transparent")
+            fg.linkActivated.connect(lambda *_: self.recover()); f.addWidget(fg)
         h.addWidget(form, 1)
         self.p.returnPressed.connect(self.go); (self.fn if self.first else self.u).setFocus()
 
@@ -62,3 +65,25 @@ class LoginDialog(QDialog):
             self.accept()
         except ValueError as e:
             self.err.setText(str(e))
+
+    def recover(self):
+        from PySide6.QtWidgets import QFormLayout
+        from .. import recovery
+        d = QDialog(self); d.setWindowTitle("مفتاح الطوارئ — رجوع باسورد الأدمن"); d.setLayoutDirection(Qt.RightToLeft); d.setMinimumWidth(460)
+        v = QVBoxLayout(d)
+        hl = QLabel("اكتب مفتاح الطوارئ اللي على الورقة، واسم مستخدم الأدمن، والباسورد الجديد.\nالمفتاح بيشتغل مرة واحدة — بعدها اعمل مفتاح جديد من «المستخدمين والصلاحيات».")
+        hl.setWordWrap(True); v.addWidget(hl)
+        fl = QFormLayout(); k = QLineEdit(); k.setPlaceholderText("XXXXX-XXXXX-XXXXX-XXXXX"); k.setLayoutDirection(Qt.LeftToRight)
+        un = QLineEdit(self.u.text()); p1 = QLineEdit(); p2 = QLineEdit()
+        for w in (p1, p2): w.setEchoMode(QLineEdit.Password)
+        for w in (k, un, p1, p2): w.setMinimumHeight(38)
+        fl.addRow("مفتاح الطوارئ", k); fl.addRow("اسم مستخدم الأدمن", un); fl.addRow("الباسورد الجديد", p1); fl.addRow("تأكيده", p2); v.addLayout(fl)
+        er = QLabel(""); er.setStyleSheet(f"color:{theme.RED}"); er.setWordWrap(True); v.addWidget(er)
+        def go():
+            if p1.text() != p2.text(): er.setText("الباسوردين مش زي بعض"); return
+            try: recovery.reset_admin_password(k.text(), un.text(), p1.text())
+            except ValueError as e: er.setText(str(e)); return
+            theme.info(d, "اتغيّر الباسورد ✓ — ادخل بالباسورد الجديد.\nمفتاح الطوارئ اتلغى: اعمل واحد جديد من «المستخدمين والصلاحيات» واكتبه على ورقة.", "تم")
+            self.u.setText(un.text()); self.p.clear(); d.accept()
+        b = QHBoxLayout(); b.addStretch(); b.addWidget(theme.btn("تغيير الباسورد", "primary", go)); b.addWidget(theme.btn("إلغاء", "", d.reject)); v.addLayout(b)
+        d.exec()
