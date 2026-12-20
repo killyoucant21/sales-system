@@ -120,6 +120,11 @@ def install():
     W(col, "add_payment", "تحصيل من عميل", details=lambda a, r: f"{r} — {a.get('amount')} {a.get('method', 'نقدي')} {a.get('ref', '')}",
       target=lambda a: _cname(a.get("customer_id")))
     W(col, "cancel_payment", "إلغاء إيصال تحصيل", target=lambda a: f"id {a.get('payment_id')}", details=lambda a, r: f"{r} — السبب: {a.get('reason')}")
+    from . import finance as fin
+    W(fin, "add_expense", "تسجيل مصروف", details=lambda a, r: f"{r} — {a.get('category')} {a.get('amount')} {a.get('method', '')}")
+    W(fin, "cancel_expense", "إلغاء مصروف", target=lambda a: f"id {a.get('expense_id')}", details=lambda a, r: a.get("reason"))
+    W(fin, "add_cash", "حركة خزنة", details=lambda a, r: f"{r} — {a.get('direction')} {a.get('amount')} — {a.get('reason', '')}")
+    W(fin, "set_check", "متابعة شيك", target=lambda a: f"id {a.get('payment_id')}", details=lambda a, r: a.get("state"))
     W(ex, "set_rate", "سعر الصرف", user_arg="user", target=lambda a: f"{a.get('rate')} ({a.get('source', 'يدوي')})")
     W(ex, "save_price_rules", "قائمة أسعار التصدير", user_arg="user", details=lambda a, r: f"{len(a.get('rows') or [])} سطر")
 

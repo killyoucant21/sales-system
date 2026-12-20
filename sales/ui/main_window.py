@@ -12,6 +12,7 @@ from .items_page import ItemsPage, ItemsGs1Page
 from .customers_page import CustomersPage
 from .invoices_page import InvoicesPage, InvoiceEditor
 from .collections_page import CollectionsPage
+from .finance_pages import ChecksPage, ExpensesPage, CashboxPage
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
@@ -223,6 +224,7 @@ NAV = [
                           ("إذون تسليم محلي (الأرشيف)", "archive"),
                           ("استعلام منصرف الأصناف بإذون", "search"), ("مراجعة إذون تسليم المبيعات آجل", "review"),
                           ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return"), ("التحصيل من العملاء", "cash")]),
+    ("الخزنة والمصروفات", [("الخزنة", "wallet"), ("المصروفات", "coins"), ("الشيكات", "wallet")]),
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
                           ("إصدار إذن التسليم والفاتورة نقدي", "invoice"), ("مراجعة وفوترة النقدي", "review")]),
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
@@ -265,6 +267,7 @@ class MainWindow(QMainWindow):
                    "إذون تسليم مبيعات محلي": c("warehouse_issue"), "إذون تسليم محلي (الأرشيف)": c("inv_view", "reports"),
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok, "التحصيل من العملاء": c("collections", "collections_cancel", "reports"),
+                   "الخزنة": c("cashbox", "reports"), "المصروفات": c("expenses", "reports"), "الشيكات": c("checks", "collections", "reports"),
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
                    "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
@@ -277,7 +280,7 @@ class MainWindow(QMainWindow):
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
-                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
+                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "الخزنة": CashboxPage, "المصروفات": ExpensesPage, "الشيكات": ChecksPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,

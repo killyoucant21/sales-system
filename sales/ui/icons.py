@@ -32,6 +32,8 @@ P = {
     "truck": '<path d="M1 4h14v12H1zM15 9h4l3 3v4h-7"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/>',
     "gate": '<path d="M3 21V5l9-3 9 3v16"/><path d="M8 21v-8h8v8M3 10h18"/>',
     "review": '<path d="M9 2h6v4H9z"/><path d="M8 4H5v18h14V4h-3"/><path d="M9 14l2 2 4-4"/>',
+    "wallet": '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14h2"/>',
+    "coins": '<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.5 2.7 3 6 3"/><path d="M15 10c3.3 0 6 1.3 6 3s-2.7 3-6 3-6-1.3-6-3"/>',
     "archive": '<path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/>',
     "cash": '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/>',
     "globe": '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',

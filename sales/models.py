@@ -79,6 +79,8 @@ class Item(Base):
     added_at: Mapped[str] = mapped_column(String(20), default="")
     price_usd: Mapped[float] = mapped_column(Float, default=0)                # سعر التصدير بالدولار للمتر
     min_stock: Mapped[float] = mapped_column(Float, default=0)             # حد الطلب بالمتر — تنبيه لما الرصيد يقل عنه (0 = من غير تنبيه)
+    cost: Mapped[float] = mapped_column(Float, default=0)                  # سعر الشراء/التكلفة للمتر (ج.م) — لحساب الربح
+    barcode: Mapped[str] = mapped_column(String(40), default="")           # باركود الصنف (لو مختلف عن الكود/GS1)
 
 
 class Invoice(Base):
@@ -350,6 +352,38 @@ class ImportLog(Base):
     note: Mapped[str] = mapped_column(String(400), default="")
 
 
+class Expense(Base):
+    """مصروفات الشركة — بتخصم من الخزنة لو نقدي"""
+    __tablename__ = "expenses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # EX-1
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    category: Mapped[str] = mapped_column(String(60), default="", index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    method: Mapped[str] = mapped_column(String(20), default="نقدي")                # نقدي / بنك
+    ref: Mapped[str] = mapped_column(String(60), default="")
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)
+    cancel_reason: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class CashMove(Base):
+    """حركة خزنة يدوية: إيداع (منصرف من الخزنة للبنك) أو سحب/إضافة كاش"""
+    __tablename__ = "cash_moves"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # CM-1
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    direction: Mapped[str] = mapped_column(String(10), default="وارد")             # وارد / منصرف
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    reason: Mapped[str] = mapped_column(String(120), default="")
+    ref: Mapped[str] = mapped_column(String(60), default="")
+    status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
 class Payment(Base):
     """التحصيل: فلوس العميل اللي اتحصّلت — بتنزّل رصيده (آجل) وبتظهر في كشف الحساب"""
     __tablename__ = "payments"
@@ -366,6 +400,7 @@ class Payment(Base):
     notes: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)    # مسجل / ملغي
     cancel_reason: Mapped[str] = mapped_column(String(200), default="")
+    check_state: Mapped[str] = mapped_column(String(14), default="")       # للشيكات: تحت التحصيل / محصّل / مرتد
     created_by: Mapped[str] = mapped_column(String(60), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 

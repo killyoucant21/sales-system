@@ -26,7 +26,8 @@ def add_payment(customer_id, amount, user_name="", date=None, method="نقدي",
         if number and s.scalar(select(func.count(Payment.id)).where(Payment.number == number)): raise ValueError(f"رقم الإيصال {number} موجود قبل كده")
         p = Payment(number=number or _next(s), date=date or dt.date.today(), customer_id=c.id, amount=amount,
                     currency="USD" if c.kind == "export" else "EGP", method=method, ref=(ref or "").strip(), bank=(bank or "").strip(),
-                    due_date=due_date, notes=(notes or "").strip(), created_by=user_name)
+                    due_date=due_date, notes=(notes or "").strip(), created_by=user_name,
+                    check_state="تحت التحصيل" if method == "شيك" else "")
         s.add(p); s.commit(); return p.number
 
 

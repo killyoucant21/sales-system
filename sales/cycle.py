@@ -784,6 +784,7 @@ ALERTS = [
     ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
     ("export_invoice", "شحنات تصدير مستنية إذن التسليم والفاتورة", "مراجعة وفوترة التصدير", "#1D4ED8", "invoice"),
     ("low_stock", "أصناف رصيدها قل عن حد الطلب", "أرصدة المخزون", "#EA580C", "box"),
+    ("checks_due", "شيكات قرّب ميعاد استحقاقها", "الشيكات", "#7C3AED", "wallet"),
     ("eta_late", "فواتير نهائية من أيام فاتت لسه متبعتتش للضرائب", "الفواتير الإلكترونية", "#DC2626", "send"),
     ("review_export", "فواتير تصدير خرجت ومستنية مراجعة المالية", "مراجعة التصدير (المالية)", "#0E7490", "review"),
 ]
@@ -812,6 +813,7 @@ def alert_counts():
             "fix": dc(("local", "cash"), D_FIX),
             "export_invoice": dc(("export",), D_ISSUED),
             "low_stock": len(__import__("sales.services", fromlist=["x"]).low_stock()),
+            "checks_due": __import__("sales.finance", fromlist=["x"]).checks_due_alert(),
             "eta_late": s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", Invoice.date < dt.date.today(),
                                                                    or_(Invoice.eta_status.in_(("", "Error")), Invoice.eta_status.is_(None)))) or 0,
             "review_export": s.scalar(select(func.count(Delivery.id)).join(Permit, Delivery.permit_id == Permit.id)
