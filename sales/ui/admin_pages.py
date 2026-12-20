@@ -183,7 +183,7 @@ class SettingsPage(QWidget):
         ImportLogDialog(self).exec()
 
     def save(self):
-        vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value()
+        vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value(); vals["exinv_next"] = self.exnext.value()
         sv.set_settings(vals); theme.info(self, "اتحفظت الإعدادات")
 
     def open_agent(self):

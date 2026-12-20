@@ -30,40 +30,69 @@ def build_doc(inv, s) -> tuple[dict, list]:
     R = rounder(getattr(s, "decimals", 5)); unit = getattr(s, "unit_type", "MTK") or "MTK"
     probs, items = [], []
     t_sales = t_disc = t_net = t_tax = Decimal(0)
+    export = (inv.channel == "export") or ((getattr(inv, "currency", "EGP") or "EGP") != "EGP")
+    cur = (getattr(inv, "currency", "") or "USD") if export else "EGP"; fx = D(getattr(inv, "rate", 1) or 1)
+    if export and fx <= 1: probs.append("فاتورة التصدير مالهاش سعر صرف")
     for l in inv.lines:
         qty, price, pct, rate = D(l.qty), D(l.unit_price), D(l.discount_pct), D(l.vat_rate)
+        sold = price
+        if export: price = R(sold * fx); rate = Decimal(0)
         sales = R(qty * price); disc = R(sales * pct / 100); net = R(sales - disc); tax = R(net * rate / 100)
         gs1 = (l.gs1 or "").strip()
         if not gs1: probs.append(f"الصنف {l.code} مالوش كود GS1")
         it = {"description": " ".join(x for x in (l.description, l.size, l.sorting, l.color) if x) or l.code,
               "itemType": "GS1", "itemCode": gs1, "unitType": unit, "quantity": r5(qty), "internalCode": l.code,
               "salesTotal": sales, "total": R(net + tax), "valueDifference": 0, "totalTaxableFees": 0, "netTotal": net,
-              "itemsDiscount": 0, "unitValue": {"currencySold": "EGP", "amountEGP": R(price)},
+              "itemsDiscount": 0,
+              "unitValue": ({"currencySold": cur, "amountEGP": R(price), "amountSold": r5(sold), "currencyExchangeRate": r5(fx)} if export
+                            else {"currencySold": "EGP", "amountEGP": R(price)}),
               "taxableItems": [{"taxType": "T1", "amount": tax, "subType": "V009" if rate else "V001", "rate": rate}]}
         if disc: it["discount"] = {"rate": pct, "amount": disc}
         items.append(it)
         t_sales += sales; t_disc += disc; t_net += net; t_tax += tax
     if not items: probs.append("مفيش بنود")
     c = inv.customer
-    rtype = (c.receiver_type or "B").upper()
-    rid = (c.tax_id or "").strip()
-    if rtype == "B" and not rid: probs.append(f"العميل {c.name} (شركة) مالوش رقم ضريبي")
-    if rtype == "P" and rid and len(rid) != 14: rtype = "B" if len(rid) == 9 else rtype
-    gov = (c.governorate or "").strip() or s.def_governate
+    if export:
+        # زي فواتير التصدير اللي بتطلع من السيستم: عميل أجنبي F، والعنوان/المدينة = عنوان الوكيل، والدولة بكود ISO
+        cc = ((c.country_code or "").upper() or "XX").replace("LE", "LY")
+        place = (c.address or "").strip() or (c.country or cc)
+        receiver = {"address": {"country": cc, "governate": place, "regionCity": place, "street": place, "buildingNumber": "1"},
+                    "type": "F", "id": (c.tax_id or "").strip() or (c.old_code or "1"), "name": c.name}
+        if not c.country_code: probs.append(f"الوكيل {c.name} مالوش كود دولة")
+    else:
+        rtype = (c.receiver_type or "B").upper()
+        rid = (c.tax_id or "").strip()
+        if rtype == "B" and not rid: probs.append(f"العميل {c.name} (شركة) مالوش رقم ضريبي")
+        if rtype == "P" and rid and len(rid) != 14: rtype = "B" if len(rid) == 9 else rtype
+        gov = (c.governorate or "").strip() or s.def_governate
+        receiver = {"address": {"country": "EG", "governate": gov, "regionCity": gov or s.def_city,
+                                "street": (c.address or "").strip() or s.def_street, "buildingNumber": "1"},
+                    "type": rtype, "id": rid, "name": c.name}
     doc = {"issuer": _issuer(s),
-           "receiver": {"address": {"country": "EG", "governate": gov, "regionCity": gov or s.def_city,
-                                    "street": (c.address or "").strip() or s.def_street, "buildingNumber": "1"},
-                        "type": rtype, "id": rid, "name": c.name},
+           "receiver": receiver,
            "documentType": "C" if inv.kind == "return" else "I", "documentTypeVersion": "1.0",
            "dateTimeIssued": f"{inv.date:%Y-%m-%d}T00:00:00Z", "taxpayerActivityCode": s.activity_code, "internalID": inv.number,
            "invoiceLines": items, "totalDiscountAmount": t_disc, "totalSalesAmount": t_sales, "netAmount": t_net,
            "taxTotals": [{"taxType": "T1", "amount": t_tax}], "totalAmount": t_net + t_tax,
            "extraDiscountAmount": 0, "totalItemsDiscountAmount": 0}
+    po = _delivery_number(inv)
+    if po: doc["purchaseOrderReference"] = po                        # زي السيستم: PO Reference = رقم إذن التسليم De-
     if inv.kind == "return":
         ref = inv.ref_invoice
         if ref is None or not ref.eta_uuid: probs.append("الفاتورة الأصلية مالهاش UUID من المصلحة")
         else: doc["references"] = [ref.eta_uuid]
     return doc, probs
+
+
+def _delivery_number(inv):
+    if not getattr(inv, "delivery_id", None): return ""
+    try:
+        from . import db
+        from .models import Delivery
+        with db.session() as ss:
+            d = ss.get(Delivery, inv.delivery_id); return d.number if d else ""
+    except Exception:
+        return ""
 
 
 def companies():

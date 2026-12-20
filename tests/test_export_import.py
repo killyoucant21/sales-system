@@ -106,9 +106,36 @@ def test_cps_and_export_invoices(fresh):
     assert all(cy.get_permit(p).status == cy.P_DONE for p in pids)
     cy.gate_exit(dids, "gate"); assert cy.cps_list()[0]["status"] == cy.D_OUT
     nums = cy.export_issue_invoices(dids, "boss")
-    assert nums == ["EX-1", "EX-2"] and cy.cps_list()[0]["status"] == cy.D_INVOICED
+    assert nums == ["E-1", "E-2"] and cy.cps_list()[0]["status"] == cy.D_INVOICED
     from sales.models import Invoice
     from sqlalchemy import select
     with db.session() as s:
-        inv = s.scalar(select(Invoice).where(Invoice.number == "EX-1"))
+        inv = s.scalar(select(Invoice).where(Invoice.number == "E-1"))
         assert inv.currency == "USD" and inv.rate == 54.5 and inv.vat == 0 and inv.channel == "export"
+
+
+def test_export_eta_doc(fresh):
+    from sales import services as sv, export_sales as ex, cycle as cy, db, eta_bridge
+    from sales.models import Item, Invoice
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+    sv.seed_export_agents_if_empty(); ex.set_rate(54.5, user="h")
+    with db.session() as s:
+        it = Item(code="روما3", name="روما3", size="50×50", meters_per_box=1.44, price=300, price_usd=2.6, gs1="6221261014542"); s.add(it); s.commit(); iid = it.id
+    sv.add_stock_move(iid, 1, 10000, 7000, kind="رصيد افتتاحي")
+    aid = ex.agents_list("الساجد")[0]["id"]
+    pid = cy.save_permit(dict(customer_id=aid, channel="export", currency="USD", rate=54.5), [dict(code="روما3", boxes=400, unit_price=2.6, vat_rate=0)], "e")
+    cy.instant_approve(pid, "e"); cps, dids = cy.create_cps([pid], "s", car="1", driver="d"); cy.gate_exit(dids, "g")
+    num = cy.export_issue_invoices(dids, "b")[0]
+    from eta.settings import Settings
+    st = Settings(name="x", env="preprod", client_id="c", issuer_rin="200315234", issuer_name="فينيسيا", activity_code="2393")
+    with db.session() as ss:
+        inv = ss.scalar(select(Invoice).where(Invoice.number == num).options(selectinload(Invoice.lines), selectinload(Invoice.customer), selectinload(Invoice.ref_invoice)))
+    doc, probs = eta_bridge.build_doc(inv, st)
+    assert not probs, probs
+    r = doc["receiver"]; assert r["type"] == "F" and r["address"]["country"] == "LY" and r["id"] == "1000413"
+    l = doc["invoiceLines"][0]
+    assert l["unitValue"]["currencySold"] == "USD" and float(l["unitValue"]["amountSold"]) == 2.6 and float(l["unitValue"]["currencyExchangeRate"]) == 54.5
+    assert float(l["unitValue"]["amountEGP"]) == 141.7 and l["taxableItems"][0]["subType"] == "V001" and float(l["taxableItems"][0]["amount"]) == 0
+    assert doc["purchaseOrderReference"].startswith("De-") and doc["internalID"].startswith("E-")
+    assert float(doc["totalAmount"]) == round(576 * 141.7, 2)

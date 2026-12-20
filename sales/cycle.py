@@ -424,8 +424,9 @@ def issue_invoices(ids=None, user_name=""):
             p = d.permit
             if p and p.channel == "export":
                 c = s.get(Setting, "exinv_next") or Setting(key="exinv_next", value="1"); n = int(c.value or 1)
-                while s.scalar(select(func.count(Invoice.id)).where(Invoice.number == f"EX-{n}")): n += 1
-                number = f"EX-{n}"; c.value = str(n + 1); s.merge(c)
+                pre = _pref(s, "exinv_prefix", "E-")
+                while s.scalar(select(func.count(Invoice.id)).where(Invoice.number == f"{pre}{n}")): n += 1
+                number = f"{pre}{n}"; c.value = str(n + 1); s.merge(c)
             else:
                 number, n, cnt = next_number(s); cnt.value = str(n + 1)
             inv = Invoice(number=number, date=dt.date.today(), customer_id=d.customer_id, warehouse_id=d.warehouse_id,
