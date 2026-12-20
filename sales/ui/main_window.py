@@ -244,6 +244,9 @@ class MainWindow(QMainWindow):
                          "QScrollBar::handle:vertical{background:#1E3A5F;border-radius:3px}")
         sl.addWidget(sc, 1)
         aliases = []; self.groups = {}; self.page_group = {}
+        HEAD_COLOR = {"المبيعات المحلية": ("#0D9488", "#5EEAD4"), "المبيعات النقدية": ("#16A34A", "#86EFAC"), "مبيعات التصدير": ("#2563EB", "#93C5FD"),
+                      "المخازن": ("#D97706", "#FCD34D"), "مكتب الأمن": ("#DC2626", "#FCA5A5"), "الضرائب": ("#7C3AED", "#C4B5FD"),
+                      "الإدارة": ("#475569", "#CBD5E1")}
         HEAD_ICON = {"المبيعات المحلية": "invoice", "المبيعات النقدية": "cash", "مبيعات التصدير": "globe", "المخازن": "box",
                      "مكتب الأمن": "gate", "الضرائب": "tax", "الإدارة": "settings"}
         for head, entries in NAV:
@@ -252,15 +255,22 @@ class MainWindow(QMainWindow):
             box = nl
             if head:
                 hb = QPushButton("  " + head); hb.setObjectName("navhead"); hb.setCheckable(True); hb.setLayoutDirection(Qt.RightToLeft)
-                hb.setIcon(icon(HEAD_ICON.get(head, "box"), "#5EEAD4")); hb.setIconSize(QSize(18, 18)); hb.setCursor(Qt.PointingHandCursor)
+                col, light = HEAD_COLOR.get(head, ("#0D9488", "#5EEAD4"))
+                hb.setIcon(icon(HEAD_ICON.get(head, "box"), light)); hb.setIconSize(QSize(18, 18)); hb.setCursor(Qt.PointingHandCursor)
+                hb.setStyleSheet(f"QPushButton#navhead{{border-right:4px solid {col}}} QPushButton#navhead:hover{{border-color:{col};border-right:4px solid {col}}}"
+                                 f"QPushButton#navhead:checked{{background:{col};border:1px solid {light};border-right:4px solid {light};color:white}}")
                 nl.addWidget(hb)
-                body = QFrame(); body.setObjectName("navbody"); box = QVBoxLayout(body); box.setContentsMargins(10, 2, 0, 6); box.setSpacing(1)
+                body = QFrame(); body.setObjectName("navbody"); body.setStyleSheet(f"QFrame#navbody{{border-right:2px solid {col}}}"); box = QVBoxLayout(body); box.setContentsMargins(10, 2, 0, 6); box.setSpacing(1)
                 nl.addWidget(body); body.setVisible(False); self.groups[head] = (hb, body)
                 hb.toggled.connect(lambda on, h=head: self.open_group(h, on))
             for e in shown:
                 name, ic = e[0], e[1]; target = e[2] if len(e) > 2 else None
                 b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(17, 17)); b.setLayoutDirection(Qt.RightToLeft)
-                if head: b.setObjectName("navsub")
+                if head:
+                    b.setObjectName("navsub")
+                    rgb = ",".join(str(int(col[i:i + 2], 16)) for i in (1, 3, 5))
+                    b.setStyleSheet(f"QPushButton#navsub:checked{{background:rgba({rgb},0.30);color:{light};border-right:3px solid {light};font-weight:bold}}"
+                                    f"QPushButton#navsub:hover{{background:rgba({rgb},0.15)}}")
                 box.addWidget(b)
                 if head: self.page_group[name] = head
                 if target and target.startswith("@"):                 # زرار أمر (مش صفحة)
