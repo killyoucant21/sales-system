@@ -45,4 +45,5 @@ pg = w.stack.currentWidget(); pg.tabs.setCurrentIndex(1); app.processEvents(); w
 shot("اعتماد خروج الشحنات", "a4_security_actions")
 w.go("مراجعة وفوترة النقدي"); app.processEvents(); pg = w.stack.currentWidget(); pg.st.setCurrentIndex(3); app.processEvents()
 w.grab().save(f"{out}/a5_review_actions.png")
+w.go("فواتير المبيعات المحلية"); app.processEvents(); w.grab().save(f"{out}/a6_invoices.png")
 print("ok")

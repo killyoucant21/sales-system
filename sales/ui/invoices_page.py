@@ -435,10 +435,10 @@ class InvoicesPage(QWidget):
         v = QVBoxLayout(self); v.addWidget(theme.title("فواتير المبيعات"))
         bar = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث: رقم الفاتورة / اسم العميل"); bar.addWidget(self.q, 1)
+        from . import cycle_widgets as cw
         today = QDate.currentDate()
-        self.d1 = QDateEdit(QDate(today.year(), today.month(), 1)); self.d2 = QDateEdit(today)
-        for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd")
-        bar.addWidget(QLabel("من")); bar.addWidget(self.d1); bar.addWidget(QLabel("إلى")); bar.addWidget(self.d2)
+        self.dr = cw.DateRange(today.day() - 1); bar.addWidget(self.dr)          # من أول الشهر + أزرار أمس/السابق/التالي
+        self.d1, self.d2 = self.dr.d1, self.dr.d2
         self.st = QComboBox(); self.st.addItems(["كل الحالات", "مسودة", "نهائية", "ملغاة"]); bar.addWidget(self.st)
         v.addLayout(bar)
         bar2 = QHBoxLayout()
@@ -457,7 +457,7 @@ class InvoicesPage(QWidget):
         bar3.addWidget(theme.btn("تصدير الفاتورة Excel", "excel", self.export_one))
         bar3.addWidget(theme.btn("تصدير كل الظاهر Excel (بالبنود)", "excel", self.export_all))
         bar3.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, "فواتير المبيعات",
-                                                                          f"من {self.d1.date().toString('yyyy-MM-dd')} إلى {self.d2.date().toString('yyyy-MM-dd')}")))
+                                                                          self.dr.text())))
         bar3.addStretch(); v.addLayout(bar3)
         self.t = QTableWidget(0, 9); self.t.setHorizontalHeaderLabels(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب", "إجراءات"])
         self.t.verticalHeader().setDefaultSectionSize(36)
@@ -467,13 +467,15 @@ class InvoicesPage(QWidget):
         for i, w in enumerate((130, 100, 300, 70, 80, 140, 120)): self.t.setColumnWidth(i, w)
         v.addWidget(self.t)
         for w in (self.q,): w.textChanged.connect(self.reload)
-        self.st.currentIndexChanged.connect(self.reload); self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload)
+        self.st.currentIndexChanged.connect(self.reload); self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload); self.dr.all.toggled.connect(self.reload)
         self.t.doubleClicked.connect(lambda *_: self.open()); self.reload()
 
     def reload(self, *_):
         q = self.q.text().strip()
         with db.session() as s:
-            sel = select(Invoice).options(joinedload(Invoice.customer)).where(Invoice.kind == self.KIND, Invoice.date >= self.d1.date().toPython(), Invoice.date <= self.d2.date().toPython())
+            a, b = self.dr.range()
+            sel = select(Invoice).options(joinedload(Invoice.customer)).where(Invoice.kind == self.KIND)
+            if a: sel = sel.where(Invoice.date >= a, Invoice.date <= b)
             if self.st.currentIndex() > 0: sel = sel.where(Invoice.status == self.st.currentText())
             if q: sel = sel.join(Customer).where((Invoice.number.contains(q)) | (Customer.name.contains(q)))
             rows = list(s.scalars(sel.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(3000)))

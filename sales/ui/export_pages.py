@@ -350,7 +350,7 @@ class ExportWarehousePage(QWidget):
         i = self.view.currentIndex(); self.b_cps.setVisible(i == 0)
         if i == 0:
             rows = [r for r in cy.permits_list(None, None, "", self.q.text(), "export", statuses=[cy.P_APPROVED, cy.P_PARTIAL])]
-            head = ["رقم التصريح", "التاريخ", "كود", "العميل الدولي", "الدولة", "نوع التصريح", "الكراتين", "الأمتار م2", "القيمة ($)", "الحالة", "اعتمده"]
+            head = ["رقم التصريح", "التاريخ", "كود", "العميل الدولي", "الدولة", "نوع التصريح", "الكراتين", "الأمتار م2", "القيمة ($)", "الحالة", "اعتمده", "إجراءات"]
             cols = [("number", "b"), ("date", "d"), ("agent_code", ""), ("customer", "r"), ("country", ""), ("sale_type", ""), ("boxes", "n"),
                     ("meters", "n"), (lambda r: f"$ {r['total']:,.2f}", ""), ("status", "s"), ("approved_by", "")]
             widths = (100, 95, 80, 260, 90, 140, 80, 90, 110, 130)
@@ -359,15 +359,21 @@ class ExportWarehousePage(QWidget):
             rows = cy.cps_list(q=self.q.text(), status=st or "")
             if i == 2: rows = [r for r in cy.cps_list(q=self.q.text()) if r["status"] in (cy.D_OUT, cy.D_INVOICED)]
             head = ["إذن المخزن (CPS)", "التاريخ", "التصاريح", "إذون التسليم", "العملاء", "الدولة", "العربية / المقطورة", "السائق والمندوب",
-                    "الكراتين", "الأمتار م2", "القيمة ($)", "الحالة", "خروج", "الفواتير"]
+                    "الكراتين", "الأمتار م2", "القيمة ($)", "الحالة", "خروج", "الفواتير", "إجراءات"]
             cols = [("cps", "b"), ("date", "d"), ("permits_txt", ""), (lambda r: " / ".join(r["deliveries"]), ""), ("customers_txt", "r"), ("country", ""),
                     (lambda r: f"{r['car']} / {r['trailer']}" if r["trailer"] else r["car"], ""), (lambda r: " — ".join(x for x in (r["driver"], r["rep"]) if x), ""),
                     ("boxes", "n"), ("meters", "n"), (lambda r: f"$ {r['total']:,.2f}", ""), ("status", "s"), ("exit_at", "t"), (lambda r: " / ".join(r["invoices"]), "")]
             widths = (110, 95, 140, 140, 220, 90, 140, 160, 75, 85, 110, 130, 130)
         self.rows = rows
-        self.t.clear(); self.t.setColumnCount(len(head)); self.t.setHorizontalHeaderLabels(head)
+        self.t.clear(); self.t.setRowCount(0); self.t.setColumnCount(len(head)); self.t.setHorizontalHeaderLabels(head)
         for k, w in enumerate(widths): self.t.setColumnWidth(k, w)
         cw.fill(self.t, rows, cols)
+        if i == 0:
+            from .permits_page import PermitEditor, print_permit
+            cw.add_actions(self.t, rows, lambda r: [("view", lambda: PermitEditor(self.user, r["id"], self, "export", readonly=True).exec()),
+                                                    ("print", lambda: print_permit(self, r["id"]))])
+        else:
+            cw.add_actions(self.t, rows, lambda r: [("print", lambda: print_cps(self, r))])
         allc = cy.cps_list(); ready = cy.permits_list(None, None, "", "", "export", statuses=[cy.P_APPROVED, cy.P_PARTIAL])
         today = [g for g in allc if g["date"] == dt.date.today()]
         self.k.set([("تصاريح تصدير جاهزة للصرف", len(ready), theme.AMBER), ("إذون CPS النهارده", len(today), "#2563EB"),
