@@ -48,7 +48,8 @@ class PaymentDialog(QDialog):
         cid = self.cust.currentData()
         if not cid: self.bal.setText("—"); return
         ci = sv.customer_balance(cid); cur = "$" if "(وكيل تصدير" in self.cust.currentText() else "ج.م"
-        self.bal.setText(f"{ci['balance']:,.2f} {cur}" + (f"   (حد الائتمان {ci['limit']:,.2f})" if ci["limit"] else ""))
+        b = ci["balance"]
+        self.bal.setText((f"عليه {b:,.2f} {cur}" if b >= 0 else f"ليه رصيد دائن {abs(b):,.2f} {cur}") + (f"   (حد الائتمان {ci['limit']:,.2f})" if ci["limit"] else ""))
 
     def save(self, prn):
         cid = self.cust.currentData()
