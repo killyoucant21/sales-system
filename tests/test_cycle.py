@@ -111,3 +111,15 @@ def test_alert_counts(tmp_path):
     c = cy.alert_counts(); assert set(c) == {k for k, *_ in cy.ALERTS} and not any(c.values())
     assert cy.alerts() == []
     assert cy.alerts(visible_pages=set()) == []
+
+
+def test_eta_target_and_dashboard(tmp_path):
+    import pytest
+    from sales import db, services as sv
+    db.init("sqlite:///" + str(tmp_path / "eta.db"))
+    assert sv.eta_target()["env"] == "preprod"
+    sv.create_user("clerk", "1234", full_name="موظف"); u = sv.login("clerk", "1234")
+    with pytest.raises(PermissionError): sv.set_eta_target("فينيسيا", "prod", u)
+    sv.set_eta_target("فاروق مصطفى محمد", "preprod", u)
+    assert sv.eta_target() == dict(company="فاروق مصطفى محمد", env="preprod")
+    k = sv.eta_dashboard("preprod"); assert k["today_total"] == 0 and k["pending"] == 0 and k["rejected"] == 0

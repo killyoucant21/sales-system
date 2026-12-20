@@ -21,6 +21,11 @@ def account_box():
     comp = QComboBox(); env = QComboBox(); env.addItem("تجريبي (preprod)", "preprod"); env.addItem("فعلي (prod)", "prod")
     try: comp.addItems(eta_bridge.companies())
     except Exception: pass
+    try:
+        t = sv.eta_target()
+        if t["company"]: comp.setCurrentText(t["company"])
+        env.setCurrentIndex(max(0, env.findData(t["env"])))
+    except Exception: pass
     return comp, env
 
 
@@ -47,7 +52,9 @@ class EtaPage(QWidget):
         v = QVBoxLayout(self); v.setContentsMargins(28, 22, 28, 22); v.setSpacing(14)
         from . import cycle_widgets as cw
         v.addWidget(cw.banner("الفواتير الإلكترونية", "متابعة كل الفواتير والمرتجعات عند مصلحة الضرائب، والإرسال من ملفات Excel زي البرنامج القديم", [], "#5B21B6"))
-        self.kpi = QGridLayout(); self.kpi.setSpacing(14); v.addLayout(self.kpi)
+        v.addWidget(self.build_target())
+        self.kpi = QGridLayout(); self.kpi.setSpacing(12); v.addLayout(self.kpi)
+        v.addWidget(self.build_legend())
         self.tabs = QTabWidget(); self.tabs.setStyleSheet(
             "QTabWidget::pane{border:1px solid #E2E8F0;border-radius:14px;background:white;top:-1px}"
             "QTabBar::tab{background:transparent;padding:10px 22px;font-weight:600;color:#64748B;border:none}"
@@ -84,7 +91,7 @@ class EtaPage(QWidget):
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False); self.t.verticalHeader().setDefaultSectionSize(42)
         self.t.setAlternatingRowColors(True); self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        for i, wd in enumerate((100, 70, 95, 0, 110, 120, 140, 70, 230, 260)):
+        for i, wd in enumerate((90, 70, 95, 0, 110, 110, 180, 70, 170, 260)):
             if wd: self.t.setColumnWidth(i, wd)
         v.addWidget(self.t, 1)
         self.sum = theme.hint(""); v.addWidget(self.sum)
@@ -92,19 +99,83 @@ class EtaPage(QWidget):
         self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload)
         return w
 
-    def kpi_card(self, col, title, value, tint, color, ic):
-        f, l = theme.card(); h = QHBoxLayout(); b = QLabel(); b.setFixedSize(40, 40); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 22))
+    # ---------- اختيار الشركة والبيئة (تجريبي / فعلي)
+    def build_target(self):
+        from PySide6.QtWidgets import QFrame, QPushButton, QButtonGroup
+        f = QFrame(); f.setObjectName("target"); h = QHBoxLayout(f); h.setContentsMargins(16, 10, 16, 10); h.setSpacing(10)
+        a = QLabel("الإرسال رايح على:"); a.setStyleSheet("font-weight:bold;font-size:11pt;background:transparent"); h.addWidget(a)
+        h.addWidget(QLabel("الشركة")); self.t_comp = QComboBox(); self.t_comp.setMinimumWidth(240)
+        try: self.t_comp.addItems(eta_bridge.companies())
+        except Exception: pass
+        h.addWidget(self.t_comp)
+        h.addSpacing(10); h.addWidget(QLabel("البيئة"))
+        self.envg = QButtonGroup(self); self.envb = {}
+        for key, text, ic, col in (("preprod", "  تجريبي", "flask", "#B45309"), ("prod", "  فعلي", "send", "#B91C1C")):
+            b = QPushButton(text); b.setCheckable(True); b.setCursor(Qt.PointingHandCursor); b.setIcon(icon(ic, col, 18)); b.setMinimumHeight(38); b.setMinimumWidth(120)
+            b.setStyleSheet(f"QPushButton{{background:white;border:2px solid #CBD5E1;border-radius:10px;font-weight:bold;color:#334155;padding:0 14px}}"
+                            f"QPushButton:checked{{background:{col};border-color:{col};color:white}}")
+            self.envg.addButton(b); self.envb[key] = b; h.addWidget(b)
+        self.t_note = QLabel(""); self.t_note.setStyleSheet("background:transparent;font-weight:600"); h.addWidget(self.t_note, 1)
+        t = sv.eta_target()
+        if t["company"]: self.t_comp.setCurrentText(t["company"])
+        self.envb.get(t["env"], self.envb["preprod"]).setChecked(True); self._paint_target(f)
+        self.t_frame = f
+        self.envb["preprod"].clicked.connect(lambda: self.set_target("preprod")); self.envb["prod"].clicked.connect(lambda: self.set_target("prod"))
+        self.t_comp.currentIndexChanged.connect(lambda *_: self.set_target(self.env_now(), quiet=True))
+        return f
+
+    def env_now(self):
+        return "prod" if self.envb["prod"].isChecked() else "preprod"
+
+    def _paint_target(self, f=None):
+        f = f or self.t_frame; prod = self.env_now() == "prod"
+        f.setStyleSheet("QFrame#target{background:%s;border:2px solid %s;border-radius:14px}" % (("#FEF2F2", "#FCA5A5") if prod else ("#FFFBEB", "#FCD34D")))
+        self.t_note.setText("🔴 فعلي — الفواتير بتتبعت رسمي لمصلحة الضرائب" if prod else "🧪 تجريبي — للتجربة بس، مش بتتحسب عند المصلحة")
+        self.t_note.setStyleSheet(f"background:transparent;font-weight:bold;color:{'#B91C1C' if prod else '#B45309'}")
+
+    def set_target(self, env, quiet=False):
+        old = sv.eta_target()
+        if env == "prod" and old["env"] != "prod" and not quiet:
+            if not theme.ask(self, f"تحويل الإرسال لـ «فعلي» على شركة «{self.t_comp.currentText()}»؟\n\nأي فاتورة هتتبعت من دلوقتي هتروح رسمي لمصلحة الضرائب."):
+                self.envb[old["env"]].setChecked(True); return
+        try: sv.set_eta_target(self.t_comp.currentText(), env, self.user)
+        except PermissionError as e:
+            theme.warn(self, str(e)); self.envb[old["env"]].setChecked(True); return
+        self._paint_target(); self.reload()
+
+    # ---------- دليل ألوان الحالات
+    def build_legend(self):
+        from PySide6.QtWidgets import QFrame
+        f = QFrame(); f.setObjectName("legend"); f.setStyleSheet("QFrame#legend{background:white;border:1px solid #E2E8F0;border-radius:12px}")
+        h = QHBoxLayout(f); h.setContentsMargins(14, 8, 14, 8); h.setSpacing(18)
+        a = QLabel("دليل الألوان:"); a.setStyleSheet("font-weight:bold;color:#334155"); h.addWidget(a)
+        for st, desc in (("Valid", "معتمدة عند المصلحة"), ("Submitted", "اتبعتت ومستنية رد المصلحة"), ("Invalid", "فيها مشكلة — شوف «ملاحظات الرد»"),
+                         ("", "لسه متبعتتش"), ("في الانتظار", "الوسيط هيبعتها")):
+            h.addWidget(theme.pill(st)); d = QLabel(desc); d.setStyleSheet("color:#64748B;font-size:9pt"); h.addWidget(d)
+        h.addStretch(); return f
+
+    def kpi_card(self, idx, title, value, tint, color, ic, sub=""):
+        f, l = theme.card(); h = QHBoxLayout(); b = QLabel(); b.setFixedSize(42, 42); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 22))
         b.setStyleSheet(f"background:{tint};border-radius:11px"); h.addWidget(b)
-        c = QVBoxLayout(); c.setSpacing(0); a = QLabel(title); a.setStyleSheet("color:#475569"); n = QLabel(value); n.setStyleSheet("font-size:18pt;font-weight:bold")
-        c.addWidget(a); c.addWidget(n); h.addLayout(c, 1); l.addLayout(h); self.kpi.addWidget(f, 0, col)
+        c = QVBoxLayout(); c.setSpacing(0); a = QLabel(title); a.setStyleSheet("color:#475569"); n = QLabel(value); n.setStyleSheet(f"font-size:19pt;font-weight:bold;color:{color}")
+        c.addWidget(a); c.addWidget(n)
+        if sub: s_ = QLabel(sub); s_.setStyleSheet("color:#94A3B8;font-size:8.5pt"); c.addWidget(s_)
+        h.addLayout(c, 1); l.addLayout(h); self.kpi.addWidget(f, idx // 4, idx % 4)
 
     def reload(self, *_):
-        while self.kpi.count(): self.kpi.takeAt(0).widget().deleteLater()
-        c = sv.eta_counts()
-        self.kpi_card(0, "مقبولة (Valid)", str(c.get("Valid", 0)), "#D1FAE5", "#047857", "check")
-        self.kpi_card(1, "مستلمة (Submitted)", str(c.get("Submitted", 0)), "#DBEAFE", "#1D4ED8", "tax")
-        self.kpi_card(2, "في الانتظار", str(c.get(sv.ETA_QUEUED, 0) + c.get("جاري الإرسال", 0)), "#FEF3C7", "#B45309", "send")
-        self.kpi_card(3, "مرفوضة", str(c.get("Invalid", 0) + c.get("Rejected", 0) + c.get("Error", 0)), "#FEE2E2", "#B91C1C", "return")
+        while self.kpi.count():
+            wd = self.kpi.takeAt(0).widget()
+            if wd: wd.hide(); wd.setParent(None); wd.deleteLater()
+        env = self.env_now() if hasattr(self, "envb") else "preprod"; envt = "فعلي" if env == "prod" else "تجريبي"
+        k = sv.eta_dashboard(env)
+        self.kpi_card(0, "اتبعت النهارده", str(k["sent_today"]), "#EDE9FE", "#6D28D9", "send", f"على {envt}")
+        self.kpi_card(1, "إجمالي فواتير النهارده", str(k["today_total"]), "#E0F2FE", "#0369A1", "invoice", f"{k['today_value']:,.2f} ج.م")
+        self.kpi_card(2, "فواتير مبيعات محلي (النهارده)", str(k["today_local"]), "#CCFBF1", "#0F766E", "invoice")
+        self.kpi_card(3, "فواتير تصدير (النهارده)", str(k["today_export"]), "#DBEAFE", "#1D4ED8", "globe")
+        self.kpi_card(4, "تم الإرسال", str(k["sent"]), "#DBEAFE", "#1D4ED8", "plane", f"منهم {k['submitted']} جاري المراجعة — {envt}")
+        self.kpi_card(5, "في انتظار الإرسال", str(k["pending"]), "#FEF3C7", "#B45309", "hourglass", "لم تُرسل + في الطابور")
+        self.kpi_card(6, "مقبولة (Valid)", str(k["valid"]), "#D1FAE5", "#047857", "check", f"على {envt}")
+        self.kpi_card(7, "مرفوضة / أخطاء", str(k["rejected"]), "#FEE2E2", "#B91C1C", "x", "شوف «ملاحظات الرد»")
         if not hasattr(self, "t"): return
         st = self.st.currentText(); st = "" if st == "كل الحالات" else st
         rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), st, self.kind.currentData(), self.q.text().strip())

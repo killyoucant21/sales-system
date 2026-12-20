@@ -168,8 +168,21 @@ class AgentWindow(QMainWindow):
         if theme.ask(self, "أحفظ الباسورد على الجهاز ده عشان الوسيط يشتغل لوحده من غير ما يسأل؟"): s.pin = pw; s.save(); self.show_account()
         return pw
 
+    def follow_target(self):
+        """الوسيط بيمشي على الشركة والبيئة اللي اتحددت من صفحة «الفواتير الإلكترونية»"""
+        try: t = sv.eta_target()
+        except Exception: return
+        changed = False
+        if t["company"] and t["company"] != self.company.currentText() and self.company.findText(t["company"]) >= 0:
+            self.company.setCurrentText(t["company"]); changed = True
+        if t["env"] != self.env.currentData():
+            self.env.setCurrentIndex(max(0, self.env.findData(t["env"]))); changed = True
+        if changed:
+            self.log(f"اتغيّر الإرسال من البرنامج: {self.company.currentText()} — {ENV_AR.get(self.env.currentData())}")
+
     def tick(self):
         if self.worker and self.worker.isRunning(): return
+        self.follow_target()
         try: pending = sv.eta_counts().get(sv.ETA_QUEUED, 0) + sv.eta_counts().get("Submitted", 0)
         except Exception as e: self.log(f"مش قادر أوصل لقاعدة البيانات: {e}"); return
         self.set_state()

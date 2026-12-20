@@ -121,17 +121,19 @@ def h2(text):
     l = QLabel(text); l.setObjectName("h2"); return l
 
 
-PILL = {"Valid": ("مقبولة", "#D1FAE5", "#047857"), "Submitted": ("مستلمة", "#DBEAFE", "#1D4ED8"),
-        "في الانتظار": ("قيد الإرسال", "#FEF3C7", "#B45309"), "جاري الإرسال": ("جاري الإرسال", "#FEF3C7", "#B45309"),
-        "Invalid": ("مرفوضة", "#FEE2E2", "#B91C1C"), "Rejected": ("مرفوضة", "#FEE2E2", "#B91C1C"), "Error": ("خطأ", "#FEE2E2", "#B91C1C"),
-        "": ("لم ترسل", "#F1F5F9", "#475569"),
+# حالات الضرائب: ✓ مقبولة (أخضر) — ✈ جاري المراجعة (أزرق) — ✗ مرفوضة (أحمر) — ⏳ لم تُرسل (رمادي) / في طابور الإرسال (برتقالي)
+PILL = {"Valid": ("✓ مقبولة وصالحة", "#D1FAE5", "#047857"), "Submitted": ("✈ جاري المراجعة", "#DBEAFE", "#1D4ED8"),
+        "في الانتظار": ("⏳ في طابور الإرسال", "#FEF3C7", "#B45309"), "جاري الإرسال": ("⏳ جاري الإرسال", "#FEF3C7", "#B45309"),
+        "Invalid": ("✗ غير صالحة", "#FEE2E2", "#B91C1C"), "Rejected": ("✗ مرفوضة", "#FEE2E2", "#B91C1C"), "Error": ("✗ خطأ", "#FEE2E2", "#B91C1C"),
+        "": ("⏳ لم تُرسل بعد", "#F1F5F9", "#475569"),
         "مسودة": ("مسودة", "#F1F5F9", "#475569"), "نهائية": ("نهائية", "#CCFBF1", "#115E59"), "ملغاة": ("ملغاة", "#FEE2E2", "#B91C1C")}
 
 
 def pill(status):
     """شارة ملونة لحالة الفاتورة / الضرائب"""
     text, bg, fg = PILL.get(status or "", (status, "#F1F5F9", "#475569"))
-    l = QLabel(f"● {text}"); l.setAlignment(Qt.AlignCenter)
+    mark = "" if text[:1] in "✓✈✗⏳" else "● "
+    l = QLabel(f"{mark}{text}"); l.setAlignment(Qt.AlignCenter)
     l.setStyleSheet(f"background:{bg};color:{fg};border-radius:11px;padding:3px 12px;font-size:9pt;font-weight:bold;")
     from PySide6.QtWidgets import QWidget, QHBoxLayout
     w = QWidget(); w.setStyleSheet("background:transparent"); h = QHBoxLayout(w); h.setContentsMargins(6, 3, 6, 3); h.addWidget(l); h.addStretch()

@@ -583,6 +583,42 @@ def queue_eta(invoice_ids):
     return dict(queued=ok, errors=errors)
 
 
+ETA_REJECTED = ("Invalid", "Rejected", "Error")
+
+
+def eta_target() -> dict:
+    """الشركة والبيئة اللي الإرسال رايح عليها (بيتحدد من صفحة «الفواتير الإلكترونية» ووسيط التوقيع بيمشي عليه)"""
+    return dict(company=get_setting("eta_target_company", ""), env=get_setting("eta_target_env", "preprod") or "preprod")
+
+
+def set_eta_target(company: str, env: str, user=None):
+    if env not in ("preprod", "prod"): raise ValueError("البيئة لازم تجريبي أو فعلي")
+    if env == "prod" and user is not None and not can(user, "eta_live"):
+        raise PermissionError("مالكش صلاحية الإرسال الفعلي — اسأل مدير النظام")
+    set_settings({"eta_target_company": company or "", "eta_target_env": env})
+
+
+def eta_dashboard(env: str, day=None) -> dict:
+    """أرقام صفحة الفواتير الإلكترونية: النهارده + الحالات على البيئة المختارة"""
+    day = day or dt.date.today()
+    start = dt.datetime.combine(day, dt.time()); end = start + dt.timedelta(days=1)
+    with db.session() as s:
+        cnt = lambda *w: s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", *w)) or 0
+        today = (Invoice.date == day)
+        return dict(
+            sent_today=cnt(Invoice.eta_sent_at >= start, Invoice.eta_sent_at < end, Invoice.eta_env == env),
+            today_total=cnt(today),
+            today_value=float(s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(Invoice.status == "نهائية", today, Invoice.kind == "sale")) or 0),
+            today_local=cnt(today, Invoice.kind == "sale", Invoice.currency != "USD"),
+            today_export=cnt(today, Invoice.kind == "sale", Invoice.currency == "USD"),
+            sent=cnt(Invoice.eta_env == env, Invoice.eta_status.in_(["Submitted", "Valid"])),
+            submitted=cnt(Invoice.eta_env == env, Invoice.eta_status == "Submitted"),
+            pending=cnt(Invoice.eta_status.in_(["", ETA_QUEUED, "جاري الإرسال"])),
+            valid=cnt(Invoice.eta_env == env, Invoice.eta_status == "Valid"),
+            rejected=cnt(Invoice.eta_status.in_(ETA_REJECTED)),
+        )
+
+
 def eta_counts():
     with db.session() as s:
         return dict(s.execute(select(Invoice.eta_status, func.count(Invoice.id)).where(Invoice.eta_status != "")
