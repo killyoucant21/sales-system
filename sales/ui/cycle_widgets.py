@@ -174,7 +174,8 @@ class DateRange(QWidget):
         return "كل التواريخ" if a is None else (f"يوم {a}" if a == b else f"من {a} إلى {b}")
 
 
-ACTION_STYLE = {"view": ("eye", "#0284C7", "معاينة"), "edit": ("edit", "#D97706", "تعديل"), "print": ("print", "#475569", "طباعة")}
+ACTION_STYLE = {"view": ("eye", "#0284C7", "معاينة"), "edit": ("edit", "#D97706", "تعديل"), "print": ("print", "#475569", "طباعة"),
+                "box": ("box", "#0F766E", "طباعة بيان التعبئة (Packing List)")}
 
 
 def action_buttons(actions):
@@ -201,6 +202,7 @@ def add_actions(t, rows, make, id_key="id"):
         hh.setStretchLastSection(False); t.setColumnWidth(col, 124)
         if col > 0: hh.setSectionResizeMode(col - 1, QHeaderView.Stretch)
         t._act_col = col
+    if rows: t.setColumnWidth(col, max(124, 38 * len([a for a in make(rows[0]) if a[1] is not None]) + 16))
     for r, row in enumerate(rows):
         t.setCellWidget(r, col, action_buttons(make(row)))
 

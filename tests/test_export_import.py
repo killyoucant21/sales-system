@@ -199,3 +199,32 @@ def test_export_only_first_second(fresh):
         ag = s.scalar(select(Customer).where(Customer.kind == "export"))
     with pytest.raises(ValueError):
         cy.save_permit(dict(customer_id=ag.id, channel="export", currency="USD", rate=54.5), [dict(code=bad.code, boxes=10)], "x")
+
+
+def test_shipping_and_packing(tmp_path):
+    import os, tempfile
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from sales import db, services as sv, cycle as cy, export_sales as ex
+    db.init("sqlite:///" + str(tmp_path / "s.db"))
+    sv.seed_items_if_empty(); sv.seed_export_agents_if_empty(); ex.set_rate(54.4, None, "t")
+    from sqlalchemy import select
+    from sales.models import Item, Customer
+    with db.session() as s:
+        it = s.scalar(select(Item).where(Item.meters_per_box > 0, Item.sorting == "أول"))
+        ag = s.scalar(select(Customer).where(Customer.kind == "export"))
+    sv.add_stock_move(it.id, 1, 9000, 6000, kind="رصيد")
+    pe = cy.save_permit(dict(customer_id=ag.id, channel="export", currency="USD", rate=54.4), [dict(code=it.code, boxes=100, unit_price=2.6, vat_rate=0)], "t")
+    cy.instant_approve(pe, "t"); _, dids = cy.create_cps([pe], "t", car="x", driver="y", country="السودان")
+    cy.save_shipping(dids[0], dict(container="عدد 1 سياره برى", gross_weight="74.000", pallets="68"))
+    assert cy.shipping(dids[0])["pallets"] == "68"
+    cy.export_issue_invoices(dids, "t")
+    from sales.ui.print_invoice import invoice_html
+    d = cy.get_delivery(dids[0])
+    h = invoice_html(d.invoice_id); p = invoice_html(d.invoice_id, packing=True)
+    assert "F.O.B" in h and "68" in h and "صناعة مصرية" in h and "سعر المتر" in h
+    assert "بيان التعبئة" in p and "سعر المتر" not in p
+    cy.gate_exit(dids, "الأمن")
+    import pytest
+    with pytest.raises(ValueError): cy.save_shipping(dids[0], dict(pallets="1"))

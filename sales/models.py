@@ -240,6 +240,14 @@ class Delivery(Base):
     trailer: Mapped[str] = mapped_column(String(60), default="")          # التصدير: المقطورة
     rep: Mapped[str] = mapped_column(String(100), default="")             # التصدير: المندوب
     country: Mapped[str] = mapped_column(String(60), default="")          # التصدير: الدولة / الوجهة
+    # التصدير: بيانات الشحن والجمارك (بتتطبع على الفاتورة والباكينج)
+    container: Mapped[str] = mapped_column(String(120), default="")       # الحاوية: «عدد 1 سياره برى»
+    port_loading: Mapped[str] = mapped_column(String(120), default="")    # ميناء الشحن
+    port_discharge: Mapped[str] = mapped_column(String(120), default="")  # ميناء الوصول / التفريغ
+    net_weight: Mapped[str] = mapped_column(String(40), default="")       # الوزن الصافي
+    gross_weight: Mapped[str] = mapped_column(String(40), default="")     # الوزن القائم
+    stands: Mapped[str] = mapped_column(String(40), default="")           # الستاندات
+    pallets: Mapped[str] = mapped_column(String(40), default="")          # البالتات
     notes: Mapped[str] = mapped_column(String(400), default="")
     # بانتظار الخروج / خرجت / معتمد للفوترة / تمت الفوترة / ملغى
     status: Mapped[str] = mapped_column(String(20), default="بانتظار الخروج", index=True)

@@ -792,3 +792,25 @@ def alerts(visible_pages=None):
         if visible_pages is not None and page not in visible_pages: continue
         if c.get(key): out.append(dict(key=key, title=title, page=page, color=color, icon=ic, count=c[key]))
     return out
+
+
+# ====================================================================== بيانات الشحن والجمارك (تصدير)
+SHIP_FIELDS = [("container", "الحاوية / Container"), ("port_loading", "ميناء الشحن / Port of Loading"),
+               ("port_discharge", "ميناء الوصول / Port of Discharge"), ("net_weight", "الوزن الصافي / N.W"),
+               ("gross_weight", "الوزن القائم / G.W"), ("stands", "الستاندات / Stands"), ("pallets", "البالتات / Pallets")]
+
+
+def shipping(did) -> dict:
+    with db.session() as s:
+        d = s.get(Delivery, did)
+        return {k: (getattr(d, k, "") or "") for k, _ in SHIP_FIELDS} if d else {}
+
+
+def save_shipping(did, data: dict, user=""):
+    with db.session() as s:
+        d = s.get(Delivery, did)
+        if not d: raise ValueError("الإذن مش موجود")
+        if d.status in (D_INVOICED, D_CANCEL): raise ValueError("الشحنة خلصت (تم التصريح) — مينفعش تتعدل بياناتها")
+        for k, _ in SHIP_FIELDS:
+            if k in data: setattr(d, k, str(data[k] or "").strip())
+        s.commit()

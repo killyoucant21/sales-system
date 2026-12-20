@@ -420,6 +420,8 @@ class ExportInvoicesPage(QWidget):
         b = QHBoxLayout()
         self.b_issue = theme.btn("🖨 طباعة إذن التسليم + الفاتورة للعميل", "primary", self.issue); self.b_issue.setEnabled(self.can_inv); b.addWidget(self.b_issue)
         self.b_rev = theme.btn("🖨 إعادة طباعة الفاتورة", "", self.reprint); b.addWidget(self.b_rev)
+        b.addWidget(theme.btn("🚢 بيانات الشحن والجمارك", "", lambda: (lambda i: self.ship(i[0]) if i else theme.info(self, "اختار شحنة"))(cw.selected_ids(self.t))))
+        b.addWidget(theme.btn("📦 طباعة بيان التعبئة (Packing)", "", lambda: [self.packing(i) for i in cw.selected_ids(self.t)]))
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "فواتير التصدير"))); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "إذن المخزن (CPS)", "التصريح", "العميل", "الدولة", "الكمية م2 / كرتونة", "القيمة ($)", "سعر الصرف",
@@ -436,8 +438,8 @@ class ExportInvoicesPage(QWidget):
         cw.fill(self.t, rows, [("number", "b"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("country", ""),
                                (lambda r: f"{r['meters']:,.2f} م2 / {r['boxes']:,.0f}", ""), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"),
                                (lambda r: f"{r['total'] * r['rate']:,.2f}", ""), ("exit_at", "t"), ("status", "s"), ("invoice", "b")])
-        from .deliveries_page import DeliveryView, print_delivery
-        cw.add_actions(self.t, rows, lambda r: [("view", lambda: DeliveryView(r["id"], self).exec()), ("print", lambda: print_delivery(self, r["id"]))])
+        cw.add_actions(self.t, rows, lambda r: [("edit", lambda: self.ship(r["id"])), ("view", lambda: self.view_inv(r["id"])),
+                                                ("print", lambda: self.print_one(r["id"])), ("box", lambda: self.packing(r["id"]))])
         alld = cy.deliveries_list(channel="export")
         rev = [r for r in alld if r["status"] == cy.D_ISSUED]; wait = [r for r in alld if r["status"] == cy.D_WAIT]
         done = [r for r in alld if r["status"] == cy.D_INVOICED]
@@ -445,13 +447,53 @@ class ExportInvoicesPage(QWidget):
                     ("تم التصريح ✓", len(done), theme.GREEN), ("قيمة الصادر ($)", f"{sum(r['total'] for r in done):,.2f}", theme.PRIMARY)])
         self.sum.setText(f"{len(rows)} شحنة — $ {sum(r['total'] for r in rows):,.2f}")
 
+    def ship(self, did):
+        """بيانات الشحن والجمارك: الحاوية، الموانئ، الأوزان، البالتات"""
+        d = cy.get_delivery(did)
+        dlg = QDialog(self); dlg.setWindowTitle(f"بيانات الشحن والجمارك — {d.number}"); dlg.setLayoutDirection(Qt.RightToLeft); dlg.setMinimumWidth(520)
+        lay = QVBoxLayout(dlg); lay.addWidget(theme.h2(f"بيانات الشحن والجمارك — {d.number} / {d.customer.name}"))
+        lay.addWidget(theme.hint("بتتطبع على فاتورة التصدير وبيان التعبئة (Packing List) — زي ما الجمارك عايزاها"))
+        f = QFormLayout(); ed = {}; cur = cy.shipping(did)
+        ro = d.status in (cy.D_INVOICED, cy.D_CANCEL) or not self.can_inv
+        for k, lbl in cy.SHIP_FIELDS:
+            e = QLineEdit(cur.get(k, "")); e.setMinimumHeight(34); e.setReadOnly(ro); ed[k] = e; f.addRow(lbl, e)
+        if not cur.get("container"): ed["container"].setPlaceholderText("مثال: عدد 1 سياره برى")
+        ed["gross_weight"].setPlaceholderText("بالطن — مثال: 74.000"); ed["net_weight"].setPlaceholderText("بالطن")
+        lay.addLayout(f)
+        if ro: lay.addWidget(theme.hint("الشحنة خلصت (تم التصريح) — البيانات للعرض بس"))
+        b = QHBoxLayout(); b.addStretch()
+        def save():
+            try: cy.save_shipping(did, {k: e.text() for k, e in ed.items()}, self.user.username)
+            except ValueError as e: theme.warn(dlg, str(e)); return
+            dlg.accept(); self.reload()
+        if not ro: b.addWidget(theme.btn("💾 حفظ", "primary", save))
+        b.addWidget(theme.btn("إغلاق", "", dlg.reject)); lay.addLayout(b); dlg.exec()
+
+    def view_inv(self, did):
+        from .deliveries_page import DeliveryView
+        DeliveryView(did, self).exec()
+
+    def print_one(self, did):
+        d = cy.get_delivery(did)
+        if not d.invoice_id: theme.info(self, "لسه مطلعتش فاتورة للشحنة دي — اطبع إذن التسليم + الفاتورة الأول"); return
+        from .print_invoice import print_invoice
+        try: print_invoice(d.invoice_id)
+        except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF للفاتورة: {e}")
+
+    def packing(self, did):
+        d = cy.get_delivery(did)
+        if not d.invoice_id: theme.info(self, "لسه مطلعتش فاتورة للشحنة دي — اطبع إذن التسليم + الفاتورة الأول"); return
+        from .print_invoice import print_invoice
+        try: print_invoice(d.invoice_id, packing=True)
+        except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF لبيان التعبئة: {e}")
+
     def _print(self, ids):
         from .deliveries_page import print_delivery
         from .print_invoice import print_invoice
         for did in ids:
             print_delivery(self, did); d = cy.get_delivery(did)
             if d and d.invoice_id:
-                try: print_invoice(d.invoice_id)
+                try: print_invoice(d.invoice_id); print_invoice(d.invoice_id, packing=True)
                 except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF للفاتورة: {e}")
 
     def reprint(self):
