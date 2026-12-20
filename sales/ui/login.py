@@ -39,12 +39,12 @@ class LoginDialog(QDialog):
         hint.setStyleSheet(f"color:{theme.MUTED};background:transparent"); hint.setWordWrap(True); f.addWidget(hint); f.addSpacing(14)
         lab = lambda x: (lambda l: (l.setStyleSheet("color:#334155;font-weight:600;background:transparent"), l)[1])(QLabel(x))
         self.u = QLineEdit(); self.p = QLineEdit(); self.p.setEchoMode(QLineEdit.Password)
-        for w in (self.u, self.p): w.setMinimumHeight(42)
+        for w in (self.u, self.p): w.setMinimumHeight(42); w.setAlignment(Qt.AlignCenter)      # الكتابة في النص
         if self.first:
-            self.fn = QLineEdit(); self.fn.setMinimumHeight(42); self.fn.setPlaceholderText("مثلاً: محمد حازم نوار"); f.addWidget(lab("الاسم (هيظهر في «أهلاً ...»)")); f.addWidget(self.fn)
+            self.fn = QLineEdit(); self.fn.setMinimumHeight(42); self.fn.setAlignment(Qt.AlignCenter); self.fn.setPlaceholderText("مثلاً: محمد حازم نوار"); f.addWidget(lab("الاسم (هيظهر في «أهلاً ...»)")); f.addWidget(self.fn)
         f.addWidget(lab("اسم المستخدم")); f.addWidget(self.u); f.addWidget(lab("الباسورد")); f.addWidget(self.p)
         if self.first:
-            self.p2 = QLineEdit(); self.p2.setEchoMode(QLineEdit.Password); self.p2.setMinimumHeight(42); f.addWidget(lab("تأكيد الباسورد")); f.addWidget(self.p2)
+            self.p2 = QLineEdit(); self.p2.setEchoMode(QLineEdit.Password); self.p2.setMinimumHeight(42); self.p2.setAlignment(Qt.AlignCenter); f.addWidget(lab("تأكيد الباسورد")); f.addWidget(self.p2)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};background:transparent"); f.addWidget(self.err)
         f.addStretch()
         ok = theme.btn("إنشاء الحساب والدخول" if self.first else "دخول", "primary", self.go); ok.setDefault(True); ok.setMinimumHeight(46); f.addWidget(ok)
@@ -76,7 +76,7 @@ class LoginDialog(QDialog):
         fl = QFormLayout(); k = QLineEdit(); k.setPlaceholderText("XXXXX-XXXXX-XXXXX-XXXXX"); k.setLayoutDirection(Qt.LeftToRight)
         un = QLineEdit(self.u.text()); p1 = QLineEdit(); p2 = QLineEdit()
         for w in (p1, p2): w.setEchoMode(QLineEdit.Password)
-        for w in (k, un, p1, p2): w.setMinimumHeight(38)
+        for w in (k, un, p1, p2): w.setMinimumHeight(38); w.setAlignment(Qt.AlignCenter)
         fl.addRow("مفتاح الطوارئ", k); fl.addRow("اسم مستخدم الأدمن", un); fl.addRow("الباسورد الجديد", p1); fl.addRow("تأكيده", p2); v.addLayout(fl)
         er = QLabel(""); er.setStyleSheet(f"color:{theme.RED}"); er.setWordWrap(True); v.addWidget(er)
         def go():
