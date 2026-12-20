@@ -317,7 +317,7 @@ class ReviewPage(QWidget):
                                ("before_tax", "m"), ("total", "m"), ("shown", "s"), ("exit_at", "t"), ("reviewed_by", ""), ("invoice", "b")])
         st = cy.delivery_stats(d1, d2, channel=self.CHANNEL)
         self.k.set([("إجمالي الإذون", st["total"], "#0F172A"), ("بانتظار المراجعة", st["out"], theme.AMBER),
-                    ("معتمد للفوترة", st["approved"], theme.GREEN), ("تمت الفوترة", st["invoiced"], "#3730A3")])
+                    ("معتمد للفوترة", st["approved"], theme.GREEN), ("تم إصدار الفاتورة بنجاح", st["invoiced"], "#3730A3")])
         if self.b_issue: self.b_issue.setText(f"إصدار فواتير المعتمد ({cy.delivery_stats(channel=self.CHANNEL)['approved']})")
         self.sum.setText(f"عدد الإذون المعروضة: {len(rows)} — {sum(r['total'] for r in rows):,.2f} ج.م")
 

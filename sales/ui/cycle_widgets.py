@@ -67,9 +67,17 @@ def cell(text, align=Qt.AlignCenter, bold=False, color=None, bg=None):
     return it
 
 
+# الاسم اللي بيظهر للمستخدم (القيمة المتخزنة في القاعدة بتفضل زي ما هي)
+STATUS_LABEL = {"تمت الفوترة": "تم إصدار الفاتورة بنجاح"}
+
+
+def status_label(status):
+    return STATUS_LABEL.get(status, status)
+
+
 def status_cell(status):
     bg, fg = STATUS_STYLE.get(status, ("#F1F5F9", "#475569"))
-    return cell("● " + str(status), bold=True, color=fg, bg=bg)
+    return cell("● " + str(status_label(status)), bold=True, color=fg, bg=bg)
 
 
 def fill(t, rows, cols, id_key="id"):
@@ -137,7 +145,7 @@ class DateRange(QWidget):
 def combo(items, first="الكل"):
     c = QComboBox()
     if first is not None: c.addItem(first, "")
-    for x in items: c.addItem(x, x)
+    for x in items: c.addItem(STATUS_LABEL.get(x, x), x)
     return c
 
 

@@ -38,11 +38,11 @@ w = MainWindow(u); w.resize(1440, 860); w.show(); app.processEvents()
 def shot(name, fn):
     w.go(name); app.processEvents(); app.processEvents(); w.grab().save(f"{out}/{fn}.png")
 for i, (n, f) in enumerate((("تصاريح البيع", "01_permits"), ("اعتماد التصاريح", "03_approval"), ("المخزن: الصرف والتسليم", "04_warehouse"),
-                            ("بوابة الأمن", "06_security"), ("مراجعة إذون التسليم", "07_review"), ("استعلام منصرف الأصناف", "08_inquiry"),
+                            ("بوابة الأمن", "06_security"), ("مراجعة إذون التسليم", "07_review"), ("استعلام منصرف الأصناف بإذون", "08_inquiry"),
                             ("تعديل أسعار الأصناف", "09_prices"), ("دليل الأصناف", "10_items"), ("المبيعات النقدية", "11_cash"))):
     if n == "اعتماد التصاريح": pass
     shot(n, f)
-inq = w.pages["استعلام منصرف الأصناف"]; inq.period.setCurrentIndex(2); inq.run(); shot("استعلام منصرف الأصناف", "08_inquiry")
+inq = w.pages["استعلام منصرف الأصناف بإذون"]; inq.period.setCurrentIndex(2); inq.run(); shot("استعلام منصرف الأصناف بإذون", "08_inquiry")
 pr = w.pages["تعديل أسعار الأصناف"]; pr.method.setCurrentIndex(2); pr.value.setValue(5); pr.kind.setCurrentIndex(1); pr.do_preview(); shot("تعديل أسعار الأصناف", "09_prices")
 from sales.ui.permits_page import PermitEditor
 e = PermitEditor(u, pids[0]); e.resize(1440, 860); e.show(); app.processEvents(); e.grab().save(f"{out}/02_permit_editor.png"); e.close()
