@@ -405,7 +405,9 @@ def _finish(s, d, user_name=""):
     d.status = D_INVOICED
     if d.invoice_id:
         inv = s.get(Invoice, d.invoice_id)
-        if inv and inv.status == "مسودة": inv.status = "نهائية"
+        if inv and inv.status == "مسودة":
+            inv.status = "نهائية"
+            inv.date = dt.date.today()      # الفواتير بتتعمل ورديات وبتتراجع تاني يوم: التاريخ الرسمي = يوم المراجعة (وبيتبعت للضرائب في نفس اليوم)
 
 
 # ---------------------------------------------------------------- المراجعة
@@ -757,6 +759,8 @@ ALERTS = [
     ("review_cash", "إذون نقدي خرجت ومستنية مراجعة", "مراجعة وفوترة النقدي", "#16A34A", "review"),
     ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
     ("export_invoice", "شحنات تصدير مستنية إذن التسليم والفاتورة", "مراجعة وفوترة التصدير", "#1D4ED8", "invoice"),
+    ("eta_late", "فواتير نهائية من أيام فاتت لسه متبعتتش للضرائب", "الفواتير الإلكترونية", "#DC2626", "send"),
+    ("review_export", "فواتير تصدير خرجت ومستنية مراجعة المالية", "مراجعة التصدير (المالية)", "#0E7490", "review"),
 ]
 
 
@@ -782,6 +786,11 @@ def alert_counts():
             "cash_issue": dc(("cash",), D_ISSUED),
             "fix": dc(("local", "cash"), D_FIX),
             "export_invoice": dc(("export",), D_ISSUED),
+            "eta_late": s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", Invoice.date < dt.date.today(),
+                                                                   or_(Invoice.eta_status.in_(("", "Error")), Invoice.eta_status.is_(None)))) or 0,
+            "review_export": s.scalar(select(func.count(Delivery.id)).join(Permit, Delivery.permit_id == Permit.id)
+                                      .where(Permit.channel == "export", Delivery.status == D_INVOICED,
+                                             or_(Delivery.reviewed_by == "", Delivery.reviewed_by.is_(None)))) or 0,
         }
 
 
@@ -792,6 +801,35 @@ def alerts(visible_pages=None):
         if visible_pages is not None and page not in visible_pages: continue
         if c.get(key): out.append(dict(key=key, title=title, page=page, color=color, icon=ic, count=c[key]))
     return out
+
+
+# ====================================================================== مراجعة التصدير اللاحقة (المالية — بعد الخروج ومن غير ما توقف الشحنة)
+def _export_done(s, ids):
+    q = (select(Delivery).join(Permit, Delivery.permit_id == Permit.id)
+         .where(Delivery.id.in_(ids), Permit.channel == "export", Delivery.status == D_INVOICED))
+    return list(s.scalars(q))
+
+
+def export_post_review(ids, user_name="", notes=""):
+    """المالية راجعت فاتورة التصدير بعد الخروج: مطابقة ✓"""
+    with db.session() as s:
+        ds = _export_done(s, ids)
+        for d in ds:
+            d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
+            if notes: d.review_notes = notes
+        s.commit(); return len(ds)
+
+
+def export_post_flag(ids, note, user_name=""):
+    """فيها ملاحظة (سعر/كمية/وكيل…): بتفضل مفتوحة لحد ما تتحل (إشعار خصم أو تصحيح) وبعدها تتعلّم مطابقة"""
+    note = (note or "").strip()
+    if not note: raise ValueError("اكتب الملاحظة — إيه اللي مش مطابق")
+    with db.session() as s:
+        ds = _export_done(s, ids)
+        for d in ds:
+            d.review_notes = f"⚠ {note} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:300]
+            d.reviewed_by = ""; d.reviewed_at = None
+        s.commit(); return len(ds)
 
 
 # ====================================================================== بيانات الشحن والجمارك (تصدير)

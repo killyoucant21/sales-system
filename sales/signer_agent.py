@@ -34,7 +34,10 @@ def _save(results, env):
             inv.eta_status = r["status"]; inv.eta_error = (r.get("err") or "")[:3900]
             if r.get("uuid"): inv.eta_uuid = r["uuid"]
             if r.get("sub"): inv.eta_submission = r["sub"]
-            if r["status"] in ("Submitted", "Valid"): inv.eta_env = env; inv.eta_sent_at = inv.eta_sent_at or dt.datetime.now()
+            if r["status"] in ("Submitted", "Valid"):
+                inv.eta_env = env; inv.eta_sent_at = inv.eta_sent_at or dt.datetime.now()
+                # زي برنامج الفاتورة الإلكترونية: تاريخ الفاتورة = يوم الإرسال (نفس التاريخ اللي اتبعت للمصلحة)
+                if r.get("err") != "كانت متبعتة قبل كده": inv.date = dt.date.today()
         s.commit()
 
 

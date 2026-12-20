@@ -23,6 +23,11 @@ def D(x) -> Decimal:
     return Decimal(str(x or 0))
 
 
+def _now_utc():
+    import datetime as _d
+    return (_d.datetime.now(_d.timezone.utc) - _d.timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def build_doc(inv, s) -> tuple[dict, list]:
     """inv: Invoice (محمّلة ببنودها والعميل والفاتورة الأصلية). s: eta.settings.Settings. بيرجّع (doc, مشاكل)"""
     from eta.util import r5, rounder
@@ -68,10 +73,11 @@ def build_doc(inv, s) -> tuple[dict, list]:
         receiver = {"address": {"country": "EG", "governate": gov, "regionCity": gov or s.def_city,
                                 "street": (c.address or "").strip() or s.def_street, "buildingNumber": "1"},
                     "type": rtype, "id": rid, "name": c.name}
+    # dateTimeIssued = تاريخ ووقت الإرسال (زي برنامج الفاتورة الإلكترونية)
     doc = {"issuer": _issuer(s),
            "receiver": receiver,
            "documentType": "C" if inv.kind == "return" else "I", "documentTypeVersion": "1.0",
-           "dateTimeIssued": f"{inv.date:%Y-%m-%d}T00:00:00Z", "taxpayerActivityCode": s.activity_code, "internalID": inv.number,
+           "dateTimeIssued": _now_utc(), "taxpayerActivityCode": s.activity_code, "internalID": inv.number,
            "invoiceLines": items, "totalDiscountAmount": t_disc, "totalSalesAmount": t_sales, "netAmount": t_net,
            "taxTotals": [{"taxType": "T1", "amount": t_tax}], "totalAmount": t_net + t_tax,
            "extraDiscountAmount": 0, "totalItemsDiscountAmount": 0}

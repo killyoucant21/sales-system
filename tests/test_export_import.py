@@ -228,3 +228,32 @@ def test_shipping_and_packing(tmp_path):
     cy.gate_exit(dids, "الأمن")
     import pytest
     with pytest.raises(ValueError): cy.save_shipping(dids[0], dict(pallets="1"))
+
+
+def test_export_post_review_and_dates(tmp_path):
+    import os, datetime as dt
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from sales import db, services as sv, cycle as cy, export_sales as ex
+    db.init("sqlite:///" + str(tmp_path / "s.db"))
+    sv.seed_items_if_empty(); sv.seed_export_agents_if_empty(); ex.set_rate(54.4, None, "t")
+    from sqlalchemy import select
+    from sales.models import Item, Customer, Invoice
+    with db.session() as s:
+        it = s.scalar(select(Item).where(Item.meters_per_box > 0, Item.sorting == "أول"))
+        ag = s.scalar(select(Customer).where(Customer.kind == "export"))
+    sv.add_stock_move(it.id, 1, 9000, 6000, kind="رصيد")
+    pe = cy.save_permit(dict(customer_id=ag.id, channel="export", currency="USD", rate=54.4), [dict(code=it.code, boxes=100, unit_price=2.6, vat_rate=0)], "t")
+    cy.instant_approve(pe, "t"); _, dids = cy.create_cps([pe], "t", car="x", driver="y", country="السودان")
+    cy.export_issue_invoices(dids, "t")
+    d = cy.get_delivery(dids[0])
+    with db.session() as s:                       # الفاتورة اتعملت امبارح (وردية)
+        s.get(Invoice, d.invoice_id).date = dt.date.today() - dt.timedelta(days=1); s.commit()
+    cy.gate_exit(dids, "الأمن")
+    with db.session() as s: inv = s.get(Invoice, d.invoice_id); assert inv.status == "نهائية" and inv.date == dt.date.today()
+    assert cy.alert_counts()["review_export"] == 1
+    import pytest
+    with pytest.raises(ValueError): cy.export_post_flag(dids, "", "m")
+    assert cy.export_post_flag(dids, "سعر الصرف غلط", "m") == 1 and cy.alert_counts()["review_export"] == 1
+    assert cy.export_post_review(dids, "m") == 1 and cy.alert_counts()["review_export"] == 0
+    from sales import eta_bridge
+    assert eta_bridge._now_utc()[:10] in (dt.datetime.utcnow().strftime("%Y-%m-%d"), (dt.datetime.utcnow() - dt.timedelta(minutes=3)).strftime("%Y-%m-%d"))

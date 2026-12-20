@@ -31,3 +31,6 @@ def grab_dlg():
     for d in app.topLevelWidgets():
         if isinstance(d, QDialog) and d.isVisible(): d.grab().save(f"{out}/s2_shipping.png"); d.reject()
 QTimer.singleShot(300, grab_dlg); pg.ship(dd[0]); print("ok")
+cy.export_post_flag(dd[1:2], "سعر المتر 2.60 والقائمة 2.80", "المراجعة")
+w.go("مراجعة التصدير (المالية)"); pg2 = w.pages["مراجعة التصدير (المالية)"]; pg2.st.setCurrentIndex(3); app.processEvents()
+w.grab().save(f"{out}/s3_export_review.png")

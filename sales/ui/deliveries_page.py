@@ -537,3 +537,89 @@ class DailyDispatchDialog(QDialog):
                              ["المقاس", "السعة", "الكراتين"] + [f"فرز {c}" for c in cy.SORT_COLS] + ["الإجمالي م2"], rows, [],
                              ("مسئول الأمن", "مدير الأمن", "المخازن"))
         tt.print_html(self, "بيان المنصرف اليومي", h, landscape=False)
+
+
+# ====================================================================== مراجعة التصدير اللاحقة (المالية)
+class ExportReviewPage(ReviewPage):
+    """فواتير التصدير مبتستناش المراجعة (عشان الجمارك) — المالية بتراجعها بعد «تم التصريح» من غير ما توقف الشحنة"""
+    CHANNEL = "export"; TITLE = "مراجعة التصدير (المالية)"
+    VIEWS = [("مستنية مراجعة", "todo"), ("عليها ملاحظة ⚠", "flag"), ("تمت المراجعة ✓", "ok"), ("الكل", "all")]
+
+    def __init__(self, user):
+        QWidget.__init__(self); self.user = user; self.can_review = sv.can(user, "delivery_review")
+        v = cw.page_layout(self)
+        v.addWidget(cw.banner(self.TITLE, "التصدير بيخرج من غير ما يستنى المراجعة (عشان الجمارك) — هنا المالية بتطابق الفاتورة (السعر بالدولار، سعر الصرف، الكميات، الوكيل) بعد الخروج. "
+                              "لو فيها غلط: سجّل ملاحظة واعمل إشعار خصم", [theme.btn("تحديث", "", self.reload)], color="#0E7490"))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم إذن التسليم / CPS / التصريح / الوكيل / الفاتورة…", self.reload); b.addWidget(self.q, 1)
+        self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr)
+        self.st = QComboBox()
+        for t, k in self.VIEWS: self.st.addItem(t, k)
+        self.st.currentIndexChanged.connect(self.reload); b.addWidget(self.st); v.addLayout(b)
+        b = QHBoxLayout(); b.addWidget(theme.btn("🔍 فحص", "", self.inspect))
+        if self.can_review:
+            b.addWidget(theme.btn("✓ مطابقة", "green", self.ok)); b.addWidget(theme.btn("مطابقة كل الظاهر", "", self.ok_all))
+            b.addWidget(theme.btn("⚠ تسجيل ملاحظة", "", self.flag))
+            b.addWidget(theme.btn("إشعار خصم (مرتجع)", "", self.credit_note))
+        b.addWidget(theme.btn("طباعة الفاتورة", "", self.print_inv))
+        b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
+        b.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE, self.st.currentText()))); v.addLayout(b)
+        self.t = cw.table(["إذن التسليم", "التاريخ", "CPS", "التصريح", "الوكيل", "الدولة", "الفاتورة", "الكراتين", "المتر م2", "القيمة ($)", "سعر الصرف",
+                           "خرجت", "الحالة", "راجعه", "الملاحظة", "إجراءات"], (85, 95, 75, 75, 200, 80, 75, 70, 80, 100, 70, 130, 130, 80, 200))
+        self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
+
+    def _rows(self):
+        d1, d2 = self.dr.range()
+        rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=[cy.D_INVOICED], channel="export")
+        for r in rows:
+            r["flag"] = (r.get("review_notes") or "").startswith("⚠") and not r.get("reviewed_by")
+            r["shown"] = "تمت المراجعة ✓" if r.get("reviewed_by") else ("عليها ملاحظة ⚠" if r["flag"] else "مستنية مراجعة")
+        return rows
+
+    def reload(self, *_):
+        allr = self._rows(); k = self.st.currentData()
+        rows = [r for r in allr if k == "all" or (k == "ok" and r.get("reviewed_by")) or (k == "flag" and r["flag"])
+                or (k == "todo" and not r.get("reviewed_by") and not r["flag"])]
+        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("country", ""), ("invoice", "b"),
+                               ("boxes", "n"), ("meters", "n"), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"), ("exit_at", "t"),
+                               ("shown", "s"), ("reviewed_by", ""), ("review_notes", "r")])
+        cw.add_actions(self.t, rows, lambda r: [("view", cw.on_row(self.t, r["id"], self.inspect)), ("print", lambda: self._print(r["invoice_id"]))])
+        todo = [r for r in allr if not r.get("reviewed_by") and not r["flag"]]; fl = [r for r in allr if r["flag"]]; ok = [r for r in allr if r.get("reviewed_by")]
+        self.k.set([("مستنية مراجعة", len(todo), theme.AMBER), ("عليها ملاحظة ⚠", len(fl), theme.RED),
+                    ("تمت المراجعة ✓", len(ok), theme.GREEN), ("قيمة المستني ($)", f"{sum(r['total'] for r in todo + fl):,.2f}", theme.PRIMARY)])
+        self.sum.setText(f"المعروض: {len(rows)} — $ {sum(r['total'] for r in rows):,.2f}")
+
+    def _print(self, iid):
+        if not iid: return
+        from .print_invoice import print_invoice
+        try: print_invoice(iid)
+        except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
+
+    def inspect(self):
+        did = cw.current_id(self.t)
+        if not did: return
+        acts = [("✓ مطابقة", "primary", lambda: cy.export_post_review([did], self.user.username))] if self.can_review else []
+        DeliveryView(did, self, acts).exec(); self.reload()
+
+    def _ok(self, ids):
+        if not ids: theme.info(self, "اختار فاتورة أو أكتر"); return
+        if not theme.ask(self, f"تعليم {len(ids)} فاتورة تصدير إنها مطابقة؟"): return
+        n = cy.export_post_review(ids, self.user.username); theme.info(self, f"اتراجعت {n} ✓", "تم"); self.reload()
+
+    def ok(self): self._ok(cw.selected_ids(self.t))
+
+    def ok_all(self): self._ok(cw.all_ids(self.t))
+
+    def flag(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار الفاتورة الأول"); return
+        note, okk = QInputDialog.getText(self, "ملاحظة المراجعة", "إيه اللي مش مطابق؟ (سعر / كمية / سعر صرف / وكيل…):")
+        if not okk: return
+        try: n = cy.export_post_flag(ids, note, self.user.username)
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"اتسجلت الملاحظة على {n} فاتورة — بتفضل في «عليها ملاحظة» لحد ما تتحل وتتعلّم مطابقة.", "تم"); self.reload()
+
+    def _row(self):
+        did = cw.current_id(self.t)
+        return next((r for r in self._rows() if r["id"] == did), None) if did else None
