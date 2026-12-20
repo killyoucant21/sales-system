@@ -215,7 +215,7 @@ class SecurityPage(QWidget):
 
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
-        v.addWidget(cw.banner(self.TITLE, "الورق بيوصلك من المخزن: طابق العربية على إذن التسليم، ولو مطابقة دوس «العربية مطابقة — خروج»",
+        v.addWidget(cw.banner(self.TITLE, "إذن التسليم والفاتورة بيوصلوا من المبيعات (والتصدير): راجع الورق على العربية، ولو مطابقة دوس «مطابقة — تم التصريح بالخروج»",
                               [theme.btn("تحديث", "", self.reload)], color="#7C2D12"))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("اكتب رقم إذن التسليم أو رقم العربية أو اسم العميل…", self.reload); self.q.setMinimumHeight(46)
@@ -223,7 +223,7 @@ class SecurityPage(QWidget):
         self.view = QComboBox(); self.view.addItems(["مستنية خروج", "خرجت النهارده"]); self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view)
         v.addLayout(b)
         b = QHBoxLayout()
-        self.b_exit = theme.btn("✓ العربية مطابقة — خروج", "primary", self.do_exit); self.b_exit.setMinimumHeight(50)
+        self.b_exit = theme.btn("✓ مطابقة — تم التصريح بالخروج", "primary", self.do_exit); self.b_exit.setMinimumHeight(50)
         self.b_exit.setStyleSheet(f"QPushButton{{background:{theme.GREEN};color:white;font-size:13pt;border:none;border-radius:12px;padding:8px 26px}}")
         b.addWidget(self.b_exit); b.addWidget(theme.btn("🔍 فحص الإذن (الأصناف)", "", self.inspect))
         self.b_wa = theme.btn("واتساب للعميل", "", self.whatsapp)
@@ -255,11 +255,15 @@ class SecurityPage(QWidget):
         if not ids: theme.info(self, "اختار إذن التسليم الأول"); return
         names = [self.t.item(r, 0).text() + "  (" + self.t.item(r, 4).text() + ")" for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) in ids]
         if not theme.ask(self, "تأكيد إن العربية مطابقة للورق وتخرج:\n\n" + "\n".join(names)): return
+        exp = sum(1 for r in range(self.t.rowCount()) if self.t.item(r, 0).data(Qt.UserRole) in ids and self.t.item(r, 1).text() == "تصدير")
         n = cy.gate_exit(ids, self.user.username); self.q.clear(); self.reload()
         if len(ids) == 1 and cy.whatsapp_link(ids[0])[0]:
-            if theme.ask(self, f"اتسجّل الخروج ✓\nتبعت رسالة واتساب للعميل إن الشحنة خرجت؟", "واتساب"): self.whatsapp(ids[0])
+            if theme.ask(self, f"تم التصريح بالخروج ✓\nتبعت رسالة واتساب للعميل إن الشحنة خرجت؟", "واتساب"): self.whatsapp(ids[0])
         else:
-            theme.info(self, f"اتسجّل خروج {n} إذن — وراحوا للمراجعة.", "تم")
+            msg = f"تم التصريح بخروج {n} إذن ✓"
+            if n - exp: msg += f"\n{n - exp} محلي/نقدي راحوا للمراجعة في المالية."
+            if exp: msg += f"\n{exp} تصدير خلصوا (التصدير مبيروحش مراجعة)."
+            theme.info(self, msg, "تم التصريح")
 
     def whatsapp(self, did=None):
         from PySide6.QtGui import QDesktopServices

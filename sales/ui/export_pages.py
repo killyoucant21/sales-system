@@ -410,11 +410,11 @@ class ExportInvoicesPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         self.can_inv = sv.can(user, "invoice_issue") or sv.can(user, "export_sales")
-        v.addWidget(cw.banner("مراجعة وفوترة التصدير", "بعد إذن مخزن التصدير (CPS): موظف التصدير بيراجع ويطبع إذن التسليم + الفاتورة (بالدولار) للجمارك — وبعد خروج الأمن الشحنة بتخلص ومبتروحش مراجعة",
+        v.addWidget(cw.banner("مراجعة وفوترة التصدير", "بعد إذن مخزن التصدير (CPS): موظف التصدير بيراجع ويطبع إذن التسليم + الفاتورة (بالدولار) للجمارك — والأمن بيراجعها ويعمل «تم التصريح» وبكده تخلص ومبتروحش مراجعة",
                               [theme.btn("تحديث", "", self.reload)], EXPORT_COLOR))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث برقم التصريح / CPS / العميل…", self.reload); b.addWidget(self.q, 1)
-        self.view = QComboBox(); self.view.addItems(["مستنية إذن التسليم والفاتورة", "اتطبعت — بانتظار الخروج", "خلصت ✓ (خرجت)"]); self.view.setMinimumHeight(38)
+        self.view = QComboBox(); self.view.addItems(["مستنية إذن التسليم والفاتورة", "اتطبعت — بانتظار الخروج", "تم التصريح ✓ (خرجت)"]); self.view.setMinimumHeight(38)
         self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
         b = QHBoxLayout()
@@ -442,7 +442,7 @@ class ExportInvoicesPage(QWidget):
         rev = [r for r in alld if r["status"] == cy.D_ISSUED]; wait = [r for r in alld if r["status"] == cy.D_WAIT]
         done = [r for r in alld if r["status"] == cy.D_INVOICED]
         self.k.set([("مستنية إذن التسليم والفاتورة", len(rev), theme.AMBER), ("بانتظار الخروج", len(wait), "#2563EB"),
-                    ("خلصت ✓", len(done), theme.GREEN), ("قيمة الصادر ($)", f"{sum(r['total'] for r in done):,.2f}", theme.PRIMARY)])
+                    ("تم التصريح ✓", len(done), theme.GREEN), ("قيمة الصادر ($)", f"{sum(r['total'] for r in done):,.2f}", theme.PRIMARY)])
         self.sum.setText(f"{len(rows)} شحنة — $ {sum(r['total'] for r in rows):,.2f}")
 
     def _print(self, ids):
