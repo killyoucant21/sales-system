@@ -11,76 +11,164 @@ M = lambda x: f"{float(x or 0):,.2f}"
 Q = lambda x: f"{float(x or 0):,.2f}".rstrip("0").rstrip(".") if float(x or 0) % 1 else f"{int(float(x or 0)):,}"
 
 
+def _fmt_tax(t):
+    t = "".join(ch for ch in str(t or "") if ch.isdigit())
+    L = "\u200E"      # علامة LTR عشان الشرط ماتقلبش ترتيب الأرقام جنب الكلام العربي
+    return f"{L}{t[:3]}{L}-{L}{t[3:6]}{L}-{L}{t[6:]}{L}" if len(t) == 9 else t      # LTR عشان الشرط ماتقلبش الترتيب
+
+
+def _mirror_rows(html: str) -> str:
+    """Qt بيرسم أعمدة الجداول من الشمال لليمين حتى مع dir=rtl — فبنقلب ترتيب الخلايا في كل صف"""
+    import re
+    out, i = [], 0
+    def cells(chunk):
+        # يقسم محتوى الـ<tr> لخلايا على المستوى الأول (مع مراعاة الجداول المتداخلة)
+        res, depth, start, k = [], 0, None, 0
+        for m in re.finditer(r"<(/?)(td|th|table)\b[^>]*>", chunk):
+            close, tag = m.group(1), m.group(2)
+            if tag == "table": depth += -1 if close else 1; continue
+            if depth: continue
+            if not close and start is None: start = m.start()
+            elif close and start is not None: res.append(chunk[start:m.end()]); start = None
+        return res
+    def walk(h):
+        r, pos = [], 0
+        for m in re.finditer(r"<tr\b[^>]*>", h):
+            if m.start() < pos: continue
+            # نلاقي نهاية الـtr المطابقة
+            depth, j = 0, m.end(); end = None
+            for n in re.finditer(r"<(/?)(tr|table)\b[^>]*>", h[j:]):
+                if n.group(2) == "table": depth += -1 if n.group(1) else 1; continue
+                if depth: continue
+                if n.group(1): end = j + n.start(); break
+            if end is None: break
+            inner = h[m.end():end]
+            cs = cells(inner)
+            r.append(h[pos:m.end()]); r.append("".join(walk(c) for c in reversed(cs)) if cs else inner)
+            pos = end
+        r.append(h[pos:]); return "".join(r)
+    return walk(html)
+
+
 def invoice_html(inv_id) -> str:
+    """شكل فاتورة الشركة (زي البرنامج القديم): بيانات الشركة يمين — العنوان والرقم في النص — اللوجو والتاريخ شمال"""
+    from ..models import Delivery
     with db.session() as s:
         inv = s.scalar(select(Invoice).options(joinedload(Invoice.customer), joinedload(Invoice.warehouse), joinedload(Invoice.lines), joinedload(Invoice.ref_invoice)).where(Invoice.id == inv_id))
-        g = lambda k, d="": sv.get_setting(k, d)
-        logo = db.resource("assets", "logo.png"); logo_tag = f'<img src="{logo}" width="90">' if os.path.exists(logo) else ""
+        d = s.get(Delivery, inv.delivery_id) if getattr(inv, "delivery_id", None) else None
+        g = lambda k, dflt="": sv.get_setting(k, dflt) or dflt
+        logo = db.resource("assets", "logo_v.png")
+        logo_tag = f'<img src="{logo}" width="62">' if os.path.exists(logo) else ""
         export = (getattr(inv, "currency", "EGP") or "EGP") == "USD"
         rate = float(getattr(inv, "rate", 1) or 1)
         cur = "$" if export else "ج.م"
-        NAVY, TEAL = "#0B1B2B", "#0F766E"
-        rows = ""
+        RED, NAVY, GREY = "#B00F25", "#0B1B2B", "#475569"
+        name_ar = g("company_name_ar", "شركة سيراميكا فينيسيا (ش.م.م)")
+        if "شركة" not in name_ar: name_ar = f"شركة {name_ar}"
+        if "ش.م.م" not in name_ar: name_ar += " (ش.م.م)"
+        c = inv.customer
+        if inv.kind == "return": title = "إشعار خصم (مرتجع مبيعات)"
+        elif export: title = "فاتورة تصدير"
+        else: title = f"فاتورة مبيعات {E(inv.payment or 'آجل')}"
+        rows = ""; boxes = meters = 0.0
         for k, l in enumerate(inv.lines):
             bg = "#F8FAFC" if k % 2 else "#FFFFFF"
-            rows += (f"<tr bgcolor='{bg}'><td align='center'>{l.line_no}</td><td align='center' style='white-space:nowrap'>{E(l.code)}</td><td>{E(l.description)}</td>"
-                     f"<td align='center' style='white-space:nowrap'>{E(l.size)}</td><td align='center'>{E(l.sorting)}</td><td align='center'>{E(getattr(l, 'tone', '') or '')}</td>"
-                     f"<td align='center'>{Q(l.boxes)}</td><td align='center'>{Q(l.qty)}</td><td align='center' style='white-space:nowrap'>{M(l.unit_price)}</td>"
-                     f"<td align='center' style='white-space:nowrap'>{(Q(l.discount_pct) + '%') if l.discount_pct else '-'}</td>"
-                     f"<td align='center' style='white-space:nowrap'>{M(l.net)}</td>"
-                     + ("" if export else f"<td align='center' style='white-space:nowrap'>{M(l.vat)}</td>")
-                     + f"<td align='center' style='white-space:nowrap'><b>{M(l.total)}</b></td></tr>")
-        c = inv.customer
-        boxes = sum(float(l.boxes or 0) for l in inv.lines); meters = sum(float(l.qty or 0) for l in inv.lines)
-        status_note = "<p style='color:#b91c1c' align='center'><b>فاتورة ملغاة</b></p>" if inv.status == "ملغاة" else (
-            "<p style='color:#b45309' align='center'>مسودة — " + ("بتبقى نهائية بعد «تم التصريح» من الأمن" if (getattr(inv, "currency", "") == "USD") else "بتبقى نهائية بعد المراجعة في المالية") + "</p>" if inv.status == "مسودة" else "")
-        title = "مرتجع مبيعات (إشعار خصم)" if inv.kind == "return" else ("فاتورة تصدير — Export Invoice" if export else "فاتورة مبيعات ضريبية")
-        eta = ""
-        if getattr(inv, "eta_uuid", ""):
-            eta = f"<tr><td colspan='2'><b>كود الفاتورة الإلكترونية (UUID):</b> {E(inv.eta_uuid)}</td></tr>"
-        cust_rows = (f"<tr><td><b>العميل الدولي:</b> {E(c.name)}</td><td><b>الدولة:</b> {E(getattr(c, 'country', '') or '')} ({E(getattr(c, 'country_code', '') or '')})</td></tr>"
-                     f"<tr><td><b>كود الوكيل:</b> {E(c.old_code)}</td><td><b>العنوان / ميناء الاستلام:</b> {E(c.address)}</td></tr>") if export else (
-                     f"<tr><td><b>العميل:</b> {E(c.name)}</td><td><b>الرقم الضريبي:</b> {E(c.tax_id)}</td></tr>"
-                     f"<tr><td><b>العنوان:</b> {E(c.governorate)} {E(c.address)}</td><td><b>الدفع:</b> {E(inv.payment)}</td></tr>")
-        vat_head = "" if export else "<th width='8%'>الضريبة</th>"
-        totals = (f"<tr><td><b>الإجمالي قبل الخصم</b></td><td align='center'>{M(inv.subtotal)} {cur}</td></tr>"
-                  f"<tr><td><b>الخصم</b></td><td align='center'>{M(inv.discount)} {cur}</td></tr>")
+            boxes += float(l.boxes or 0); meters += float(l.qty or 0)
+            code = E(l.gs1 or l.code)
+            sub = f"<br><span style='color:#94A3B8;font-size:6.5pt'>{E(l.code)}</span>" if l.gs1 and l.code and l.gs1 != l.code else ""
+            tone = getattr(l, "tone", "") or ""
+            rows += (f"<tr bgcolor='{bg}'><td align='center' style='white-space:nowrap'>{code}{sub}</td>"
+                     f"<td>{E(l.description)}{('<br><span style=\'color:#64748B;font-size:6.5pt\'>تون ' + E(tone) + '</span>') if tone else ''}</td>"
+                     f"<td align='center' style='white-space:nowrap'>{E(l.size)}</td><td align='center'>{E(l.sorting)}</td>"
+                     f"<td align='center'>{Q(l.boxes)}</td><td align='center'>{M(l.qty)}</td>"
+                     f"<td align='center' style='white-space:nowrap'>{M(l.unit_price)}</td>"
+                     + (f"<td align='center'>{Q(l.discount_pct)}%</td>" if any(x.discount_pct for x in inv.lines) else "")
+                     + f"<td align='center' style='white-space:nowrap'><b>{M(l.net)}</b></td></tr>")
+        disc_head = "<th>خصم</th>" if any(x.discount_pct for x in inv.lines) else ""
+        status_note = ""
+        if inv.status == "ملغاة": status_note = f"<p align='center' style='color:{RED};font-size:12pt'><b>— فاتورة ملغاة —</b></p>"
+        elif inv.status == "مسودة":
+            status_note = ("<p align='center' style='color:#B45309'>مسودة — " + ("بتبقى نهائية بعد «تم التصريح» من الأمن" if export
+                           else "بتبقى نهائية بعد المراجعة في المالية") + "</p>")
+        # بيانات العميل
         if export:
-            totals += (f"<tr bgcolor='#CCFBF1'><td><b>الإجمالي (Total USD)</b></td><td align='center'><b>$ {M(inv.total)}</b></td></tr>"
-                       f"<tr><td><b>سعر الصرف</b></td><td align='center'>{rate:,.2f} ج.م / $</td></tr>"
-                       f"<tr><td><b>المعادل بالجنيه</b></td><td align='center'>{M(inv.total * rate)} ج.م</td></tr>")
+            cust = (f"<b>المطلوب من:</b> {E(c.name)}<br><b>الدولة:</b> {E(getattr(c, 'country', '') or '')} ({E(getattr(c, 'country_code', '') or '')})"
+                    f" &nbsp; <b>كود الوكيل:</b> {E(c.old_code)}<br><b>العنوان / ميناء الاستلام:</b> {E(c.address)}")
         else:
-            totals += (f"<tr><td><b>ضريبة القيمة المضافة 14%</b></td><td align='center'>{M(inv.vat)} ج.م</td></tr>"
-                       f"<tr bgcolor='#CCFBF1'><td><b>الإجمالي النهائي</b></td><td align='center'><b>{M(inv.total)} ج.م</b></td></tr>")
-        export_note = ("<p style='color:#065F46'>الشحنة معفاة من ضريبة القيمة المضافة (تصدير) — الأسعار تسليم أرض المصنع.</p>" if export else "")
-        return f"""<html dir="rtl"><body style="font-family:Tahoma; font-size:10pt; color:#0F172A">
-<table width="100%" cellpadding="0" cellspacing="0"><tr>
-<td width="70%"><span style="font-size:17pt;font-weight:bold;color:{NAVY}">{E(g('company_name_ar'))}</span><br>
-<span style="color:{TEAL};font-weight:bold">{E(g('company_name_en'))}</span><br>
-<span style="color:#475569">الرقم الضريبي: {E(g('tax_id'))} &nbsp; {E(g('address'))} {E(g('phone'))}</span></td>
-<td align="left">{logo_tag}</td></tr></table>
-<hr style="color:{TEAL}">
-<p align="center" style="font-size:15pt;font-weight:bold;color:{NAVY}">{title}</p>{status_note}
-<table width="100%" border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; border-color:#CBD5E1">
-<tr><td width="50%"><b>{"رقم المرتجع" if inv.kind == "return" else "رقم الفاتورة"}:</b> <span style="color:{TEAL};font-weight:bold">{E(inv.number)}</span>{(" — عن الفاتورة " + E(inv.ref_invoice.number)) if inv.kind == "return" and inv.ref_invoice else ""}</td>
-<td><b>التاريخ:</b> {inv.date:%Y-%m-%d}</td></tr>
-{cust_rows}
-<tr><td colspan="2"><b>المرجع:</b> {E(inv.notes)}</td></tr>{eta}</table><br>
-<table width="100%" border="1" cellpadding="3" cellspacing="0" style="border-collapse:collapse; font-size:7.5pt; border-color:#CBD5E1">
-<tr bgcolor="{NAVY}" style="color:white"><th width="3%">م</th><th width="12%">الكود</th><th width="18%">الصنف</th><th width="7%">المقاس</th><th width="5%">فرز</th><th width="5%">تون</th>
-<th width="6%">كراتين</th><th width="7%">م²</th><th width="8%">السعر {cur}</th><th width="5%">خصم</th><th width="9%">الصافي</th>{vat_head}<th width="9%">الإجمالي</th></tr>{rows}
-<tr bgcolor="#F1F5F9"><td colspan="6" align="center"><b>الإجمالي</b></td><td align="center"><b>{Q(boxes)}</b></td><td align="center"><b>{Q(meters)}</b></td><td colspan="{5 if export else 6}"></td></tr></table><br>
-<table width="100%"><tr><td width="55%" valign="top">{export_note}
-<p style="color:#475569">توقيع المبيعات: ................ &nbsp;&nbsp; توقيع المراجعة: ................</p></td>
-<td valign="top"><table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; border-color:#CBD5E1" width="100%">{totals}</table></td></tr></table>
-</body></html>"""
+            cust = (f"<b>المطلوب من:</b> {E(c.name)}<br><b>العنوان:</b> {E(c.address or '')} {('- ' + E(c.governorate)) if c.governorate else ''}"
+                    f"<br><b>رقم التسجيل الضريبي:</b> {E(_fmt_tax(c.tax_id))}")
+        refs = []
+        if d: refs.append(f"إذن مخزن {E(d.cp_number)}")
+        if inv.notes and "تصريح" in inv.notes: refs.append(E(inv.notes.split("/")[-1].strip()))
+        if inv.kind == "return" and inv.ref_invoice: refs.append(f"عن الفاتورة {E(inv.ref_invoice.number)}")
+        # الإجماليات
+        net = float(inv.subtotal or 0) - float(inv.discount or 0)
+        tot = [("إجمالي السعر", f"{M(inv.subtotal)} {cur}")]
+        if inv.discount: tot += [("الخصم", f"{M(inv.discount)} {cur}"), ("الصافي", f"{M(net)} {cur}")]
+        if export:
+            tot += [("إجمالي قيمة الفاتورة", f"$ {M(inv.total)}"), ("سعر الصرف", f"{rate:,.2f} ج.م / $"), ("المعادل بالجنيه", f"{M(inv.total * rate)} ج.م")]
+        else:
+            tot += [("القيمة المضافة 14%", f"{M(inv.vat)} ج.م"), ("إجمالي قيمة الفاتورة", f"{M(inv.total)} ج.م")]
+        tot_rows = "".join(
+            f"<tr{' bgcolor=\'#FCE7EA\'' if lbl == 'إجمالي قيمة الفاتورة' else ''}><td style='padding:5px'><b>{lbl}</b></td>"
+            f"<td align='center' style='padding:5px'>{'<b>' if lbl == 'إجمالي قيمة الفاتورة' else ''}{val}{'</b>' if lbl == 'إجمالي قيمة الفاتورة' else ''}</td></tr>"
+            for lbl, val in tot)
+        eta = (f"<p style='color:{GREY};font-size:7.5pt'>كود الفاتورة الإلكترونية (UUID): <b>{E(inv.eta_uuid)}</b></p>"
+               if getattr(inv, "eta_uuid", "") else "")
+        export_note = ("<p style='color:#065F46;font-size:8pt'>الشحنة معفاة من ضريبة القيمة المضافة (تصدير) — الأسعار تسليم أرض المصنع.</p>" if export else "")
+        return _mirror_rows(f"""<html dir="rtl"><body style="font-family:Tahoma; font-size:9pt; color:#0F172A">
+<table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="34%" valign="top">
+  <table dir="rtl" width="100%" border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse; border-color:{NAVY}"><tr><td align="center">
+  <b style="font-size:10.5pt">{E(name_ar)}</b><br>
+  <span style="color:{GREY}">رقم تسجيل ضريبة المبيعات</span><br>
+  <b style="font-size:12pt;color:{NAVY}">{E(_fmt_tax(g('tax_id', '200315234')))}</b><br>
+  <span style="color:{GREY}">{E(g('tax_office', 'مأمورية ضرائب كبار الممولين'))}</span></td></tr></table></td>
+<td width="36%" align="center" valign="top">
+  <span style="font-size:17pt;font-weight:bold;color:{NAVY}">{title}</span><br>
+  <span style="font-size:7.5pt;color:{GREY}">{'Export Invoice' if export else ('Credit Note' if inv.kind == 'return' else 'Tax Invoice')}</span><br><br>
+  <span style="color:{GREY}">{'رقم الإشعار' if inv.kind == 'return' else 'رقم الفاتورة'}</span> &nbsp;<b style="font-size:13pt;color:{RED}">{E(inv.number)}</b><br>
+  {(f"<span style='color:{GREY}'>تسليم مبيعات رقم</span> &nbsp;<b style='font-size:11pt'>{E(d.number)}</b>") if d else ""}</td>
+<td width="30%" align="left" valign="top">
+  <table dir="rtl" cellpadding="0" cellspacing="0"><tr><td align="center">{logo_tag}<br>
+  <b style="font-size:10pt">Ceramica</b><br><b style="font-size:11pt;letter-spacing:2px">VENEZIA</b><br>
+  <span style="font-size:7pt;color:{GREY}">{E(name_ar)}</span><br>
+  <b style="font-size:10pt">{inv.date:%Y/%m/%d}</b></td></tr></table></td>
+</tr></table>
+<hr style="color:{RED}">{status_note}
+<table dir="rtl" width="100%" cellpadding="2" cellspacing="0"><tr>
+<td width="72%" valign="top" align="right" style="font-size:9.5pt">{cust}</td>
+<td width="28%" valign="top" align="left" style="color:{GREY}; font-size:8pt">{('<br>'.join(refs))}{('<br>الدفع: ' + E(inv.payment)) if not export else ''}</td>
+</tr></table><br>
+<table dir="rtl" width="100%" border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse; border-color:#94A3B8; font-size:8pt">
+<tr bgcolor="{NAVY}" style="color:white"><th width="16%">كود الصنف</th><th width="26%">اسم الصنف</th><th width="9%">المقاس</th><th width="7%">الفرز</th>
+<th width="8%">كمية ك</th><th width="10%">كمية م²</th><th width="10%">سعر المتر {cur}</th>{disc_head}<th width="14%">الإجمالي</th></tr>{rows}</table><br>
+<table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="48%" valign="top">
+  <table dir="rtl" border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; border-color:#94A3B8" width="100%">
+  <tr><td><b>إجمالي الكمية بالمتر</b></td><td align="center"><b>{M(meters)}</b> م²</td></tr>
+  <tr><td><b>إجمالي الكراتين</b></td><td align="center"><b>{Q(boxes)}</b></td></tr></table>
+  {export_note}{eta}</td>
+<td width="4%"></td>
+<td width="48%" valign="top">
+  <table dir="rtl" border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; border-color:#94A3B8" width="100%">{tot_rows}</table></td>
+</tr></table>
+<br><br>
+<table dir="rtl" width="100%" cellpadding="4"><tr>
+<td align="center" style="color:{GREY}">المبيعات<br><br>.....................</td>
+<td align="center" style="color:{GREY}">المراجعة<br><br>.....................</td>
+<td align="center" style="color:{GREY}">المستلم<br><br>.....................</td></tr></table>
+</body></html>""")
 
 
 def save_pdf(inv_id, path):
     from PySide6.QtCore import QSizeF
     w = QPdfWriter(path); w.setPageSize(QPageSize(QPageSize.A4)); w.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout.Millimeter)
     w.setResolution(96)
+    from PySide6.QtGui import QTextOption
+    from PySide6.QtCore import Qt
     doc = QTextDocument(); doc.setDefaultFont(QFont("Tahoma", 9)); doc.setDocumentMargin(0)
+    o = QTextOption(); o.setTextDirection(Qt.RightToLeft); doc.setDefaultTextOption(o)      # الجداول تبدأ من اليمين
     r = w.pageLayout().paintRectPixels(96); doc.setPageSize(QSizeF(r.width(), r.height()))      # عشان الجداول تاخد عرض الصفحة كله
     doc.setHtml(invoice_html(inv_id))
     doc.print_(w)
