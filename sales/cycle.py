@@ -17,6 +17,7 @@ P_PARTIAL, P_DONE, P_CANCEL = "مصروف جزئي", "مصروف بالكامل"
 D_WAIT, D_OUT, D_APPROVED, D_INVOICED, D_CANCEL = "بانتظار الخروج", "خرجت", "معتمد للفوترة", "تمت الفوترة", "ملغى"
 EVENING_HOUR = 15
 CHANNELS = {"local": "محلي", "cash": "نقدي", "export": "تصدير"}
+SALE_TYPES = ["بيع عادي", "دعاية وإعلان", "عينات"]
 
 
 def _counter(s, key, prefix, model, start=1):
@@ -64,6 +65,7 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
             s.add(p)
         p.date = data.get("date") or dt.date.today(); p.customer_id = data["customer_id"]
         p.payment = data.get("payment", "آجل"); p.notes = data.get("notes", ""); p.channel = data.get("channel", "local")
+        p.sale_type = data.get("sale_type") or "بيع عادي"
         p.status = P_DRAFT; p.reject_reason = ""
         calc = []
         for i, (l, it, mpb, boxes, qty) in enumerate(clean, 1):
@@ -98,6 +100,16 @@ def submit_permits(ids, user_name=""):
                 p.status = P_PENDING; p.submitted_at = dt.datetime.now(); n += 1
         s.commit()
     return n
+
+
+def instant_approve(permit_id, user_name=""):
+    """المبيعات النقدية: اعتماد فوري — التصريح يبقى جاهز للصرف في المخزن على طول"""
+    with db.session() as s:
+        p = s.get(Permit, permit_id)
+        if p.status not in (P_DRAFT, P_PENDING, P_REJECTED): raise ValueError(f"التصريح حالته «{p.status}»")
+        now = dt.datetime.now()
+        p.status = P_APPROVED; p.submitted_at = p.submitted_at or now; p.approved_by = user_name; p.approved_at = now; p.reject_reason = ""
+        s.commit()
 
 
 def approve_permits(ids, user_name=""):
@@ -147,12 +159,14 @@ def _permit_row(p):
                 governorate=c.governorate if c else "", status=p.status, boxes=p.boxes, meters=p.meters,
                 before_tax=r2(p.subtotal - p.discount), vat=p.vat, total=p.total, payment=p.payment,
                 created_by=p.created_by, created_at=p.created_at, submitted_at=p.submitted_at,
-                approved_by=p.approved_by, approved_at=p.approved_at, reject_reason=p.reject_reason, channel=p.channel)
+                approved_by=p.approved_by, approved_at=p.approved_at, reject_reason=p.reject_reason, channel=p.channel,
+                channel_name=CHANNELS.get(p.channel, p.channel), sale_type=p.sale_type or "بيع عادي")
 
 
 def permits_list(d1=None, d2=None, status="", q="", channel="local", evening=None, statuses=None):
     with db.session() as s:
-        st = select(Permit).options(selectinload(Permit.customer)).join(Customer).where(Permit.channel == channel)
+        st = select(Permit).options(selectinload(Permit.customer)).join(Customer)
+        if channel: st = st.where(Permit.channel == channel)
         if d1: st = st.where(Permit.date >= d1)
         if d2: st = st.where(Permit.date <= d2)
         if status: st = st.where(Permit.status == status)
@@ -264,6 +278,7 @@ def cancel_delivery(delivery_id, user_name=""):
 def _delivery_row(d):
     c = d.customer
     return dict(id=d.id, number=d.number, cp_number=d.cp_number, permit=d.permit.number if d.permit else "",
+                channel=d.permit.channel if d.permit else "local", channel_name=CHANNELS.get(d.permit.channel if d.permit else "local", ""),
                 permit_id=d.permit_id, date=d.date, customer=c.name if c else "", governorate=c.governorate if c else "",
                 tax_id=c.tax_id if c else "", status=d.status, boxes=d.boxes, meters=d.meters,
                 before_tax=r2(d.subtotal - d.discount), vat=d.vat, total=d.total, car=d.car, driver=d.driver,
@@ -276,8 +291,8 @@ def deliveries_list(d1=None, d2=None, status="", q="", statuses=None, channel="l
     with db.session() as s:
         st = (select(Delivery).options(selectinload(Delivery.customer), selectinload(Delivery.permit),
                                        selectinload(Delivery.invoice))
-              .join(Customer, Delivery.customer_id == Customer.id).join(Permit, Delivery.permit_id == Permit.id)
-              .where(Permit.channel == channel))
+              .join(Customer, Delivery.customer_id == Customer.id).join(Permit, Delivery.permit_id == Permit.id))
+        if channel: st = st.where(Permit.channel == channel)
         if d1: st = st.where(Delivery.date >= d1)
         if d2: st = st.where(Delivery.date <= d2)
         if status: st = st.where(Delivery.status == status)
@@ -292,7 +307,8 @@ def deliveries_list(d1=None, d2=None, status="", q="", statuses=None, channel="l
 def delivery_stats(d1=None, d2=None, channel="local"):
     with db.session() as s:
         st = select(Delivery.status, func.count(Delivery.id)).join(Permit, Delivery.permit_id == Permit.id) \
-            .where(Permit.channel == channel, Delivery.status != D_CANCEL)
+            .where(Delivery.status != D_CANCEL)
+        if channel: st = st.where(Permit.channel == channel)
         if d1: st = st.where(Delivery.date >= d1)
         if d2: st = st.where(Delivery.date <= d2)
         c = dict(s.execute(st.group_by(Delivery.status)).all())

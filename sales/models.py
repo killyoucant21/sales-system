@@ -169,6 +169,7 @@ class Permit(Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
     channel: Mapped[str] = mapped_column(String(10), default="local")               # local / cash / export
     payment: Mapped[str] = mapped_column(String(10), default="آجل")
+    sale_type: Mapped[str] = mapped_column(String(20), default="بيع عادي")              # بيع عادي / دعاية وإعلان / عينات
     # مسودة / بانتظار الاعتماد / معتمد / مرفوض / مصروف جزئي / مصروف بالكامل / ملغى
     status: Mapped[str] = mapped_column(String(20), default="مسودة", index=True)
     notes: Mapped[str] = mapped_column(String(400), default="")

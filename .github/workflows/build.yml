@@ -48,6 +48,23 @@ jobs:
           --add-data "eta_legacy\certs;certs"
           main.py
 
+      - name: Build signing helper 64-bit
+        run: >
+          python -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner64
+          --paths eta_legacy --hidden-import PyKCS11 eta_legacy\sign_helper.py
+
+      - uses: actions/setup-python@v5
+        id: py32
+        with:
+          python-version: "3.12"
+          architecture: x86
+
+      - name: Build signing helper 32-bit (للتوكن اللي ملفه 32-bit)
+        run: |
+          & "${{ steps.py32.outputs.python-path }}" -m pip install --upgrade pip
+          & "${{ steps.py32.outputs.python-path }}" -m pip install PyKCS11 pyinstaller
+          & "${{ steps.py32.outputs.python-path }}" -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner32 --paths eta_legacy --hidden-import PyKCS11 eta_legacy\sign_helper.py
+
       - name: Build installer
         run: |
           choco install innosetup -y --no-progress

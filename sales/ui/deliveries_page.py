@@ -119,14 +119,14 @@ class DeliveryDialog(QDialog):
         self.accept()
 
 
-DELIV_HEAD = ["إذن التسليم", "إذن المخزن", "التصريح", "التاريخ", "العميل / الوكيل", "المحافظة", "العربية", "السائق", "الكراتين", "الأمتار م2",
+DELIV_HEAD = ["إذن التسليم", "إذن المخزن", "التصريح", "النوع", "التاريخ", "العميل / الوكيل", "المحافظة", "العربية", "السائق", "الكراتين", "الأمتار م2",
               "القيمة الإجمالية", "الحالة", "صرفه", "خروج", "الفاتورة"]
-DELIV_COLS = [("number", "b"), ("cp_number", ""), ("permit", ""), ("date", "d"), ("customer", "r"), ("governorate", ""), ("car", ""), ("driver", ""),
+DELIV_COLS = [("number", "b"), ("cp_number", ""), ("permit", ""), ("channel_name", ""), ("date", "d"), ("customer", "r"), ("governorate", ""), ("car", ""), ("driver", ""),
               ("boxes", "n"), ("meters", "n"), ("total", "m"), ("status", "s"), ("created_by", ""), ("exit_at", "t"), ("invoice", "")]
 
 
 class WarehousePage(QWidget):
-    CHANNEL = "local"; TITLE = "المخزن: إذون الصرف والتسليم"
+    CHANNEL = None; TITLE = "المخزن: إذون الصرف والتسليم (محلي + نقدي + تصدير)"
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_issue = sv.can(user, "warehouse_issue"); v = cw.page_layout(self)
@@ -139,8 +139,8 @@ class WarehousePage(QWidget):
         b = QHBoxLayout(); self.q1 = cw.search_box("بحث برقم التصريح / العميل…", self.reload); b.addWidget(self.q1, 1)
         if self.can_issue: b.addWidget(theme.btn("صرف التصريح (إذن مخزن + تسليم)", "primary", self.issue))
         b.addWidget(theme.btn("عرض التصريح", "", self.view_permit)); l1.addLayout(b)
-        self.t1 = cw.table(["رقم التصريح", "التاريخ", "العميل / الوكيل", "المحافظة", "الكراتين", "الأمتار م2", "الإجمالي", "الحالة", "اعتمده", "وقت الاعتماد"],
-                           (110, 100, 260, 110, 80, 90, 120, 130, 100), multi=False)
+        self.t1 = cw.table(["رقم التصريح", "النوع", "التاريخ", "العميل / الوكيل", "المحافظة", "الكراتين", "الأمتار م2", "الإجمالي", "الحالة", "اعتمده", "وقت الاعتماد"],
+                           (110, 70, 100, 260, 110, 80, 90, 120, 130, 100), multi=False)
         self.t1.doubleClicked.connect(lambda *_: self.issue() if self.can_issue else self.view_permit()); l1.addWidget(self.t1)
         self.tabs.addTab(w1, "تصاريح جاهزة للصرف")
         # ---- إذون التسليم
@@ -156,13 +156,13 @@ class WarehousePage(QWidget):
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t2, "إذون التسليم")))
         b.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t2, "إذون التسليم", self.dr.text()))); l2.addLayout(b)
-        self.t2 = cw.table(DELIV_HEAD, (90, 90, 90, 95, 220, 90, 100, 110, 70, 80, 110, 120, 80, 130)); l2.addWidget(self.t2)
+        self.t2 = cw.table(DELIV_HEAD, (90, 90, 90, 60, 95, 220, 90, 100, 110, 70, 80, 110, 120, 80, 130)); l2.addWidget(self.t2)
         self.t2.doubleClicked.connect(lambda *_: self.inspect())
         self.tabs.addTab(w2, "إذون التسليم"); self.reload()
 
     def reload(self, *_):
         ready = cy.permits_list(None, None, "", self.q1.text(), self.CHANNEL, statuses=[cy.P_APPROVED, cy.P_PARTIAL])
-        cw.fill(self.t1, ready, [("number", "b"), ("date", "d"), ("customer", "r"), ("governorate", ""), ("boxes", "n"), ("meters", "n"), ("total", "m"),
+        cw.fill(self.t1, ready, [("number", "b"), ("channel_name", ""), ("date", "d"), ("customer", "r"), ("governorate", ""), ("boxes", "n"), ("meters", "n"), ("total", "m"),
                                  ("status", "s"), ("approved_by", ""), ("approved_at", "t")])
         d1, d2 = self.dr.range()
         rows = cy.deliveries_list(d1, d2, self.st.currentData(), self.q2.text(), channel=self.CHANNEL); cw.fill(self.t2, rows, DELIV_COLS)
@@ -206,7 +206,7 @@ class WarehousePage(QWidget):
 
 # ====================================================================== بوابة الأمن
 class SecurityPage(QWidget):
-    CHANNEL = "local"; TITLE = "بوابة الأمن — خروج العربيات"
+    CHANNEL = None; TITLE = "مكتب الأمن — اعتماد خروج الشحنات والعربيات"
 
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
@@ -222,8 +222,8 @@ class SecurityPage(QWidget):
         self.b_exit.setStyleSheet(f"QPushButton{{background:{theme.GREEN};color:white;font-size:13pt;border:none;border-radius:12px;padding:8px 26px}}")
         b.addWidget(self.b_exit); b.addWidget(theme.btn("🔍 فحص الإذن (الأصناف)", "", self.inspect)); b.addStretch()
         self.sum = theme.hint(""); b.addWidget(self.sum); v.addLayout(b)
-        self.t = cw.table(["إذن التسليم", "إذن المخزن", "التصريح", "العميل / الوكيل", "العربية", "السائق", "الكراتين", "الأمتار م2", "وقت الإذن",
-                           "الحالة", "خروج", "موظف الأمن"], (100, 90, 90, 240, 110, 130, 80, 90, 140, 120, 140))
+        self.t = cw.table(["إذن التسليم", "النوع", "إذن المخزن", "التصريح", "العميل / الوكيل", "العربية", "السائق", "الكراتين", "الأمتار م2", "وقت الإذن",
+                           "الحالة", "خروج", "موظف الأمن"], (100, 60, 90, 90, 240, 110, 130, 80, 90, 140, 120, 140))
         self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
 
     def reload(self, *_):
@@ -231,7 +231,7 @@ class SecurityPage(QWidget):
         if self.view.currentIndex() == 0: rows = cy.deliveries_list(None, None, cy.D_WAIT, self.q.text(), channel=self.CHANNEL)
         else:
             rows = [r for r in cy.deliveries_list(None, None, "", self.q.text(), channel=self.CHANNEL) if r["exit_at"] and r["exit_at"].date() == dt.date.today()]
-        cw.fill(self.t, rows, [("number", "b"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("car", "b"), ("driver", ""), ("boxes", "n"),
+        cw.fill(self.t, rows, [("number", "b"), ("channel_name", ""), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("car", "b"), ("driver", ""), ("boxes", "n"),
                                ("meters", "n"), ("created_at", "t"), ("status", "s"), ("exit_at", "t"), ("exit_by", "")])
         st = cy.delivery_stats(channel=self.CHANNEL)
         out_today = [r for r in cy.deliveries_list(None, None, "", "", channel=self.CHANNEL) if r["exit_at"] and r["exit_at"].date() == dt.date.today()]
@@ -341,3 +341,7 @@ def issue_invoices(parent, user, channel="local"):
     theme.info(parent, f"اتعملت {len(nums)} فاتورة: {'، '.join(nums[:15])}{' …' if len(nums) > 15 else ''}\n\n"
                        "تقدر تبعتها للضرائب من «الفواتير الإلكترونية» أو من «فواتير المبيعات».", "تم")
     return nums
+
+
+class CashReviewPage(ReviewPage):
+    CHANNEL = "cash"; TITLE = "مراجعة وفوترة إذون التسليم النقدي"

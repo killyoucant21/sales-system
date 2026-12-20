@@ -66,3 +66,21 @@ def test_prices_and_reject(env):
     cy.save_permit(dict(customer_id=cid), [dict(code="F31", boxes=2)], permit_id=pid)
     cy.delete_permit(pid)
     st = cy.item_stats(); assert st["floors"] == 1 and st["walls"] == 1
+
+
+def test_cash_cycle(env):
+    cid, a, b = env
+    pid = cy.save_permit(dict(customer_id=cid, channel="cash", payment="نقدي", sale_type="عينات"), [dict(code="F31", boxes=10)], "cashier")
+    cy.instant_approve(pid, "cashier")
+    p = cy.get_permit(pid); assert p.status == cy.P_APPROVED and p.sale_type == "عينات" and p.approved_by == "cashier"
+    assert cy.permits_list(channel="local") == [] and len(cy.permits_list(channel="cash")) == 1
+    ready = cy.permits_list(None, None, "", "", None, statuses=[cy.P_APPROVED])        # المخزن بيشوف كل الأنواع
+    assert ready[0]["channel_name"] == "نقدي"
+    _, rem = cy.permit_remaining(pid)
+    did = cy.create_delivery(pid, {rem[0]["id"]: 10}, "store")
+    assert cy.deliveries_list(channel=None)[0]["channel_name"] == "نقدي"
+    cy.gate_exit([did], "gate"); cy.review_approve([did], "rev")
+    assert cy.delivery_stats(channel="cash")["approved"] == 1 and cy.delivery_stats(channel="local")["approved"] == 0
+    cy.issue_invoices([did], "boss")
+    assert cy.get_delivery(did).status == cy.D_INVOICED
+    with pytest.raises(ValueError): cy.instant_approve(pid, "x")

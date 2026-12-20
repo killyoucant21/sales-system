@@ -34,6 +34,9 @@ class PermitEditor(QDialog):
         self.b_print = theme.btn("طباعة التصريح", "", self.do_print); self.b_print.setIcon(icon("print", "#334155"))
         self.b_save = theme.btn("حفظ كمسودة", "", lambda: self.save(False))
         self.b_submit = theme.btn("حفظ وإرسال للاعتماد", "primary", lambda: self.save(True)); self.b_submit.setIcon(icon("send", "white"))
+        if channel == "cash":
+            self.b_submit.setText("اعتماد فوري (جاهز للصرف بالمخزن)"); self.b_submit.setIcon(icon("check", "white"))
+            self.setWindowTitle("تصريح مبيعات نقدي")
         for b in (self.b_print, self.b_save, self.b_submit): b.setMinimumHeight(44); hd.addWidget(b)
         root.addLayout(hd)
 
@@ -52,11 +55,17 @@ class PermitEditor(QDialog):
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
         self.pay = QComboBox(); self.pay.addItems(["آجل", "نقدي"] if channel != "cash" else ["نقدي"])
+        self.stype = QComboBox(); self.stype.addItems(cy.SALE_TYPES)
         self.notes = QLineEdit(); self.notes.setPlaceholderText("ملاحظات (مكان التسليم، رقم التليفون…)")
         lab = lambda t: (lambda l: (l.setStyleSheet("color:#334155;font-weight:600"), l)[1])(QLabel(t))
         ch = QHBoxLayout(); ch.addWidget(self.cust, 1); ch.addWidget(self.add_cust)
         g.addWidget(lab("العميل / الوكيل"), 0, 0, 1, 2); g.addLayout(ch, 1, 0, 1, 2); g.addWidget(lab("التاريخ"), 0, 2); g.addWidget(self.date, 1, 2)
-        g.addWidget(lab("الدفع"), 2, 0); g.addWidget(self.pay, 3, 0); g.addWidget(lab("ملاحظات"), 2, 1, 1, 2); g.addWidget(self.notes, 3, 1, 1, 2)
+        if channel == "cash":
+            pw = QHBoxLayout(); pw.addWidget(self.pay); pw.addWidget(self.stype, 1)
+            g.addWidget(lab("الدفع / نوع البيع"), 2, 0); g.addLayout(pw, 3, 0)
+        else:
+            g.addWidget(lab("الدفع"), 2, 0); g.addWidget(self.pay, 3, 0)
+        g.addWidget(lab("ملاحظات"), 2, 1, 1, 2); g.addWidget(self.notes, 3, 1, 1, 2)
         dl.addLayout(g); main.addWidget(df)
 
         itf, il = theme.card(); ih = QHBoxLayout(); self.items_title = theme.h2("الأصناف"); ih.addWidget(self.items_title); ih.addStretch()
@@ -119,6 +128,7 @@ class PermitEditor(QDialog):
         self.hdr.setText(f"تصريح بيع {p.number}"); self.cust.setCurrentIndex(self.cust.findData(p.customer_id))
         if self.cust.currentIndex() < 0: self.cust.addItem(p.customer.name, p.customer_id); self.cust.setCurrentIndex(self.cust.count() - 1)
         self.date.setDate(QDate(p.date.year, p.date.month, p.date.day)); self.pay.setCurrentText(p.payment); self.notes.setText(p.notes)
+        self.stype.setCurrentText(p.sale_type or "بيع عادي")
         for l in p.lines:
             r = self.add_row(blocked=True); self.rows[r] = dict(item_id=l.item_id, mpb=l.m_per_box)
             for c, v in ((C_CODE, l.code), (C_DESC, l.description), (C_SIZE, l.size), (C_SORT, l.sorting), (C_COLOR, l.color), (C_TONE, l.tone),
@@ -132,7 +142,7 @@ class PermitEditor(QDialog):
 
     def set_readonly(self):
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        for w in (self.cust, self.add_cust, self.date, self.pay, self.notes, self.scan, self.b_add, self.b_find, self.b_del, self.b_save, self.b_submit):
+        for w in (self.cust, self.add_cust, self.date, self.pay, self.stype, self.notes, self.scan, self.b_add, self.b_find, self.b_del, self.b_save, self.b_submit):
             w.setEnabled(False)
         self.b_save.hide(); self.b_submit.hide()
 
@@ -254,11 +264,17 @@ class PermitEditor(QDialog):
         self.err.setText("")
         try:
             pid = cy.save_permit(dict(date=self.date.date().toPython(), customer_id=self.cust.currentData(), payment=self.pay.currentText(),
-                                      notes=self.notes.text().strip(), channel=self.channel), self.line_data(), self.user.username, self.pid, submit)
+                                      notes=self.notes.text().strip(), channel=self.channel, sale_type=self.stype.currentText()),
+                                 self.line_data(), self.user.username, self.pid, submit and self.channel != "cash")
+            if submit and self.channel == "cash": cy.instant_approve(pid, self.user.username)
         except ValueError as e:
             self.err.setText(str(e)); return
         self.pid = pid; p = cy.get_permit(pid); self.number, self.status = p.number, p.status
-        theme.info(self, f"اتحفظ التصريح {p.number}" + (" واتبعت للحسابات للاعتماد." if submit else " كمسودة."), "تم")
+        if self.channel == "cash":
+            msg = " واتعتمد فوري — جاهز للصرف في المخزن." if submit else " كمسودة."
+        else:
+            msg = " واتبعت للحسابات للاعتماد." if submit else " كمسودة."
+        theme.info(self, f"اتحفظ التصريح {p.number}" + msg, "تم")
         self.accept()
 
     def do_print(self):
@@ -287,13 +303,13 @@ PERMIT_HEAD = ["رقم التصريح", "التاريخ", "العميل / الو
 
 class PermitsPage(QWidget):
     """تصاريح البيع — صفحة المبيعات"""
-    CHANNEL = "local"; TITLE = "تصاريح مبيعات آجل"
+    CHANNEL = "local"; TITLE = "تصاريح مبيعات آجل"; COLOR = None
+    SUB = "التصريح بيتعمل من المبيعات ويروح للحسابات تعتمده قبل ما المخزن يصرف"
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_edit = sv.can(user, "permits"); v = cw.page_layout(self)
         self.b_new = theme.btn("+ إنشاء تصريح", "primary", self.new) if self.can_edit else None
-        v.addWidget(cw.banner(self.TITLE, "التصريح بيتعمل من المبيعات ويروح للحسابات تعتمده قبل ما المخزن يصرف",
-                              [self.b_new, theme.btn("تحديث", "", self.reload)]))
+        v.addWidget(cw.banner(self.TITLE, self.SUB, [self.b_new, theme.btn("تحديث", "", self.reload)], self.COLOR))
         self.k = cw.Kpis(6); v.addWidget(self.k)
         bar = QHBoxLayout(); self.q = cw.search_box("بحث برقم التصريح / اسم العميل…", self.reload); bar.addWidget(self.q, 1)
         self.dr = cw.DateRange(30, on_change=self.reload); bar.addWidget(self.dr)
@@ -436,3 +452,44 @@ class ApprovalPage(QWidget):
         self.reload()
 
     def refresh(self): self.reload()
+
+
+# ====================================================================== المبيعات النقدية
+CASH_COLS = [("number", "b"), ("date", "d"), ("customer", "r"), ("sale_type", ""), ("boxes", "n"), ("meters", "n"), ("total", "m"),
+             ("status", "s"), ("created_by", ""), ("approved_by", ""), ("approved_at", "t")]
+CASH_HEAD = ["رقم التصريح", "التاريخ", "العميل", "نوع البيع", "الكراتين", "الأمتار م2", "الإجمالي (ج.م)", "الحالة", "المسؤول", "اعتمده", "وقت الاعتماد"]
+
+
+class CashPermitsPage(PermitsPage):
+    CHANNEL = "cash"; TITLE = "تصاريح مبيعات نقدي"; COLOR = "#065F46"
+    SUB = "بيع نقدي: التصريح بيتعتمد فوري ويروح للمخزن يصرف على طول ← مكتب الأمن ← المراجعة ← الفاتورة"
+
+    def __init__(self, user):
+        super().__init__(user)
+        if self.b_new: self.b_new.setText("+ إنشاء تصريح نقدي جديد")
+        for b in self.findChildren(type(self.b_new or theme.btn("", "", None))):
+            if b.text() == "إرسال للاعتماد": b.setText("اعتماد فوري للمختار"); b.clicked.disconnect(); b.clicked.connect(self.approve_now)
+        self.t.setColumnCount(len(CASH_HEAD)); self.t.setHorizontalHeaderLabels(CASH_HEAD)
+        for i, w in enumerate((110, 100, 260, 110, 80, 90, 130, 140, 100, 100)): self.t.setColumnWidth(i, w)
+        self.reload()
+
+    def reload(self, *_):
+        if not hasattr(self, "t") or self.t.columnCount() != len(CASH_HEAD): return super().reload()
+        d1, d2 = self.dr.range()
+        rows = cy.permits_list(d1, d2, self.st.currentData(), self.q.text(), self.CHANNEL)
+        cw.fill(self.t, rows, CASH_COLS)
+        s = cy.permit_stats(self.CHANNEL)
+        done = len([r for r in cy.permits_list(None, None, "", "", self.CHANNEL) if r["status"] == cy.P_DONE])
+        self.k.set([("إجمالي التصاريح النقدية", s["total"], "#0F172A"), ("مسودات", s["draft"], "#475569"),
+                    ("معتمدة وجاهزة للصرف", s["approved"] - done, theme.GREEN), ("تم الصرف والتسليم", done, "#1D4ED8"),
+                    ("كراتين النهارده", s["today_boxes"], "#1D4ED8"), ("أمتار النهارده م2", s["today_meters"], theme.PRIMARY)])
+        self.sum.setText(f"{len(rows)} تصريح — {sum(r['total'] for r in rows if r['status'] != cy.P_CANCEL):,.2f} ج.م")
+
+    def approve_now(self):
+        ids = cw.selected_ids(self.t)
+        if not ids: theme.info(self, "اختار تصريح أو أكتر"); return
+        n = 0
+        for i in ids:
+            try: cy.instant_approve(i, self.user.username); n += 1
+            except ValueError: pass
+        theme.info(self, f"اتعتمد {n} تصريح — جاهزين للصرف في المخزن.", "تم"); self.reload()

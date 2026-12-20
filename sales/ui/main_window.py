@@ -17,8 +17,8 @@ from .stock_page import StockPage
 from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
-from .permits_page import PermitsPage, ApprovalPage
-from .deliveries_page import WarehousePage, SecurityPage, ReviewPage
+from .permits_page import PermitsPage, ApprovalPage, CashPermitsPage
+from .deliveries_page import WarehousePage, SecurityPage, ReviewPage, CashReviewPage
 from .extra_pages import InquiryPage, PricesPage, ArchivePage, CashSalesPage, ExportSalesPage
 from .export_pages import ExportAgentsPage
 
@@ -195,7 +195,8 @@ NAV = [
                           ("اعتماد تصاريح البيع المحلي", "approve"), ("إذون تسليم مبيعات محلي", "truck"), ("إذون تسليم محلي (الأرشيف)", "archive"),
                           ("استعلام منصرف الأصناف بإذون", "search"), ("مراجعة إذون تسليم المبيعات آجل", "review"),
                           ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return")]),
-    ("المبيعات النقدية", [("المبيعات النقدية", "cash")]),
+    ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
+                          ("مراجعة وفوترة النقدي", "review")]),
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح وفواتير التصدير", "permit")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
@@ -224,7 +225,8 @@ class MainWindow(QMainWindow):
                    "إذون تسليم مبيعات محلي": c("warehouse_issue"), "إذون تسليم محلي (الأرشيف)": c("inv_view", "reports"),
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok,
-                   "المبيعات النقدية": c("cash_sales"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
+                   "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
+                   "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
                    "تصاريح وفواتير التصدير": c("export_sales"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "الفواتير الإلكترونية": inv_ok, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
@@ -233,7 +235,7 @@ class MainWindow(QMainWindow):
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
-                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "المبيعات النقدية": CashSalesPage,
+                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح وفواتير التصدير": ExportSalesPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الإعدادات": SettingsPage}
@@ -285,7 +287,7 @@ class MainWindow(QMainWindow):
         # أسماء قديمة (البحث من الرئيسية وغيره)
         for old_name, new_name in (("العملاء", "الوكلاء محلي (العملاء)"), ("الأصناف", "دليل أصناف المبيعات"), ("الوكلاء والعملاء", "الوكلاء محلي (العملاء)"),
                                    ("دليل الأصناف", "دليل أصناف المبيعات"), ("فواتير المبيعات", "فواتير المبيعات المحلية"), ("تصاريح البيع", "تصاريح مبيعات آجل"),
-                                   ("بوابة الأمن", "اعتماد خروج الشحنات")):
+                                   ("بوابة الأمن", "اعتماد خروج الشحنات"), ("المبيعات النقدية", "تصاريح مبيعات نقدي")):
             if new_name in self.pages: self.pages[old_name] = self.pages[new_name]; self.buttons.setdefault(old_name, self.buttons.get(new_name))
         if not sv.single_warehouse():           # المخازن بتظهر بس لو فيه أكتر من مخزن
             w = WarehousesPage(user); self.stack.addWidget(w); self.pages["المخازن"] = w
@@ -330,9 +332,9 @@ class MainWindow(QMainWindow):
             if hb.isChecked() != show: hb.blockSignals(True); hb.setChecked(show); hb.blockSignals(False)
 
     def command(self, cmd):
-        if cmd == "@new_permit":
-            self.go("تصاريح مبيعات آجل")
-            w = self.pages.get("تصاريح مبيعات آجل")
+        page = {"@new_permit": "تصاريح مبيعات آجل", "@new_cash_permit": "تصاريح مبيعات نقدي"}.get(cmd)
+        if page:
+            self.go(page); w = self.pages.get(page)
             if w and hasattr(w, "new"): w.new()
 
     def go(self, name, search=None, alias=None):

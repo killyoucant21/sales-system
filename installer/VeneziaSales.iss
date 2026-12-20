@@ -20,9 +20,14 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 [Files]
 Source: "..\dist\VeneziaSales.exe"; DestDir: "{app}"; Flags: ignoreversion
+; مساعدين التوقيع: البرنامج بيختار لوحده حسب ملف التوكن على الجهاز (32-bit أو 64-bit)
+Source: "..\dist\VeneziaSigner32.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\VeneziaSigner64.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\IT_Setup_Guide.pdf"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; ملف حسابات الفاتورة الإلكترونية (مشفّر بباسورد): لو موجود جنب ملف التسطيب بيتنسخ جوه البرنامج — مش بيترفع على GitHub
 Source: "{src}\eta_initial.etacfg"; DestDir: "{app}"; Flags: external skipifsourcedoesntexist ignoreversion
