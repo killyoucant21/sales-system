@@ -3,7 +3,7 @@ import datetime as dt, html
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QFrame, QHBoxLayout, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
-                               QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView)
+                               QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView, QPushButton)
 from .. import services as sv
 from . import theme
 
@@ -109,6 +109,18 @@ def current_id(t):
     return t.item(r, 0).data(Qt.UserRole) if r >= 0 and t.item(r, 0) else None
 
 
+def select_id(t, rid):
+    """بيختار الصف اللي عليه الرقم ده (عشان أزرار الإجراءات تشتغل على نفس الصف)"""
+    for r in range(t.rowCount()):
+        if t.item(r, 0) and t.item(r, 0).data(Qt.UserRole) == rid:
+            t.clearSelection(); t.setCurrentCell(r, 0); t.selectRow(r); return True
+    return False
+
+
+def on_row(t, rid, fn):
+    return lambda: (select_id(t, rid), fn())
+
+
 def all_ids(t):
     return [t.item(r, 0).data(Qt.UserRole) for r in range(t.rowCount()) if t.item(r, 0)]
 
@@ -123,6 +135,13 @@ class DateRange(QWidget):
         for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd")
         self.all = QCheckBox("كل التواريخ"); self.all.setChecked(all_dates)
         h.addWidget(QLabel("من")); h.addWidget(self.d1); h.addWidget(QLabel("إلى")); h.addWidget(self.d2); h.addWidget(self.all)
+        # أزرار التنقل السريع بين الأيام
+        for txt, tip, fn in (("◀ السابق", "اللي قبله بنفس المدة", lambda: self.shift(-1)), ("أول أمس", "", lambda: self.day(-2)),
+                             ("أمس", "", lambda: self.day(-1)), ("التالي ▶", "اللي بعده بنفس المدة", lambda: self.shift(1))):
+            b = QPushButton(txt); b.setCursor(Qt.PointingHandCursor); b.setToolTip(tip or txt); b.clicked.connect(fn)
+            b.setStyleSheet("QPushButton{background:white;border:1px solid #CBD5E1;border-radius:6px;padding:4px 9px;color:#334155}"
+                            "QPushButton:hover{background:#F1F5F9;border-color:#0D9488}")
+            h.addWidget(b)
         self.all.toggled.connect(self._sync); self._sync()
         if on_change:
             self.d1.dateChanged.connect(on_change); self.d2.dateChanged.connect(on_change); self.all.toggled.connect(on_change)
@@ -131,7 +150,19 @@ class DateRange(QWidget):
         for d in (self.d1, self.d2): d.setEnabled(not self.all.isChecked())
 
     def today(self):
-        self.all.setChecked(False); self.d1.setDate(QDate.currentDate()); self.d2.setDate(QDate.currentDate())
+        self.day(0)
+
+    def day(self, offset):
+        d = QDate.currentDate().addDays(offset)
+        self.all.setChecked(False); self.d1.blockSignals(True); self.d1.setDate(d); self.d1.blockSignals(False); self.d2.setDate(d)
+        if self.d1.date() != d: self.d1.setDate(d)
+
+    def shift(self, direction):
+        """يحرّك الفترة لقدّام أو لورا بنفس طولها (يوم واحد لو الفترة يوم)"""
+        if self.all.isChecked(): self.all.setChecked(False); return
+        n = max(1, self.d1.date().daysTo(self.d2.date()) + 1) * direction
+        a, b = self.d1.date().addDays(n), self.d2.date().addDays(n)
+        self.d1.blockSignals(True); self.d1.setDate(a); self.d1.blockSignals(False); self.d2.setDate(b)
 
     def range(self):
         if self.all.isChecked(): return None, None
@@ -140,6 +171,34 @@ class DateRange(QWidget):
     def text(self):
         a, b = self.range()
         return "كل التواريخ" if a is None else (f"يوم {a}" if a == b else f"من {a} إلى {b}")
+
+
+ACTION_STYLE = {"view": ("eye", "#0284C7", "معاينة"), "edit": ("edit", "#D97706", "تعديل"), "print": ("print", "#475569", "طباعة")}
+
+
+def action_buttons(actions):
+    """actions: [(نوع أو (أيقونة, لون, تلميح), دالة)] — أيقونات صغيرة ملوّنة جوه خانة الجدول"""
+    from .icons import icon
+    w = QWidget(); w.setStyleSheet("background:transparent")
+    h = QHBoxLayout(w); h.setContentsMargins(4, 2, 4, 2); h.setSpacing(4); h.addStretch()
+    for kind, fn in actions:
+        if fn is None: continue
+        ic, col, tip = ACTION_STYLE[kind] if isinstance(kind, str) else kind
+        b = QPushButton(); b.setIcon(icon(ic, col, 17)); b.setToolTip(tip); b.setFixedSize(32, 26); b.setCursor(Qt.PointingHandCursor)
+        b.setStyleSheet(f"QPushButton{{background:white;border:1px solid {col};border-radius:7px}} QPushButton:hover{{background:#F1F5F9}}")
+        b.clicked.connect(lambda _=False, f=fn: f()); h.addWidget(b)
+    h.addStretch(); return w
+
+
+def add_actions(t, rows, make, id_key="id"):
+    """بيحط عمود الإجراءات (آخر عمود) لكل صف؛ make(row) بترجع قايمة action_buttons"""
+    col = t.columnCount() - 1
+    hh = t.horizontalHeader()
+    if hh.stretchLastSection():
+        hh.setStretchLastSection(False); t.setColumnWidth(col, 124)
+        if col > 0: hh.setSectionResizeMode(col - 1, QHeaderView.Stretch)
+    for r, row in enumerate(rows):
+        t.setCellWidget(r, col, action_buttons(make(row)))
 
 
 def combo(items, first="الكل"):

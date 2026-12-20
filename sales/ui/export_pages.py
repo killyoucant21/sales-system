@@ -213,7 +213,7 @@ class ExchangeRatePage(QWidget):
 from .permits_page import PermitsPage   # noqa: E402
 
 EXPORT_HEAD = ["رقم التصريح", "التاريخ", "كود الوكيل", "العميل الدولي", "الدولة", "نوع التصريح", "الكراتين", "الأمتار م2",
-               "الإجمالي ($)", "سعر الصرف", "المعادل (ج.م)", "الحالة", "المسؤول", "وقت الاعتماد"]
+               "الإجمالي ($)", "سعر الصرف", "المعادل (ج.م)", "الحالة", "المسؤول", "وقت الاعتماد", "إجراءات"]
 EXPORT_COLS = [("number", "b"), ("date", "d"), ("agent_code", ""), ("customer", "r"), ("country", ""), ("sale_type", ""), ("boxes", "n"),
                ("meters", "n"), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"), ("total_egp", "m"), ("status", "s"), ("created_by", ""), ("approved_at", "t")]
 
@@ -235,7 +235,7 @@ class ExportPermitsPage(PermitsPage):
         if not hasattr(self, "t") or self.t.columnCount() != len(EXPORT_HEAD): return super().reload()
         d1, d2 = self.dr.range()
         rows = cy.permits_list(d1, d2, self.st.currentData(), self.q.text(), self.CHANNEL)
-        cw.fill(self.t, rows, EXPORT_COLS)
+        cw.fill(self.t, rows, EXPORT_COLS); cw.add_actions(self.t, rows, self.row_actions)
         allr = cy.permits_list(None, None, "", "", self.CHANNEL)
         live = [r for r in allr if r["status"] != cy.P_CANCEL]
         self.k.set([("إجمالي التصاريح", len(allr), "#0F172A"), ("مسودة", sum(r["status"] == cy.P_DRAFT for r in allr), "#475569"),
@@ -378,7 +378,7 @@ class ExportInvoicesPage(QWidget):
         b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "فواتير التصدير"))); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "إذن المخزن (CPS)", "التصريح", "العميل", "الدولة", "الكمية م2 / كرتونة", "القيمة ($)", "سعر الصرف",
-                           "المعادل (ج.م)", "تاريخ الخروج", "الحالة", "الفاتورة"], (95, 110, 90, 240, 90, 150, 110, 80, 130, 140, 130, 90))
+                           "المعادل (ج.م)", "تاريخ الخروج", "الحالة", "الفاتورة", "إجراءات"], (95, 110, 90, 240, 90, 150, 110, 80, 130, 140, 130, 90))
         v.addWidget(self.t, 1); self.reload()
 
     def refresh(self): self.reload()
@@ -391,6 +391,8 @@ class ExportInvoicesPage(QWidget):
         cw.fill(self.t, rows, [("number", "b"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("country", ""),
                                (lambda r: f"{r['meters']:,.2f} م2 / {r['boxes']:,.0f}", ""), (lambda r: f"$ {r['total']:,.2f}", ""), ("rate", "n"),
                                (lambda r: f"{r['total'] * r['rate']:,.2f}", ""), ("exit_at", "t"), ("status", "s"), ("invoice", "b")])
+        from .deliveries_page import DeliveryView, print_delivery
+        cw.add_actions(self.t, rows, lambda r: [("view", lambda: DeliveryView(r["id"], self).exec()), ("print", lambda: print_delivery(self, r["id"]))])
         alld = cy.deliveries_list(channel="export")
         wait = [r for r in alld if r["status"] in (cy.D_OUT, cy.D_APPROVED)]; done = [r for r in alld if r["status"] == cy.D_INVOICED]
         self.k.set([("شحنات في انتظار الفوترة", len(wait), theme.AMBER), ("فواتير صادرة", len(done), theme.GREEN),

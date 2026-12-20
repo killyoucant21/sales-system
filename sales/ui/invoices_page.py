@@ -458,7 +458,8 @@ class InvoicesPage(QWidget):
         bar3.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, "فواتير المبيعات",
                                                                           f"من {self.d1.date().toString('yyyy-MM-dd')} إلى {self.d2.date().toString('yyyy-MM-dd')}")))
         bar3.addStretch(); v.addLayout(bar3)
-        self.t = QTableWidget(0, 8); self.t.setHorizontalHeaderLabels(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب"])
+        self.t = QTableWidget(0, 9); self.t.setHorizontalHeaderLabels(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب", "إجراءات"])
+        self.t.verticalHeader().setDefaultSectionSize(36)
         self.t.setAlternatingRowColors(True); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
@@ -484,6 +485,8 @@ class InvoicesPage(QWidget):
             self.t.item(r, 7).setForeground(QBrush(QColor(ETA_COLOR.get(i.eta_status, "#6b7280"))))
             if i.eta_error: self.t.item(r, 7).setToolTip(i.eta_error)
             if i.status != "ملغاة": total += i.total
+        from . import cycle_widgets as cw
+        cw.add_actions(self.t, [x.id for x in rows], lambda iid: [("view", cw.on_row(self.t, iid, self.open)), ("print", cw.on_row(self.t, iid, self.printit))])
         self.sum.setText(f"{len(rows)} فاتورة — إجمالي (من غير الملغي): {total:,.2f} ج.م")
         if getattr(self, "b_issue", None):
             from .. import cycle as cy

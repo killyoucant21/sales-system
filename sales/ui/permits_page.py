@@ -337,7 +337,7 @@ def print_permit(parent, pid):
 PERMIT_COLS = [("number", "b"), ("date", "d"), ("customer", "r"), ("governorate", ""), ("boxes", "n"), ("meters", "n"), ("before_tax", "m"),
                ("total", "m"), ("status", "s"), ("created_by", ""), ("approved_by", ""), ("reject_reason", "r")]
 PERMIT_HEAD = ["رقم التصريح", "التاريخ", "العميل / الوكيل", "المحافظة", "الكراتين", "الأمتار م2", "قبل الضريبة", "الإجمالي", "الحالة",
-               "المسؤول", "اعتمده / رفضه", "ملاحظة الرفض"]
+               "المسؤول", "اعتمده / رفضه", "ملاحظة الرفض", "إجراءات"]
 
 
 class PermitsPage(QWidget):
@@ -371,7 +371,7 @@ class PermitsPage(QWidget):
     def reload(self, *_):
         d1, d2 = self.dr.range()
         rows = cy.permits_list(d1, d2, self.st.currentData(), self.q.text(), self.CHANNEL)
-        cw.fill(self.t, rows, PERMIT_COLS)
+        cw.fill(self.t, rows, PERMIT_COLS); cw.add_actions(self.t, rows, self.row_actions)
         s = cy.permit_stats(self.CHANNEL)
         self.k.set([("إجمالي التصاريح", s["total"], "#0F172A"), ("مسودات", s["draft"], "#475569"), ("بانتظار الاعتماد", s["pending"], theme.AMBER),
                     ("معتمدة ماليًا", s["approved"], theme.GREEN), ("كراتين النهارده", s["today_boxes"], "#1D4ED8"), ("أمتار النهارده م2", s["today_meters"], theme.PRIMARY)])
@@ -380,10 +380,19 @@ class PermitsPage(QWidget):
     def new(self):
         PermitEditor(self.user, None, self, self.CHANNEL).exec(); self.reload()
 
-    def open(self):
-        pid = cw.current_id(self.t)
+    def open(self, pid=None):
+        pid = pid or cw.current_id(self.t)
         if not pid: theme.info(self, "اختار تصريح الأول"); return
         PermitEditor(self.user, pid, self, self.CHANNEL).exec(); self.reload()
+
+    def view(self, pid):
+        PermitEditor(self.user, pid, self, self.CHANNEL, readonly=True).exec()
+
+    def row_actions(self, r):
+        """👁 معاينة دايمًا — ✏️ تعديل للمسودة والمرفوض بس — 🖨 طباعة"""
+        editable = self.can_edit and r["status"] in (cy.P_DRAFT, cy.P_REJECTED)
+        return [("view", lambda: self.view(r["id"])), ("edit", (lambda: self.open(r["id"])) if editable else None),
+                ("print", lambda: print_permit(self, r["id"]))]
 
     def submit(self):
         ids = cw.selected_ids(self.t)
@@ -439,7 +448,7 @@ class ApprovalPage(QWidget):
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
         b2.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE, self.shift.currentText()))); v.addLayout(b2)
         self.t = cw.table(["رقم التصريح", "وقت الإرسال", "العميل / الوكيل", "الكراتين", "الأمتار م2", "الإجمالي", "رصيد العميل",
-                           "حد الائتمان", "الرصيد بعد التصريح", "الحالة", "المسؤول", "اعتمده"], (110, 140, 240, 80, 90, 120, 120, 110, 140, 130, 90))
+                           "حد الائتمان", "الرصيد بعد التصريح", "الحالة", "المسؤول", "اعتمده", "إجراءات"], (110, 140, 240, 80, 90, 120, 120, 110, 140, 130, 90))
         v.addWidget(self.t, 1); self.t.doubleClicked.connect(lambda *_: self.inspect()); self.reload()
 
     def reload(self, *_):
@@ -454,6 +463,8 @@ class ApprovalPage(QWidget):
         cw.fill(self.t, rows, [("number", "b"), (lambda r: r["submitted_at"] or r["created_at"], "t"), ("customer", "r"), ("boxes", "n"),
                                ("meters", "n"), ("total", "m"), ("bal", "m"), (lambda r: f"{r['lim']:,.2f}" if r["lim"] else "مفيش حد", ""),
                                ("after", "m"), ("status", "s"), ("created_by", ""), ("approved_by", "")])
+        cw.add_actions(self.t, rows, lambda r: [("view", lambda: PermitEditor(self.user, r["id"], self, self.CHANNEL, readonly=True).exec()),
+                                                ("print", lambda: print_permit(self, r["id"]))])
         for i, r in enumerate(rows):
             if r["lim"] and r["after"] > r["lim"]:
                 self.t.item(i, 8).setForeground(QBrush(QColor(theme.RED))); self.t.item(i, 8).setToolTip("هيعدّي حد الائتمان")
@@ -497,7 +508,7 @@ class ApprovalPage(QWidget):
 # ====================================================================== المبيعات النقدية
 CASH_COLS = [("number", "b"), ("date", "d"), ("customer", "r"), ("sale_type", ""), ("boxes", "n"), ("meters", "n"), ("total", "m"),
              ("status", "s"), ("created_by", ""), ("approved_by", ""), ("approved_at", "t")]
-CASH_HEAD = ["رقم التصريح", "التاريخ", "العميل", "نوع البيع", "الكراتين", "الأمتار م2", "الإجمالي (ج.م)", "الحالة", "المسؤول", "اعتمده", "وقت الاعتماد"]
+CASH_HEAD = ["رقم التصريح", "التاريخ", "العميل", "نوع البيع", "الكراتين", "الأمتار م2", "الإجمالي (ج.م)", "الحالة", "المسؤول", "اعتمده", "وقت الاعتماد", "إجراءات"]
 
 
 class CashPermitsPage(PermitsPage):
@@ -517,7 +528,7 @@ class CashPermitsPage(PermitsPage):
         if not hasattr(self, "t") or self.t.columnCount() != len(CASH_HEAD): return super().reload()
         d1, d2 = self.dr.range()
         rows = cy.permits_list(d1, d2, self.st.currentData(), self.q.text(), self.CHANNEL)
-        cw.fill(self.t, rows, CASH_COLS)
+        cw.fill(self.t, rows, CASH_COLS); cw.add_actions(self.t, rows, self.row_actions)
         s = cy.permit_stats(self.CHANNEL)
         done = len([r for r in cy.permits_list(None, None, "", "", self.CHANNEL) if r["status"] == cy.P_DONE])
         self.k.set([("إجمالي التصاريح النقدية", s["total"], "#0F172A"), ("مسودات", s["draft"], "#475569"),
