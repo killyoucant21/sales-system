@@ -36,7 +36,7 @@ class PermitEditor(QDialog):
         self.b_submit = theme.btn("حفظ وإرسال للاعتماد", "primary", lambda: self.save(True)); self.b_submit.setIcon(icon("send", "white"))
         if channel == "cash":
             self.b_submit.setText("اعتماد فوري (جاهز للصرف بالمخزن)"); self.b_submit.setIcon(icon("check", "white"))
-            self.setWindowTitle("تصريح مبيعات نقدي")
+            self.setWindowTitle("تصريح مبيعات نقدي"); self.hdr.setText("تصريح مبيعات نقدي جديد")
         for b in (self.b_print, self.b_save, self.b_submit): b.setMinimumHeight(44); hd.addWidget(b)
         root.addLayout(hd)
 

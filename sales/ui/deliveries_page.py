@@ -223,7 +223,7 @@ class SecurityPage(QWidget):
         b.addWidget(self.b_exit); b.addWidget(theme.btn("🔍 فحص الإذن (الأصناف)", "", self.inspect)); b.addStretch()
         self.sum = theme.hint(""); b.addWidget(self.sum); v.addLayout(b)
         self.t = cw.table(["إذن التسليم", "النوع", "إذن المخزن", "التصريح", "العميل / الوكيل", "العربية", "السائق", "الكراتين", "الأمتار م2", "وقت الإذن",
-                           "الحالة", "خروج", "موظف الأمن"], (100, 60, 90, 90, 240, 110, 130, 80, 90, 140, 120, 140))
+                           "الحالة", "خروج", "موظف الأمن"], (100, 60, 90, 90, 240, 110, 130, 80, 90, 140, 150, 140))
         self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
 
     def reload(self, *_):
