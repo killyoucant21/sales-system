@@ -336,10 +336,11 @@ def price_coverage() -> dict:
     """إحصائية: كام صنف نشط اتسعّر من القايمة، والمقاسات اللي ملهاش سعر"""
     from collections import Counter
     rules = price_rules(); sur = surcharges(); priced = 0; miss = Counter()
+    from .services import canon_sorting
     with db.session() as s:
-        items = list(s.scalars(select(Item).where(Item.active == True)))  # noqa: E712
+        items = [i for i in s.scalars(select(Item).where(Item.active == True)) if canon_sorting(i.sorting) in ("أول", "ثاني")]  # noqa: E712 — التصدير أول وثاني بس
     for it in items:
         p, _ = export_price_for(it, rules, sur)
         if p: priced += 1
         else: miss[f"{it.size or '؟'} — {it.pricing_spec or '-'} — {it.sorting or '-'}"] += 1
-    return dict(total=len(items), priced=priced, missing=miss.most_common(40))
+    return dict(total=len(items), priced=priced, missing=miss.most_common(40))   # total = أصناف الفرز الأول والثاني بس

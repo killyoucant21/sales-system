@@ -29,7 +29,68 @@ def account_box():
     return comp, env
 
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Signal, QThread
+from PySide6.QtWidgets import QDialog, QProgressBar
+
+
+class _SendWorker(QThread):
+    """بيمضي ويبعت الفواتير واحدة واحدة عشان يبان التقدم ويقدر يقف في النص"""
+    step = Signal(int, str); line = Signal(str); done = Signal(list, str)
+
+    def __init__(self, s, invs, pin):
+        super().__init__(); self.s, self.invs, self.pin = s, invs, pin; self.stop = False
+
+    def run(self):
+        from eta.engine import send
+        from eta.token import TokenSigner, PinError
+        res, err = [], ""
+        try:
+            with TokenSigner(self.s.pkcs11_dll, self.pin, self.s.cert_thumbprint) as sg:
+                for k, inv in enumerate(self.invs, 1):
+                    if self.stop: err = "STOP"; break
+                    self.step.emit(k, inv.internal_id)
+                    res += send(self.s, [inv], sg, self.line.emit)
+        except PinError as e: err = "PIN:" + str(e)
+        except Exception as e: err = str(e)
+        self.done.emit(res, err)
+
+
+class SendProgressDialog(QDialog):
+    """«جاري التوقيع والرفع إلى مصلحة الضرائب» — زي البرنامج القديم، وفيها زرار إيقاف"""
+    def __init__(self, parent, s, invs, pin):
+        super().__init__(parent); self.setWindowTitle("إرسال للضرائب"); self.setModal(True); self.setMinimumWidth(560)
+        self.setWindowFlag(Qt.WindowCloseButtonHint, False)
+        self.setStyleSheet("QDialog{background:#0F172A} QLabel{background:transparent;color:white}")
+        v = QVBoxLayout(self); v.setContentsMargins(30, 26, 30, 26); v.setSpacing(14)
+        t = QLabel("⚡ جاري التوقيع والرفع إلى مصلحة الضرائب"); t.setAlignment(Qt.AlignCenter); t.setStyleSheet("font-size:15pt;font-weight:bold"); v.addWidget(t)
+        env = "الفعلي (LIVE)" if s.env == "prod" else "التجريبي"
+        e = QLabel(f"على {env}"); e.setAlignment(Qt.AlignCenter); e.setStyleSheet(f"color:{'#FCA5A5' if s.env == 'prod' else '#FCD34D'};font-weight:bold"); v.addWidget(e)
+        self.bar = QProgressBar(); self.bar.setRange(0, len(invs)); self.bar.setValue(0); self.bar.setTextVisible(True); self.bar.setFormat("%v من %m")
+        self.bar.setStyleSheet("QProgressBar{background:#1E293B;border:1px solid #334155;border-radius:8px;color:white;text-align:center;height:22px}"
+                               "QProgressBar::chunk{background:#38BDF8;border-radius:7px}")
+        v.addWidget(self.bar)
+        self.now = QLabel("بيجهّز التوكن…"); self.now.setAlignment(Qt.AlignCenter); self.now.setStyleSheet("color:#38BDF8;font-weight:bold;font-size:11.5pt"); v.addWidget(self.now)
+        w = QLabel("🔒 يرجى عدم فصل فلاشة التوقيع (USB Token)"); w.setAlignment(Qt.AlignCenter); w.setStyleSheet("color:#CBD5E1"); v.addWidget(w)
+        self.stop_b = theme.btn("⏹  إيقاف عملية الإرسال", "danger", self.ask_stop); self.stop_b.setMinimumHeight(46)
+        self.stop_b.setStyleSheet("QPushButton{background:#DC2626;color:white;border:none;border-radius:10px;font-weight:bold;font-size:11pt;padding:0 24px}"
+                                  "QPushButton:disabled{background:#7F1D1D;color:#FCA5A5}")
+        h = QHBoxLayout(); h.addStretch(); h.addWidget(self.stop_b); h.addStretch(); v.addLayout(h)
+        self.n = len(invs); self.res, self.err = [], ""
+        self.w = _SendWorker(s, invs, pin)
+        self.w.step.connect(self.on_step); self.w.line.connect(lambda m: parent.L(m) if hasattr(parent, "L") else None)
+        self.w.done.connect(self.on_done); self.w.start()
+
+    def on_step(self, k, num):
+        self.bar.setValue(k - 1); self.now.setText(f"⚡ جاري توقيع ورفع الفاتورة #{num}   ({k} من {self.n})")
+
+    def ask_stop(self):
+        self.w.stop = True; self.stop_b.setEnabled(False); self.stop_b.setText("هيقف بعد الفاتورة اللي شغالة دلوقتي…")
+
+    def on_done(self, res, err):
+        self.res, self.err = res, err; self.bar.setValue(len(res)); self.accept()
+
+    def reject(self):          # Esc = إيقاف (مش قفل فجأة في نص التوقيع)
+        self.ask_stop()
 
 
 class TypeSelector(QWidget):
@@ -428,22 +489,20 @@ class EtaPage(QWidget):
         invs = [i for i in self.x_sel() if i.sendable]
         if not invs: theme.info(self, "اختار مستندات ينفع تتبعت (من غير مشاكل ومش متبعتة قبل كده)"); return
         s = self.prof()
-        if s.env == "prod" and not theme.ask(self, f"هتبعت {len(invs)} مستند على «الفعلي» لمصلحة الضرائب. متأكد؟"): return
+        env = "الفعلي (LIVE)" if s.env == "prod" else "التجريبي"
+        local = sum(1 for i in invs if i.kind == "local"); export = len(invs) - local
+        if not theme.ask(self, f"متأكد إنك عايز توقّع وترفع {len(invs)} مستند على {env}؟\n"
+                               f"(مبيعات محلي: {local} — تصدير: {export}) — شركة «{self.comp.currentText()}»\n\n"
+                               "• اتأكد إن فلاشة التوقيع (USB Token) متوصلة."): return
         pin = s.pin or QInputDialog.getText(self, "باسورد التوكن", "اكتب باسورد التوكن:", QLineEdit.Password)[0]
         if not pin: return
-        from eta.engine import send
-        from eta.token import TokenSigner, PinError
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            with TokenSigner(s.pkcs11_dll, pin, s.cert_thumbprint) as sg:
-                res = send(s, invs, sg, self.L)
-        except PinError as e:
-            QApplication.restoreOverrideCursor(); s.pin = ""; s.save(); theme.warn(self, str(e)); return
-        except Exception as e:
-            QApplication.restoreOverrideCursor(); theme.warn(self, str(e)); return
-        QApplication.restoreOverrideCursor()
+        d = SendProgressDialog(self, s, invs, pin); d.exec()
+        res, err = d.res, d.err
+        if err.startswith("PIN:"): s.pin = ""; s.save(); theme.warn(self, err[4:])
+        elif err == "STOP": theme.info(self, f"الإرسال وقف بعد {len({r['id'] for r in res})} مستند — الباقي متبعتش.", "اتوقف")
+        elif err: theme.warn(self, err)
         for r in res: self.L(f"{r['id']}: {r['status']} {r.get('err') or ''}".strip())
-        self._apply(res)
+        if res: self._apply(res)
 
     def x_refresh(self):
         if not self.invs: return

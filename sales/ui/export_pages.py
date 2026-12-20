@@ -511,7 +511,7 @@ class ExportPriceListPage(QWidget):
         for k, v in ex.surcharges().items(): self.sp[k].setValue(v)
         c = ex.price_coverage()
         pct = c["priced"] / c["total"] * 100 if c["total"] else 0
-        self.cov.setText(f"{c['priced']:,} صنف من {c['total']:,} اتسعّروا من القايمة ({pct:.0f}%) — الباقي سعره بيتكتب في التصريح أو يتضاف له سطر هنا")
+        self.cov.setText(f"أصناف الفرز الأول والثاني (التصدير أول وثاني بس): {c['priced']:,} من {c['total']:,} اتسعّروا من القايمة ({pct:.0f}%)")
         cw.fill(self.miss, [dict(id=i, k=k, n=n) for i, (k, n) in enumerate(c["missing"])], [("k", "r"), ("n", "n")])
 
     def add_row(self):

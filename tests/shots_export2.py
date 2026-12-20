@@ -15,7 +15,7 @@ from sales.models import ExchangeRate
 with db.session() as s:
     for d, r in ((dt.date(2026, 8, 1), 51.0), (dt.date(2026, 11, 2), 55.74), (dt.date(2026, 12, 1), 54.50)):
         s.add(ExchangeRate(rate=r, date=d, by="Hossam"))
-    items = s.scalars(select(Item).where(Item.active == True, Item.meters_per_box > 0).limit(20)).all()  # noqa
+    items = s.scalars(select(Item).where(Item.active == True, Item.meters_per_box > 0, Item.sorting.in_(["أول", "ثاني"])).limit(20)).all()  # noqa
     for it in items: it.price_usd = random.choice([3.8, 4.2, 4.5, 5.1, 6.0])
     s.commit()
 random.seed(3)

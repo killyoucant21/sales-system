@@ -231,6 +231,8 @@ class PermitEditor(QDialog):
     def fill_item(self, r, item_id):
         with db.session() as s:
             it = s.get(Item, item_id)
+            if self.export and sv.canon_sorting(it.sorting) not in ("أول", "ثاني"):
+                theme.warn(self, f"الصنف {it.code} فرزه «{it.sorting}».\nالتصدير فرز أول وثاني بس — مفيش تجاري ولا رابع."); return False
             self.rows[r] = dict(item_id=it.id, mpb=it.meters_per_box or 0)
             for c, v in ((C_CODE, it.code), (C_DESC, " ".join(x for x in (it.kind, it.name) if x)), (C_SIZE, it.size), (C_SORT, it.sorting),
                          (C_COLOR, it.color), (C_MPB, fmt(it.meters_per_box or 0, 3)),

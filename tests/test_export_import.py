@@ -74,7 +74,7 @@ def test_rate_and_export_permit(fresh):
     import pytest
     with pytest.raises(ValueError): ex.set_rate(0.5)
     with db.session() as s:
-        s.add(Item(code="E1", name="تصدير", size="60x60", meters_per_box=1.44, price=300, price_usd=4.5)); s.commit()
+        s.add(Item(code="E1", name="تصدير", size="60x60", sorting="أول", meters_per_box=1.44, price=300, price_usd=4.5)); s.commit()
     aid = ex.agents_list("KARMA")[0]["id"]
     pid = cy.save_permit(dict(customer_id=aid, channel="export", payment="تحويل بنكي", sale_type="تجاري عادي", currency="USD", rate=54.5),
                          [dict(code="E1", boxes=100, unit_price=4.5, vat_rate=0)], "exp")
@@ -89,7 +89,7 @@ def test_cps_and_export_invoices(fresh):
     from sales.models import Item
     sv.seed_export_agents_if_empty(); ex.set_rate(54.5, user="h")
     with db.session() as s:
-        it = Item(code="E1", name="تصدير", size="60x60", meters_per_box=1.44, price=300, price_usd=4.5); s.add(it); s.commit(); iid = it.id
+        it = Item(code="E1", name="تصدير", size="60x60", sorting="أول", meters_per_box=1.44, price=300, price_usd=4.5); s.add(it); s.commit(); iid = it.id
     sv.add_stock_move(iid, 1, 10000, 7000, kind="رصيد افتتاحي")
     a1, a2 = ex.agents_list("KARMA")[0]["id"], ex.agents_list("Shaker")[0]["id"]
     pids = []
@@ -122,7 +122,7 @@ def test_export_eta_doc(fresh):
     from sqlalchemy.orm import selectinload
     sv.seed_export_agents_if_empty(); ex.set_rate(54.5, user="h")
     with db.session() as s:
-        it = Item(code="روما3", name="روما3", size="50×50", meters_per_box=1.44, price=300, price_usd=2.6, gs1="6221261014542"); s.add(it); s.commit(); iid = it.id
+        it = Item(code="روما3", name="روما3", size="50×50", sorting="أول", meters_per_box=1.44, price=300, price_usd=2.6, gs1="6221261014542"); s.add(it); s.commit(); iid = it.id
     sv.add_stock_move(iid, 1, 10000, 7000, kind="رصيد افتتاحي")
     aid = ex.agents_list("الساجد")[0]["id"]
     pid = cy.save_permit(dict(customer_id=aid, channel="export", currency="USD", rate=54.5), [dict(code="روما3", boxes=400, unit_price=2.6, vat_rate=0)], "e")
@@ -187,3 +187,16 @@ def test_export_price_list(fresh):
     assert ex.export_price_for(it("50×50", "قطع ليزر", "أول"))[0] == pytest.approx(2.80)      # مفيش سطر ليزر للمقاس ده
     assert ex.export_price_for(it("50×50", "لامع", "تجاري"))[0] == 0                  # التجاري مش في القايمة
     assert ex.export_price_for(it("50×25", "لامع", "أول"))[0] == 0
+
+
+def test_export_only_first_second(fresh):
+    import pytest
+    from sqlalchemy import select
+    from sales import db, services as sv, cycle as cy
+    from sales.models import Item, Customer
+    sv.seed_items_if_empty(); sv.seed_export_agents_if_empty()
+    with db.session() as s:
+        bad = s.scalar(select(Item).where(Item.sorting == "تجاري", Item.meters_per_box > 0))
+        ag = s.scalar(select(Customer).where(Customer.kind == "export"))
+    with pytest.raises(ValueError):
+        cy.save_permit(dict(customer_id=ag.id, channel="export", currency="USD", rate=54.5), [dict(code=bad.code, boxes=10)], "x")

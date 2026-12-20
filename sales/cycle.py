@@ -56,6 +56,10 @@ def save_permit(data: dict, lines: list, user_name="", permit_id=None, submit=Fa
             if qty <= 0: continue
             clean.append((l, it, mpb, boxes, r2(qty)))
         if not clean: raise ValueError("التصريح فاضي — ضيف صنف بعدد كراتين")
+        if data.get("channel") == "export":
+            from .services import canon_sorting
+            bad = [it.code for _, it, *_ in clean if it and canon_sorting(it.sorting) not in ("أول", "ثاني")]
+            if bad: raise ValueError(f"التصدير فرز أول وثاني بس — الأصناف دي مينفعش: {', '.join(bad[:8])}")
         if permit_id:
             p = s.get(Permit, permit_id)
             if p.status not in (P_DRAFT, P_REJECTED): raise ValueError(f"التصريح حالته «{p.status}» — مينفعش يتعدّل")
