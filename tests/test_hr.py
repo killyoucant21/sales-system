@@ -54,15 +54,25 @@ def test_lateness_calc(freshdb):
     from sales.models import EmployeeEffect
     eid = hr.save_employee({"code": "T010", "name": "متأخر", "form_emp": "الإدارة"})
     with db.session() as s:
-        s.add(EmployeeEffect(employee_id=eid, date=dt.date(2026, 12, 1), effect="حضور", shift="الوردية الأولى", log_in="08:10"))
-        s.add(EmployeeEffect(employee_id=eid, date=dt.date(2026, 12, 2), effect="حضور", shift="الوردية الأولى", log_in="07:40"))
+        # بدء احتساب التأخير للوردية الأولى = 08:15 (مطلق، من ضبط الماكينة)
+        s.add(EmployeeEffect(employee_id=eid, date=dt.date(2026, 12, 1), effect="حضور", shift="الوردية الأولى", log_in="08:40"))
+        s.add(EmployeeEffect(employee_id=eid, date=dt.date(2026, 12, 2), effect="حضور", shift="الوردية الأولى", log_in="08:05"))
         s.commit()
     hr.compute_lateness(2026, 12)
     with db.session() as s:
         from sqlalchemy import select
         rows = {l.date: l.late_minutes for l in s.scalars(select(EmployeeEffect).where(EmployeeEffect.employee_id == eid)).all()}
-    assert rows[dt.date(2026, 12, 1)] == 25   # 8:10 - (7:30+15) = 25
-    assert rows[dt.date(2026, 12, 2)] == 0    # جوه السماح
+    assert rows[dt.date(2026, 12, 1)] == 25   # 8:40 - 8:15 = 25
+    assert rows[dt.date(2026, 12, 2)] == 0    # 8:05 قبل بداية الاحتساب
+
+
+def test_gate_and_late_from(freshdb):
+    # تعديل مواعيد وردية والتأكد إن التأخير بيتحسب من الساعة الجديدة + البوابة بتقفل
+    hr.set_gate_settings({"الوردية الأولى": {"entry_open": "07:00", "late_from": "08:00",
+                                              "entry_close": "09:00", "exit_open": "14:00", "exit_close": "16:00"}})
+    assert hr.late_from_times()["الوردية الأولى"] == "08:00"
+    assert hr.gate_open_for("الوردية الأولى", "08:30")[0] is True
+    assert hr.gate_open_for("الوردية الأولى", "12:00")[0] is False
 
 
 def test_card_swipe(freshdb):

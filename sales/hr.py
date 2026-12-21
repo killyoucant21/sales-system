@@ -8,6 +8,8 @@ from .models import Employee
 
 STATUSES = {"active": "على رأس العمل", "suspended_temp": "موقوف مؤقتًا", "suspended_final": "موقوف نهائي"}
 
+CURRENT_USER = ""   # المستخدم الحالي — بيتظبط عند الدخول (لسجل التدقيق)
+
 
 def _d(v):
     """تحويل أي قيمة تاريخ من الإكسل إلى date."""
@@ -326,8 +328,10 @@ def save_salary(emp_id, vals, user="", is_admin=False, first_time=False):
                                         field=f, old_value=old, new_value=nv, by_user=user))
                 setattr(sal, f, nv)
         sal.locked = True
+        tgt = f"{emp.code} — {emp.name}"
         s.commit()
-        return True, "اتسجّل المرتب" if first_time else "اتعدّل المرتب (اتبعت تنبيه للمدير)"
+    log_action("تسجيل مرتب" if first_time else "تعديل مرتب", tgt, user=user or None)
+    return True, "اتسجّل المرتب" if first_time else "اتعدّل المرتب (اتبعت تنبيه للمدير)"
 
 
 def salary_alerts(unseen_only=True):
@@ -403,8 +407,10 @@ def set_card(emp_id, card_code, user=""):
         if card_code and clash:
             return False, f"كود الكارت ده متسجّل للموظف {clash.name} ({clash.code})"
         emp.card_code = card_code
+        tgt = f"{emp.code} — {emp.name}"
         s.commit()
-        return True, "اتحفظ كود الكارت"
+    log_action("تسجيل كارت", tgt, card_code, user=user or None)
+    return True, "اتحفظ كود الكارت"
 
 
 def employee_by_card(card_code):
@@ -466,12 +472,24 @@ def recent_swipes(limit=50, station=None):
 
 # ====== الورديات ======
 SHIFTS = {
-    "الوردية الأولى": ("07:30", "15:00", 0),      # صباحية 7:30 – 3:00
-    "الوردية الثانية": ("15:00", "22:30", 0),     # مسائية 3:00 – 10:30
-    "الوردية الثالثة": ("22:30", "07:30", 1),     # ليلية 10:30م – 7:30ص — ساعة واحدة تتحسب للعامل
+    "الوردية الأولى": ("07:30", "15:30", 0),      # صباحية — نافذة الحضور 7–9ص، الانصراف 2:05–4م
+    "الوردية الثانية": ("15:00", "22:30", 0),     # مسائية — نافذة الحضور 2:30–4م، الانصراف 10:10–11م
+    "الوردية الثالثة": ("22:00", "07:30", 1),     # ليلية — نافذة الحضور 10–11:10م — ساعة واحدة تتحسب للعامل
 }
 NIGHT_HOURS_PER_SHIFT = 1.0   # ساعة واحدة لكل ليلة تالتة (مش ساعتين)
 DEFAULT_GRACE_MIN = 15        # فترة السماح الافتراضية (قابلة للتعديل من الإعدادات)
+
+# ضبط ماكينة الحضور والانصراف (بوابة الأمن) — مواعيد لكل وردية، قابلة للتعديل:
+#   entry_open / entry_close : نافذة الحضور (يفتح من / يقفل عند) — مفيش بصم بعد الإغلاق
+#   late_from                : بدء احتساب التأخير من الساعة (أي بصمة بعدها = تأخير)
+#   exit_open / exit_close   : نافذة الانصراف (يفتح من / يقفل عند)
+SHIFT_KEYS = {"الوردية الأولى": "1", "الوردية الثانية": "2", "الوردية الثالثة": "3"}
+GATE_DEFAULT = {
+    "الوردية الأولى":  {"entry_open": "07:00", "late_from": "08:15", "entry_close": "09:00", "exit_open": "14:05", "exit_close": "16:00"},
+    "الوردية الثانية": {"entry_open": "14:30", "late_from": "15:30", "entry_close": "16:00", "exit_open": "22:10", "exit_close": "23:00"},
+    "الوردية الثالثة": {"entry_open": "22:00", "late_from": "23:10", "entry_close": "23:10", "exit_open": "07:45", "exit_close": "09:09"},
+}
+GATE_FIELDS = ("entry_open", "late_from", "entry_close", "exit_open", "exit_close")
 
 
 def grace_minutes():
@@ -496,6 +514,77 @@ def _shift_start_min(shift):
     return int(h) * 60 + int(m)
 
 
+def _hhmm_to_min(hm):
+    try:
+        h, m = str(hm).split(":")[:2]
+        return int(h) * 60 + int(m)
+    except (ValueError, IndexError):
+        return 0
+
+
+def gate_settings():
+    """مواعيد ماكينة الحضور لكل وردية (من الإعدادات، وإلا الافتراضي)."""
+    from . import services as sv
+    out = {}
+    for sh, default in GATE_DEFAULT.items():
+        rec = dict(default)
+        for f in GATE_FIELDS:
+            try:
+                v = sv.get_setting(f"gate_{SHIFT_KEYS[sh]}_{f}")
+            except Exception:
+                v = None
+            if v:
+                rec[f] = v
+        out[sh] = rec
+    return out
+
+
+def set_gate_settings(mapping):
+    """حفظ مواعيد الماكينة. mapping: {اسم الوردية: {entry_open, late_from, entry_close, exit_open, exit_close}}."""
+    from . import services as sv
+    data = {}
+    for sh, rec in mapping.items():
+        if sh not in SHIFT_KEYS:
+            continue
+        for f in GATE_FIELDS:
+            if f in rec and rec[f]:
+                data[f"gate_{SHIFT_KEYS[sh]}_{f}"] = rec[f]
+    if data:
+        sv.set_settings(data)
+
+
+def late_from_times():
+    """ساعة بدء احتساب التأخير لكل وردية."""
+    g = gate_settings()
+    return {sh: g[sh]["late_from"] for sh in g}
+
+
+def set_late_from_times(mapping):
+    """توافق خلفي: حفظ ساعة بدء التأخير فقط."""
+    set_gate_settings({sh: {"late_from": v} for sh, v in mapping.items()})
+
+
+def gate_open_for(shift, now_hhmm=None):
+    """هل البوابة مفتوحة للبصم (حضور/انصراف) دلوقتي للوردية دي؟
+    يرجّع (مفتوحة؟, رسالة). البصم ممنوع خارج نافذتي الحضور والانصراف."""
+    g = gate_settings().get(shift)
+    if not g:
+        return True, ""
+    if now_hhmm is None:
+        now_hhmm = dt.datetime.now().strftime("%H:%M")
+    now = _hhmm_to_min(now_hhmm)
+
+    def _in(a, b):
+        lo, hi = _hhmm_to_min(g[a]), _hhmm_to_min(g[b])
+        return (lo <= now <= hi) if lo <= hi else (now >= lo or now <= hi)  # يلفّ بعد منتصف الليل
+
+    if _in("entry_open", "entry_close"):
+        return True, "نافذة الحضور"
+    if _in("exit_open", "exit_close"):
+        return True, "نافذة الانصراف"
+    return False, f"البوابة مغلقة حاليًا خارج مواعيد {shift} (حضور {g['entry_open']}–{g['entry_close']})"
+
+
 def _ignored_day(s, emp_id, day):
     """اليوم يتجاهل في التأخير لو فيه إذن أو مأمورية."""
     from .models import EmployeeExit, EmployeeEffect
@@ -508,11 +597,11 @@ def _ignored_day(s, emp_id, day):
 
 
 def compute_lateness(year, month):
-    """احتساب التأخير التلقائي من البصمات خلال الدورة:
-    تأخير = وقت البصمة − (بداية الوردية + سماح). يتجاهل أيام الإذن والمأمورية.
+    """احتساب التأخير التلقائي من البصمات خلال الدورة (مطابق لماكينة بوابة الأمن):
+    تأخير = وقت البصمة − ساعة «بدء احتساب التأخير» للوردية. يتجاهل أيام الإذن والمأمورية.
     يحدّث late_minutes في المؤثرات. يرجّع عدد السجلات اللي اتحسبت."""
     start, end = cycle_bounds(year, month)
-    grace = grace_minutes()
+    late_from = late_from_times()
     n = 0
     with db.session() as s:
         logs = s.scalars(select(EmployeeEffect).where(
@@ -527,8 +616,12 @@ def compute_lateness(year, month):
                 in_min = int(h) * 60 + int(m)
             except (ValueError, IndexError):
                 continue
-            start_min = _shift_start_min(l.shift)
-            diff = in_min - (start_min + grace)
+            shift = l.shift if l.shift in late_from else "الوردية الأولى"
+            thr = _hhmm_to_min(late_from[shift])
+            # الوردية الثالثة ليلية: لو البصمة بعد منتصف الليل تُعامل كاليوم التالي
+            if shift == "الوردية الثالثة" and in_min < 360 and thr > 720:
+                in_min += 1440
+            diff = in_min - thr
             l.late_minutes = diff if diff > 0 else 0
             n += 1
         s.commit()
@@ -1159,16 +1252,24 @@ def employee_docs(emp_id):
 def add_document(emp_id, doc_type, file_path, note=""):
     from .models import EmployeeDocument
     with db.session() as s:
+        emp = s.get(Employee, emp_id)
+        tgt = f"{emp.code} — {emp.name}" if emp else str(emp_id)
         s.add(EmployeeDocument(employee_id=emp_id, doc_type=doc_type, file_path=file_path, note=note))
         s.commit()
+    log_action("رفع مستند", tgt, doc_type)
 
 
 def delete_document(doc_id):
     from .models import EmployeeDocument
+    tgt = dtype = None
     with db.session() as s:
         d = s.get(EmployeeDocument, doc_id)
         if d:
+            emp = s.get(Employee, d.employee_id); dtype = d.doc_type
+            tgt = f"{emp.code} — {emp.name}" if emp else str(d.employee_id)
             s.delete(d); s.commit()
+    if tgt is not None:
+        log_action("حذف مستند", tgt, dtype)
 
 
 def import_letters(path):
@@ -1201,10 +1302,15 @@ def attendance_today(day, search=None):
 
 
 def set_checkout(effect_id, out_time):
+    tgt = None
     with db.session() as s:
         l = s.get(EmployeeEffect, effect_id)
         if l:
+            emp = s.get(Employee, l.employee_id)
+            tgt = f"{emp.code} — {emp.name}" if emp else ""
             l.out_time = out_time; s.commit()
+    if tgt is not None:
+        log_action("تسجيل خروج", tgt, out_time)
 
 
 def absence_list(d1, d2, factory=None, limit=600):
@@ -1216,3 +1322,82 @@ def absence_list(d1, d2, factory=None, limit=600):
         return [{"emp_id": e.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp,
                  "date": l.date, "effect": l.effect}
                 for l, e in s.execute(q.order_by(EmployeeEffect.date.desc()).limit(limit)).all()]
+
+
+# ====== سجل التدقيق (مين عمل إيه) + الحضور اللحظي + الكروت الناقصة ======
+# أنواع إجراءات الشؤون الإدارية (للفلترة في سجل التدقيق)
+HR_ACTIONS = ["رفع مستند", "حذف مستند", "تسجيل خروج", "تسجيل كارت", "تسجيل مرتب", "تعديل مرتب", "حذف ورديات"]
+
+
+def log_action(action, target="", detail="", user=None):
+    """بيسجّل إجراء في سجل الحركات الموحّد (audit) — best-effort."""
+    try:
+        from . import audit
+        audit.log(user if user is not None else CURRENT_USER, action, target, details=detail)
+    except Exception:
+        pass
+
+
+def audit_log(limit=400, action=None, search=None, hr_only=True):
+    """قراءة سجل التدقيق من سجل الحركات الموحّد (AuditLog)."""
+    from .models import AuditLog
+    with db.session() as s:
+        q = select(AuditLog).order_by(AuditLog.id.desc())
+        if action and action not in ("الكل", ""):
+            q = q.where(AuditLog.action == action)
+        elif hr_only:
+            q = q.where(AuditLog.action.in_(HR_ACTIONS))
+        if search:
+            like = f"%{search.strip()}%"
+            q = q.where(or_(AuditLog.target.like(like), AuditLog.username.like(like), AuditLog.details.like(like)))
+        return [{"id": a.id, "action": a.action, "target": a.target, "detail": a.details,
+                 "by": a.username, "at": a.at} for a in s.scalars(q.limit(limit)).all()]
+
+
+def audit_actions():
+    return list(HR_ACTIONS)
+
+
+def live_presence(day=None):
+    """من بالداخل الآن: اللي حضر النهاردة وماسجّلش خروج — مجمّع لكل مصنع."""
+    day = day or dt.date.today()
+    with db.session() as s:
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.date == day, EmployeeEffect.effect == "حضور")
+        inside, left = [], []
+        by_fac = {}
+        for l, e in s.execute(q.order_by(Employee.factory, Employee.code)).all():
+            fac = e.factory or "—"
+            rec = {"code": e.code, "name": e.name, "factory": fac, "dept": e.sub_form_emp,
+                   "shift": l.shift, "log_in": l.log_in, "out_time": l.out_time,
+                   "state": "خرج" if l.out_time else "بالداخل"}
+            d = by_fac.setdefault(fac, {"factory": fac, "inside": 0, "left": 0, "total": 0})
+            d["total"] += 1
+            if l.out_time:
+                left.append(rec); d["left"] += 1
+            else:
+                inside.append(rec); d["inside"] += 1
+        return {"day": day, "inside": inside, "left": left,
+                "n_inside": len(inside), "n_left": len(left), "n_total": len(inside) + len(left),
+                "factories": [by_fac[k] for k in sorted(by_fac)]}
+
+
+def missing_cards(search=None, only_active=True):
+    """الموظفين اللي لسه ماتسجّلّهمش كارت."""
+    with db.session() as s:
+        q = select(Employee).where(or_(Employee.card_code == "", Employee.card_code.is_(None)))
+        if only_active:
+            q = q.where(Employee.status == "active")
+        if search:
+            like = f"%{search.strip()}%"
+            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+        return [{"id": e.id, "code": e.code, "name": e.name, "factory": e.factory,
+                 "dept": e.form_emp, "sub": e.sub_form_emp} for e in s.scalars(q.order_by(Employee.code)).all()]
+
+
+def missing_cards_count(only_active=True):
+    with db.session() as s:
+        q = select(func.count(Employee.id)).where(or_(Employee.card_code == "", Employee.card_code.is_(None)))
+        if only_active:
+            q = q.where(Employee.status == "active")
+        return s.scalar(q) or 0

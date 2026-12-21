@@ -23,7 +23,8 @@ from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
 from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKioskPage, EmployeeEffectsPage,
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
                        ExitReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
-                       ITCustodyPage, ClinicPage, EntitlementsPage, MovementAbsencePage)
+                       ITCustodyPage, ClinicPage, EntitlementsPage, MovementAbsencePage,
+                       LivePresencePage, AuditLogPage)
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -295,11 +296,12 @@ NAV = [
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
     ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
+                        ("من بالداخل الآن", "users2"),
                         ("مؤثرات الموظفين", "report"), ("تسجيل المؤثرات والجزاءات", "edit"), ("إحصائيات المؤثرات", "report"),
                         ("استعلام المؤثرات", "eye"), ("حركة الموظفين والغياب", "users2"), ("تسجيل التأخيرات", "hourglass"), ("تسجيل الانصراف والخروج", "gate"),
                         ("إذن خروج وعودة", "logout"), ("أرصدة إجازات الموظفين", "plane"), ("ورديات الموظفين", "settings"),
                         ("التقرير الشامل", "report"), ("مراسلات الموظفين (QR)", "send"), ("عهد تكنولوجيا المعلومات", "box"),
-                        ("العيادة والخدمات الطبية", "plus"), ("الاستحقاقات", "coins")]),
+                        ("العيادة والخدمات الطبية", "plus"), ("سجل التدقيق", "report"), ("الاستحقاقات", "coins")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
 ]
 
@@ -325,6 +327,8 @@ class MainWindow(QMainWindow):
 
     def __init__(self, user):
         super().__init__(); self.user = user
+        from .. import audit, hr as _hr
+        audit.CURRENT = user.username; _hr.CURRENT_USER = user.username
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self.resize(1440, 860)
         root = QWidget(); self.setCentralWidget(root); h = QHBoxLayout(root); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
         side = QFrame(); side.setObjectName("side"); side.setFixedWidth(330); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)
@@ -381,6 +385,7 @@ class MainWindow(QMainWindow):
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "تسجيل كروت الموظفين": c("hr", "settings"), "محطة الحضور (الكارت)": c("hr", "security_gate", "settings"),
+                   "من بالداخل الآن": c("hr", "security_gate", "reports", "settings"), "سجل التدقيق": c("hr", "reports", "settings"),
                    "مؤثرات الموظفين": c("hr", "reports", "settings"), "تسجيل المؤثرات والجزاءات": c("hr", "settings"),
                    "إحصائيات المؤثرات": c("hr", "reports", "settings"), "استعلام المؤثرات": c("hr", "reports", "settings"), "حركة الموظفين والغياب": c("hr", "settings"),
                    "تسجيل التأخيرات": c("hr", "settings"), "تسجيل الانصراف والخروج": c("hr", "security_gate", "settings"),
@@ -407,7 +412,8 @@ class MainWindow(QMainWindow):
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
                    "دليل شؤون الموظفين": EmployeeDirectoryPage, "تسجيل كروت الموظفين": CardRegistrationPage,
-                   "محطة الحضور (الكارت)": AttendanceKioskPage, "مؤثرات الموظفين": EmployeeEffectsPage,
+                   "محطة الحضور (الكارت)": AttendanceKioskPage, "من بالداخل الآن": LivePresencePage,
+                   "سجل التدقيق": AuditLogPage, "مؤثرات الموظفين": EmployeeEffectsPage,
                    "تسجيل المؤثرات والجزاءات": EffectsRegisterPage, "إحصائيات المؤثرات": EffectsStatsPage,
                    "استعلام المؤثرات": EffectsInquiryPage, "حركة الموظفين والغياب": MovementAbsencePage, "تسجيل التأخيرات": DelaysPage,
                    "تسجيل الانصراف والخروج": CheckoutPage, "إذن خروج وعودة": ExitReturnPage,

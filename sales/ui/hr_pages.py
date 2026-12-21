@@ -3,12 +3,12 @@
 التقارير، المراسلات، العهد، العيادة، محطة الحضور، والاستحقاقات."""
 from __future__ import annotations
 import datetime as dt, os, shutil
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QDate, QTime
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox,
                                QTableWidgetItem, QFileDialog, QDialog, QFormLayout, QDoubleSpinBox,
                                QDateEdit, QSpinBox, QTabWidget, QGroupBox, QTextEdit, QCompleter,
-                               QAbstractItemView, QFrame)
+                               QAbstractItemView, QFrame, QTimeEdit, QGridLayout)
 from . import theme
 from . import cycle_widgets as cw
 from . import table_tools as tt
@@ -77,6 +77,12 @@ class EmployeePicker(QWidget):
             self.emp_id = eid
             if self.on_pick:
                 self.on_pick(eid)
+
+    def pick_by_id(self, eid):
+        """اختيار موظف برمجيًا (من شاشة تانية)."""
+        self.emp_id = eid
+        if self.on_pick:
+            self.on_pick(eid)
 
 
 class EmployeeDirectoryPage(QWidget):
@@ -377,6 +383,13 @@ class CardRegistrationPage(QWidget):
         v.addWidget(cw.banner(self.TITLE, self.SUB, color=COLOR))
         self.picker = EmployeePicker(on_pick=self.load); v.addWidget(self.picker)
 
+        # تنبيه الكروت الناقصة
+        self.miss_bar = QFrame(); self.miss_bar.setStyleSheet("QFrame{background:#FEF2F2;border:1px solid #FCA5A5;border-radius:10px}")
+        mb = QHBoxLayout(self.miss_bar); mb.setContentsMargins(14, 8, 14, 8)
+        self.miss_lbl = QLabel(""); self.miss_lbl.setStyleSheet("color:#B91C1C;font-weight:bold;background:transparent")
+        mb.addWidget(self.miss_lbl, 1); mb.addWidget(theme.btn("👁 عرض الموظفين بدون كارت", "", self.show_missing))
+        v.addWidget(self.miss_bar)
+
         self.card_box, cl = theme.card()
         g = QFormLayout()
         self.l_code = QLabel("—"); self.l_name = QLabel("—"); self.l_dept = QLabel("—")
@@ -420,6 +433,16 @@ class CardRegistrationPage(QWidget):
         if ok:
             self.reload_recent()
 
+    def show_missing(self):
+        d = MissingCardsDialog(self)
+        if d.exec() and d.picked:
+            self.picker.pick_by_id(d.picked)
+
+    def _update_missing(self):
+        n = hr.missing_cards_count()
+        self.miss_lbl.setText(f"⚠️ فيه {n:,} موظف لسه ماتسجّلّهمش كارت" if n else "✅ كل الموظفين على رأس العمل متسجّلّهم كارت")
+        self.miss_bar.setVisible(True)
+
     def reload_recent(self):
         from sqlalchemy import select
         from ..models import Employee
@@ -430,8 +453,40 @@ class CardRegistrationPage(QWidget):
                 i = self.t.rowCount(); self.t.insertRow(i)
                 for c, val in enumerate([e.code, e.name, e.sub_form_emp, e.card_code]):
                     it = QTableWidgetItem(str(val)); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, c, it)
+        self._update_missing()
 
     def refresh(self): self.reload_recent()
+
+
+class MissingCardsDialog(QDialog):
+    """قائمة الموظفين بدون كارت — تنبيه + تصدير + اختيار لتسجيل الكارت."""
+    def __init__(self, parent=None):
+        super().__init__(parent); self.setWindowTitle("الموظفين بدون كارت"); self.setLayoutDirection(Qt.RightToLeft)
+        self.setMinimumSize(760, 520); self.picked = None
+        v = QVBoxLayout(self)
+        bar = QHBoxLayout()
+        self.q = cw.search_box("بحث بالكود أو الاسم…", self.reload)
+        bar.addWidget(self.q, 1); bar.addWidget(theme.btn("تصدير Excel", "excel", self.export)); v.addLayout(bar)
+        self.lbl = QLabel(""); self.lbl.setStyleSheet("font-weight:bold;color:#B91C1C"); v.addWidget(self.lbl)
+        self.t = cw.table(["كود الموظف", "اسم الموظف", "المصنع", "الإدارة", "القسم الفرعي", ""],
+                          (115, 220, 110, 150, 150, 120), multi=False)
+        v.addWidget(self.t, 1); self.reload()
+
+    def reload(self, *_):
+        self.rows = hr.missing_cards(self.q.text().strip())
+        self.lbl.setText(f"العدد: {len(self.rows):,} موظف بدون كارت")
+        cw.fill(self.t, self.rows, [("code", ""), ("name", "r"), ("factory", ""), ("dept", ""), ("sub", ""), (lambda r: "", "")])
+        cw.add_actions(self.t, self.rows, lambda r: [(("tag", theme.PRIMARY, "تسجيل كارت"), lambda rr=r: self.choose(rr["id"]))])
+
+    def choose(self, eid):
+        self.picked = eid; self.accept()
+
+    def export(self):
+        p, _ = QFileDialog.getSaveFileName(self, "تصدير", "الموظفين_بدون_كارت.xlsx", "Excel (*.xlsx)")
+        if p:
+            tt.write_xlsx(p, "بدون كارت", ["كود الموظف", "اسم الموظف", "المصنع", "الإدارة", "القسم الفرعي"],
+                          [[r["code"], r["name"], r["factory"], r["dept"], r["sub"]] for r in self.rows])
+            theme.info(self, "اتحفظ الملف.", "تم")
 
 
 # ====================================================================== مؤثرات الموظفين
@@ -683,6 +738,70 @@ class EffectsStatsPage(QWidget):
 
 
 # ====================================================================== تسجيل التأخيرات
+def _time_edit(hhmm):
+    """محرر وقت 24 ساعة (HH:MM) بخانة ماسك، اتجاه LTR عشان يتقري صح مش مقلوب."""
+    e = QLineEdit(); e.setInputMask("99:99"); e.setMinimumHeight(34)
+    e.setLayoutDirection(Qt.LeftToRight); e.setAlignment(Qt.AlignCenter)
+    e.setStyleSheet("font-size:12pt;letter-spacing:1px")
+    try:
+        h, m = str(hhmm).split(":")[:2]; e.setText(f"{int(h):02d}:{int(m):02d}")
+    except Exception:
+        e.setText("08:00")
+    return e
+
+
+def _te_value(e):
+    t = e.text().strip()
+    try:
+        h, m = t.split(":")[:2]; return f"{int(h):02d}:{int(m):02d}"
+    except Exception:
+        return "08:00"
+
+
+class GateTimesDialog(QDialog):
+    """ضبط ماكينة الحضور والانصراف (بوابة الأمن) — مطابق للصورة:
+    لكل وردية: نافذة الحضور (يفتح من/يقفل عند) + بدء احتساب التأخير + نافذة الانصراف."""
+    SHIFTS = [("الوردية الأولى", "الوردية الأولى (الصباحية)", "#2563EB"),
+              ("الوردية الثانية", "الوردية الثانية (المسائية)", "#0E7490"),
+              ("الوردية الثالثة", "الوردية الثالثة (الليلية)", "#4338CA")]
+
+    def __init__(self, parent=None):
+        super().__init__(parent); self.setWindowTitle("ضبط ماكينة الحضور والانصراف (بوابة الأمن)")
+        self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(820)
+        v = QVBoxLayout(self); v.setSpacing(12)
+        v.addWidget(cw.banner("ضبط ماكينة الحضور والانصراف (بوابة الأمن)",
+                              "التحكّم المركزي في مواعيد فتح وغلق نوافذ الحضور والانصراف للورديات. مفيش بصم بعد غلق نافذة الحضور. الصيغة 24 ساعة (HH:MM).", color=COLOR))
+        g = QHBoxLayout(); g.setSpacing(12)
+        cur = hr.gate_settings(); self.cards = {}
+        for key, title, col in self.SHIFTS:
+            rec = cur[key]
+            box = QFrame(); box.setStyleSheet(f"QFrame{{background:white;border:1px solid #E2E8F0;border-top:4px solid {col};border-radius:12px}}")
+            bl = QVBoxLayout(box); bl.setContentsMargins(14, 12, 14, 12); bl.setSpacing(8)
+            t = QLabel(title); t.setStyleSheet(f"color:{col};font-weight:bold;font-size:12pt;background:transparent"); bl.addWidget(t)
+            grid = QGridLayout(); grid.setVerticalSpacing(6)
+            grid.addWidget(QLabel("<b>نافذة الحضور (دخول):</b>"), 0, 0, 1, 2)
+            grid.addWidget(QLabel("يفتح من"), 1, 0); eo = _time_edit(rec["entry_open"]); grid.addWidget(eo, 1, 1)
+            grid.addWidget(QLabel("يقفل عند"), 2, 0); ec = _time_edit(rec["entry_close"]); grid.addWidget(ec, 2, 1)
+            grid.addWidget(QLabel("<b style='color:#B91C1C'>بدء احتساب التأخير من الساعة:</b>"), 3, 0, 1, 2)
+            lf = _time_edit(rec["late_from"]); grid.addWidget(lf, 4, 0, 1, 2)
+            grid.addWidget(QLabel("<b>نافذة الانصراف (خروج):</b>"), 5, 0, 1, 2)
+            grid.addWidget(QLabel("يفتح من"), 6, 0); xo = _time_edit(rec["exit_open"]); grid.addWidget(xo, 6, 1)
+            grid.addWidget(QLabel("يقفل عند"), 7, 0); xc = _time_edit(rec["exit_close"]); grid.addWidget(xc, 7, 1)
+            bl.addLayout(grid)
+            self.cards[key] = {"entry_open": eo, "entry_close": ec, "late_from": lf, "exit_open": xo, "exit_close": xc}
+            g.addWidget(box)
+        v.addLayout(g)
+        hb = QHBoxLayout(); hb.addStretch()
+        hb.addWidget(theme.btn("إلغاء", "", self.reject))
+        hb.addWidget(theme.btn("💾 حفظ وتطبيق الإعدادات الآن", "primary", self.save)); v.addLayout(hb)
+
+    def save(self):
+        mapping = {}
+        for key, w in self.cards.items():
+            mapping[key] = {f: _te_value(te) for f, te in w.items()}
+        hr.set_gate_settings(mapping); self.accept()
+
+
 class DelaysPage(QWidget):
     TITLE = "تسجيل التأخيرات"
 
@@ -690,7 +809,7 @@ class DelaysPage(QWidget):
         super().__init__(); self.user = user
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(10)
         v.addWidget(cw.banner("تسجيل ومتابعة تأخيرات الموظفين",
-                              "التأخير = البصمة − (بداية الوردية + سماح). يتجاهل الإذن والمأمورية. بالدقايق + عدد المرات", color=COLOR))
+                              "التأخير = البصمة − ساعة «بدء احتساب التأخير» للوردية (مطابق لماكينة بوابة الأمن). يتجاهل الإذن والمأمورية. بالدقايق + عدد المرات", color=COLOR))
         # صف 1: فلترة
         b = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("كود أو اسم الموظف…"); self.q.returnPressed.connect(self.reload)
@@ -704,9 +823,7 @@ class DelaysPage(QWidget):
         # صف 2: أزرار الحساب والسماح والتصدير/الاستيراد
         b2 = QHBoxLayout()
         b2.addWidget(theme.btn("⚙ احتساب التأخير تلقائيًا", "primary", self.auto_calc))
-        b2.addWidget(QLabel("فترة السماح (دقيقة):"))
-        self.grace = QSpinBox(); self.grace.setRange(0, 120); self.grace.setValue(hr.grace_minutes()); self.grace.setMaximumWidth(80)
-        b2.addWidget(self.grace); b2.addWidget(theme.btn("💾 حفظ السماح", "", self.save_grace))
+        b2.addWidget(theme.btn("🕒 ضبط مواعيد الورديات (الحضور/التأخير)", "", self.edit_late_from))
         b2.addWidget(theme.btn("🧹 تصفير التأخيرات", "", self.reset))
         b2.addStretch()
         b2.addWidget(theme.btn("⤓ استيراد Excel", "", self.import_file))
@@ -726,9 +843,9 @@ class DelaysPage(QWidget):
         n = hr.compute_lateness(y, m)
         theme.info(self, f"اتحسب التأخير تلقائيًا لـ {n} سجل حضور.", "تم"); self.reload()
 
-    def save_grace(self):
-        hr.set_grace_minutes(self.grace.value())
-        theme.info(self, f"اتحفظت فترة السماح: {self.grace.value()} دقيقة. اعمل احتساب تاني.", "تم")
+    def edit_late_from(self):
+        if GateTimesDialog(self).exec():
+            theme.info(self, "اتحفظت مواعيد الورديات. اعمل «احتساب التأخير» تاني عشان يتطبّق.", "تم")
 
     def reset(self):
         if theme.ask(self, "تصفير كل التأخيرات في الدورة دي؟"):
@@ -990,6 +1107,14 @@ class AttendanceKioskPage(QWidget):
         code = self.swipe.text().strip()
         if not code:
             return
+        # غلق البوابة خارج مواعيد الوردية — مفيش بصم بعد نافذة الحضور/الانصراف
+        known = hr.employee_by_card(code)
+        if known:
+            is_open, msg = hr.gate_open_for(known.get("shift") or "الوردية الأولى")
+            if not is_open:
+                self.result.setText(f"🔒 {known['name']} — {known['code']}\n{msg}")
+                self.result.setStyleSheet("font-size:13pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEF3C7;color:#92400E")
+                self.swipe.clear(); self.swipe.setFocus(); return
         emp = hr.swipe_card(code, self.station.currentData(), self.kind.currentText())
         if emp:
             self.result.setText(f'✅ {emp["name"]} — {emp["code"]}\n{emp["dept"]} / {emp["sub"]}')
@@ -1550,9 +1675,11 @@ class PostalQRPage(QWidget):
         self.phone = QLineEdit(); self.phone.setPlaceholderText("رقم التليفون"); self.phone.setMaximumWidth(160)
         f.addWidget(self.to, 1); f.addWidget(self.gov); f.addWidget(self.govno); f.addWidget(self.addr, 1); f.addWidget(self.phone)
         f.addWidget(theme.btn("➕ إضافة صف", "primary", self.add)); v.addLayout(f)
-        self.t = cw.table(["#", "اسم المرسل إليه", "المحافظة", "رقم المحافظة", "العنوان", "رقم التليفون", "QR"],
-                          (40, 200, 120, 100, 220, 130, 60), multi=False)
-        self.t.verticalHeader().setDefaultSectionSize(42)
+        self.t = cw.table(["#", "اسم المرسل إليه", "المحافظة", "رقم المحافظة", "العنوان", "رقم التليفون",
+                           "QR الاسم", "QR كود المحافظة", "QR العنوان", "QR التليفون"],
+                          (40, 180, 110, 95, 180, 120, 72, 92, 72, 72), multi=False)
+        self.t.verticalHeader().setDefaultSectionSize(54)
+        v.addWidget(theme.hint("تتولّد أكواد الـ QR الأربعة تلقائيًا وبشكل فوري محليًا (Offline 100%) لكل خطاب."))
         v.addWidget(self.t, 1); self.reload()
 
     def add(self):
@@ -1609,8 +1736,13 @@ class PostalQRPage(QWidget):
         self.t.setRowCount(0)
         for n, r in enumerate(rows, 1):
             i = self.t.rowCount(); self.t.insertRow(i)
-            for c, val in enumerate([n, r["to"], r["gov"], r["gov_no"], r["address"], r["phone"], "✓ QR"]):
+            for c, val in enumerate([n, r["to"], r["gov"], r["gov_no"], r["address"], r["phone"]]):
                 self.t.setItem(i, c, _cell(val))
+            # الأربع أعمدة QR: الاسم، كود المحافظة، العنوان، التليفون
+            self.t.setCellWidget(i, 6, _qr_cell(r["to"]))
+            self.t.setCellWidget(i, 7, _qr_cell(r["gov_no"] or r["gov"]))
+            self.t.setCellWidget(i, 8, _qr_cell(r["address"]))
+            self.t.setCellWidget(i, 9, _qr_cell(r["phone"]))
 
     def refresh(self): self.reload()
 
@@ -1625,6 +1757,30 @@ def _qr_data_uri(text):
         return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
     except Exception:
         return ""
+
+
+def _qr_pixmap(text, size=46):
+    """QR كـ QPixmap لعرضه داخل خلية الجدول (يتولّد محليًا offline)."""
+    import io
+    try:
+        import qrcode
+        img = qrcode.make(str(text) or " ")
+        buf = io.BytesIO(); img.save(buf, format="PNG")
+        pm = QPixmap(); pm.loadFromData(buf.getvalue(), "PNG")
+        return pm.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    except Exception:
+        return QPixmap()
+
+
+def _qr_cell(text):
+    """ويدجت خلية فيها QR مصغّر."""
+    lab = QLabel(); lab.setAlignment(Qt.AlignCenter); lab.setStyleSheet("background:transparent")
+    pm = _qr_pixmap(text)
+    if not pm.isNull():
+        lab.setPixmap(pm)
+    else:
+        lab.setText("—")
+    return lab
 
 
 class PickEmployeesDialog(QDialog):
@@ -1773,5 +1929,72 @@ class MovementAbsencePage(QWidget):
             eid, day = self.t.item(i, 0).data(Qt.UserRole)
             hr.set_effect(eid, day, self.new_move.currentText(), user=getattr(self.user, "username", "")); n += 1
         theme.info(self, f"اتغيّرت حركة {n} سجل إلى «{self.new_move.currentText()}».", "تم"); self.reload()
+
+    def refresh(self): self.reload()
+
+
+# ====================================================================== الحضور اللحظي (من بالداخل الآن)
+class LivePresencePage(QWidget):
+    TITLE = "من بالداخل الآن"
+    SUB = "متابعة لحظية: مين حضر النهاردة وماسجّلش خروج — مجمّع لكل مصنع. يتحدّث مع كل ضربة كارت."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("الحضور اللحظي — من بالداخل الآن", self.SUB, color=COLOR))
+        bar = QHBoxLayout()
+        bar.addWidget(theme.btn("🔄 تحديث", "primary", self.reload))
+        self.mode = cw.combo(["بالداخل الآن", "اللي خرجوا", "الكل"], first=None); bar.addWidget(QLabel("العرض:")); bar.addWidget(self.mode)
+        self.mode.currentIndexChanged.connect(self.reload)
+        bar.addStretch()
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الحضور_اللحظي")))
+        v.addLayout(bar)
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        self.fac_k = cw.Kpis(4); v.addWidget(self.fac_k)
+        self.t = cw.table(["كود الموظف", "اسم الموظف", "المصنع", "القسم", "الوردية", "وقت الحضور", "الحالة", "وقت الخروج"],
+                          (115, 220, 110, 150, 120, 110, 100, 110), multi=False)
+        v.addWidget(self.t, 1); self.reload()
+
+    def reload(self, *_):
+        d = hr.live_presence()
+        self.k.set([("إجمالي حضور اليوم", d["n_total"], "#0F172A"),
+                    ("بالداخل الآن", d["n_inside"], theme.GREEN),
+                    ("سجّلوا خروج", d["n_left"], "#D97706"),
+                    ("عدد المصانع", len(d["factories"]), "#0E7490")])
+        facs = d["factories"][:4]
+        self.fac_k.set([(f["factory"], f["inside"], "#0E7490") for f in facs] +
+                       [("", 0, "#CBD5E1")] * (4 - len(facs)))
+        m = self.mode.currentText()
+        rows = d["inside"] if m == "بالداخل الآن" else (d["left"] if m == "اللي خرجوا" else d["inside"] + d["left"])
+        cw.fill(self.t, rows, [("code", ""), ("name", "r"), ("factory", ""), ("dept", ""),
+                               ("shift", ""), ("log_in", ""), ("state", ""), ("out_time", "")])
+
+    def refresh(self): self.reload()
+
+
+# ====================================================================== سجل التدقيق (مين عمل إيه)
+class AuditLogPage(QWidget):
+    TITLE = "سجل التدقيق"
+    SUB = "مين فتح/عدّل إيه وإمتى — مستندات، مرتبات، كروت، خروج، حذف ورديات… للرجوع في أي وقت."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("سجل التدقيق (Audit Log)", self.SUB, color=COLOR))
+        bar = QHBoxLayout()
+        self.q = cw.search_box("بحث بالاسم، المستخدم، التفاصيل…", self.reload); bar.addWidget(self.q, 1)
+        self.act = cw.combo(hr.audit_actions()); bar.addWidget(QLabel("الإجراء:")); bar.addWidget(self.act)
+        self.act.currentIndexChanged.connect(self.reload)
+        bar.addWidget(theme.btn("🔄 تحديث", "primary", self.reload))
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل_التدقيق")))
+        v.addLayout(bar)
+        self.t = cw.table(["الوقت", "المستخدم", "الإجراء", "على مين / إيه", "تفاصيل"],
+                          (150, 130, 130, 240, 240), multi=False)
+        v.addWidget(self.t, 1); self.reload()
+
+    def reload(self, *_):
+        act = self.act.currentData() or None
+        rows = hr.audit_log(500, act, self.q.text().strip())
+        cw.fill(self.t, rows, [("at", "t"), ("by", ""), ("action", ""), ("target", "r"), ("detail", "r")])
 
     def refresh(self): self.reload()
