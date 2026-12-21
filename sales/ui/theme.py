@@ -2,16 +2,20 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QPushButton, QLabel, QMessageBox
 
-PRIMARY = "#0F766E"        # تيل (نفس تصميم الويب)
-PRIMARY_L = "#115E59"
-NAVY = "#0B1B2B"
-NAVY_2 = "#16324A"
-GREEN = "#047857"
-RED = "#B91C1C"
-AMBER = "#B45309"
-BG = "#F3F5F8"
-BORDER = "#E2E8F0"
-MUTED = "#64748B"
+# ============================================================
+#  هوية «سيراميكا فينيسيا» — Royal Plum (تصميم خاص بالشركة، مش تيل الويب)
+# ============================================================
+PRIMARY = "#6D28D9"        # بنفسجي ملكي — اللون الأساسي للأزرار والأكسنت
+PRIMARY_L = "#5B21B6"
+NAVY = "#241046"           # سايدبار بنفسجي غامق (مش كحلي)
+NAVY_2 = "#3B1E6E"
+GOLD = "#D4A017"           # ذهبي للأكسنت والتمييز
+GREEN = "#059669"
+RED = "#DC2626"
+AMBER = "#D97706"
+BG = "#F7F5FB"             # خلفية فاتحة مائلة للّافندر (دافية مش رمادي بارد)
+BORDER = "#E6E2F0"
+MUTED = "#6B6684"
 
 def _check_svg():
     """صورة علامة الصح لمربعات التعليم (بتتكتب مرة واحدة في فولدر مؤقت)"""
@@ -47,8 +51,8 @@ QPushButton:hover {{ background: #F1F5F9; }}
 QPushButton:disabled {{ color: #94A3B8; background: #F8FAFC; }}
 QPushButton#primary {{ background: {PRIMARY}; color: white; border: none; }}
 QPushButton#primary:hover {{ background: {PRIMARY_L}; }}
-QPushButton#green {{ background: {PRIMARY}; color: white; border: none; }}
-QPushButton#green:hover {{ background: {PRIMARY_L}; }}
+QPushButton#green {{ background: {GREEN}; color: white; border: none; }}
+QPushButton#green:hover {{ background: #047857; }}
 QPushButton#excel {{ background: #F0FDF4; color: #166534; border: 1px solid #BBF7D0; }}
 QPushButton#excel:hover {{ background: #DCFCE7; }}
 QPushButton#danger {{ background: #FEF2F2; color: {RED}; border: 1px solid #FECACA; }}
@@ -57,7 +61,7 @@ QPushButton#seg {{ background: transparent; border: none; border-radius: 8px; pa
 QPushButton#seg:checked {{ background: white; color: #0F172A; font-weight: 700; }}
 QFrame#segbox {{ background: #F1F5F9; border-radius: 10px; }}
 QTableView, QTableWidget {{ background: white; alternate-background-color: #FAFBFC; gridline-color: #F1F5F9;
-    border: 1px solid {BORDER}; border-radius: 14px; selection-background-color: #CCFBF1; selection-color: #0F172A; }}
+    border: 1px solid {BORDER}; border-radius: 14px; selection-background-color: #EDE9FE; selection-color: #0F172A; }}
 QHeaderView::section {{ background: #F8FAFC; color: {MUTED}; padding: 9px 8px; border: none; border-bottom: 1px solid {BORDER}; font-weight: 600; }}
 QGroupBox {{ background: white; border: 1px solid {BORDER}; border-radius: 14px; margin-top: 16px; padding: 14px; font-weight: bold; }}
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top right; margin-right: 16px; padding: 0 6px; color: #0F172A; background: {BG}; }}
@@ -76,19 +80,19 @@ QFrame#warnnote QLabel {{ background: transparent; color: #92400E; }}
 QFrame#banner {{ background: {NAVY}; border-radius: 16px; }}
 QFrame#kpi {{ background: white; border: 1px solid {BORDER}; border-radius: 14px; }}
 QLabel#sidehead {{ color: #64748B; font-size: 8.5pt; font-weight: bold; padding: 10px 16px 2px 0; background: transparent; }}
-QFrame#side {{ background: {NAVY}; }}
-QFrame#side QLabel {{ background: transparent; color: #CBD5E1; }}
-QFrame#side QPushButton {{ background: transparent; color: #CBD5E1; border: none; text-align: right; padding: 7px 10px; border-radius: 10px; font-size: 10pt; font-weight: 600; }}
-QFrame#side QPushButton:hover {{ background: #12283D; }}
+QFrame#side {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2E1259, stop:1 #170A33); }}
+QFrame#side QLabel {{ background: transparent; color: #D8CEEE; }}
+QFrame#side QPushButton {{ background: transparent; color: #CFC4E8; border: none; text-align: right; padding: 7px 10px; border-radius: 10px; font-size: 10pt; font-weight: 600; }}
+QFrame#side QPushButton:hover {{ background: rgba(255,255,255,0.08); }}
 QFrame#side QPushButton:checked {{ background: {NAVY_2}; color: white; }}
-QFrame#side QPushButton#navhead {{ background: #10263B; color: #E2E8F0; border: 1px solid #1E3A5F; border-radius: 12px;
+QFrame#side QPushButton#navhead {{ background: rgba(255,255,255,0.06); color: #EDE7FA; border: 1px solid rgba(255,255,255,0.10); border-radius: 12px;
     padding: 9px 12px; margin-top: 6px; font-size: 10.5pt; font-weight: bold; }}
-QFrame#side QPushButton#navhead:hover {{ background: #15324D; border-color: #2DD4BF; }}
-QFrame#side QPushButton#navhead:checked {{ background: #0F766E; border-color: #2DD4BF; color: white; }}
-QFrame#side QFrame#navbody {{ background: transparent; border-right: 2px solid #1E3A5F; margin-right: 14px; }}
+QFrame#side QPushButton#navhead:hover {{ background: rgba(255,255,255,0.12); }}
+QFrame#side QPushButton#navhead:checked {{ background: {PRIMARY}; border-color: {GOLD}; color: white; }}
+QFrame#side QFrame#navbody {{ background: transparent; border-right: 2px solid rgba(255,255,255,0.14); margin-right: 14px; }}
 QFrame#side QPushButton#navsub {{ font-size: 9.5pt; font-weight: 600; padding: 6px 10px; }}
-QFrame#side QPushButton#navsub:checked {{ background: #12324A; color: #5EEAD4; }}
-QFrame#sidecard {{ background: #12283D; border-radius: 14px; }}
+QFrame#side QPushButton#navsub:checked {{ background: rgba(255,255,255,0.12); color: #E9D5FF; }}
+QFrame#sidecard {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #3B1E6E, stop:1 #2A1551); border-radius: 14px; }}
 QFrame#sidecard QLabel {{ background: transparent; }}
 QLineEdit#scan {{ border: 2px dashed #99F6E4; background: #F0FDFA; border-radius: 12px; }}
 QTabWidget::pane {{ border: 1px solid {BORDER}; background: white; }}

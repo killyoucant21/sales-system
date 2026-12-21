@@ -316,21 +316,26 @@ class MainWindow(QMainWindow):
                          "QScrollBar::handle:vertical{background:#1E3A5F;border-radius:3px}")
         sl.addWidget(sc, 1)
         aliases = []; self.groups = {}; self.page_group = {}
-        HEAD_COLOR = {"المبيعات المحلية": ("#0D9488", "#5EEAD4"), "المبيعات النقدية": ("#16A34A", "#86EFAC"), "مبيعات التصدير": ("#2563EB", "#93C5FD"),
-                      "المخازن": ("#D97706", "#FCD34D"), "مكتب الأمن": ("#DC2626", "#FCA5A5"), "الضرائب": ("#7C3AED", "#C4B5FD"),
-                      "الإدارة": ("#475569", "#CBD5E1")}
+        HEAD_COLOR = {"المبيعات المحلية": ("#2563EB", "#93C5FD"), "المبيعات النقدية": ("#059669", "#6EE7B7"), "مبيعات التصدير": ("#0891B2", "#67E8F9"),
+                      "المخازن": ("#D97706", "#FCD34D"), "مكتب الأمن": ("#DC2626", "#FCA5A5"),
+                      "الإدارة المالية والحسابات": ("#CA8A04", "#FDE68A"), "الضرائب": ("#DB2777", "#F9A8D4"),
+                      "الإدارة": ("#7C3AED", "#C4B5FD")}
         HEAD_ICON = {"المبيعات المحلية": "invoice", "المبيعات النقدية": "cash", "مبيعات التصدير": "globe", "المخازن": "box",
-                     "مكتب الأمن": "gate", "الضرائب": "tax", "الإدارة": "settings"}
+                     "مكتب الأمن": "gate", "الإدارة المالية والحسابات": "coins", "الضرائب": "tax", "الإدارة": "settings"}
         for head, entries in NAV:
             shown = [e for e in entries if allowed.get(e[0]) and (len(e) == 2 or e[2].startswith("@") or allowed.get(e[2]))]
             if not shown: continue
             box = nl
             if head:
                 hb = QPushButton("  " + head); hb.setObjectName("navhead"); hb.setCheckable(True); hb.setLayoutDirection(Qt.RightToLeft)
-                col, light = HEAD_COLOR.get(head, ("#0D9488", "#5EEAD4"))
+                col, light = HEAD_COLOR.get(head, ("#7C3AED", "#C4B5FD"))
                 hb.setIcon(icon(HEAD_ICON.get(head, "box"), light)); hb.setIconSize(QSize(18, 18)); hb.setCursor(Qt.PointingHandCursor)
-                hb.setStyleSheet(f"QPushButton#navhead{{border-right:4px solid {col}}} QPushButton#navhead:hover{{border-color:{col};border-right:4px solid {col}}}"
-                                 f"QPushButton#navhead:checked{{background:{col};border:1px solid {light};border-right:4px solid {light};color:white}}")
+                # لون التاب واضح وهو مقفول (تينت خفيف) + مليان بلونه وهو مفتوح — زي نظام الشركة
+                hb.setStyleSheet(
+                    f"QPushButton#navhead{{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);"
+                    f"border-right:5px solid {col};color:{light}}}"
+                    f"QPushButton#navhead:hover{{background:rgba(255,255,255,0.12);border-right:5px solid {light}}}"
+                    f"QPushButton#navhead:checked{{background:{col};border:1px solid {light};border-right:5px solid {light};color:white}}")
                 nl.addWidget(hb)
                 body = QFrame(); body.setObjectName("navbody"); body.setStyleSheet(f"QFrame#navbody{{border-right:2px solid {col}}}"); box = QVBoxLayout(body); box.setContentsMargins(10, 2, 0, 6); box.setSpacing(1)
                 nl.addWidget(body); body.setVisible(False); self.groups[head] = (hb, body)
