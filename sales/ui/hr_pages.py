@@ -117,7 +117,7 @@ class EmployeeDirectoryPage(QWidget):
 
         self.t = cw.table(["", "الحالة", "كود الموظف", "اسم الموظف", "الإدارة / المصنع", "القسم الفرعي",
                            "المسمى الوظيفي", "تاريخ التعيين", "العمليات"],
-                          (10, 90, 90, 210, 130, 170, 120, 100, 300), multi=False)
+                          (14, 90, 115, 210, 130, 170, 120, 100, 300), multi=False)
         self.t.verticalHeader().setDefaultSectionSize(44)
         self.t.doubleClicked.connect(lambda *_: self.edit())
         v.addWidget(self.t, 1)
@@ -395,7 +395,7 @@ class CardRegistrationPage(QWidget):
         self.card_box.setEnabled(False)
 
         v.addWidget(theme.h2("آخر الكروت المربوطة"))
-        self.t = cw.table(["كود الموظف", "اسم الموظف", "القسم", "كود الكارت"], (90, 240, 200, 160), multi=False)
+        self.t = cw.table(["كود الموظف", "اسم الموظف", "القسم", "كود الكارت"], (115, 240, 200, 160), multi=False)
         v.addWidget(self.t, 1)
         self.reload_recent()
 
@@ -717,7 +717,7 @@ class DelaysPage(QWidget):
         self.k = cw.Kpis(4); v.addWidget(self.k)
         self.k2 = cw.Kpis(4); v.addWidget(self.k2)
         self.t = cw.table(["كود الموظف", "اسم الموظف", "القسم", "التاريخ", "الوردية", "وقت الحضور (البصمة)", "التأخير (دقيقة)", "التأخير (قائمة)"],
-                          (90, 210, 150, 100, 120, 130, 110, 120), multi=False)
+                          (115, 210, 140, 100, 115, 130, 110, 120), multi=False)
         v.addWidget(self.t, 1)
         self.reload()
 
@@ -791,7 +791,7 @@ class ShiftsPage(QWidget):
         b2.addWidget(theme.btn("🖨 طباعة", "", lambda: tt.print_view(self, self.t, "ورديات الموظفين")))
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "ورديات_الموظفين"))); v1.addLayout(b2)
         self.t = cw.table(["كود الموظف", "اسم الموظف", "القسم", "القسم الفرعي", "اليوم", "التاريخ", "الوردية", "آخر تعديل"],
-                          (90, 200, 140, 170, 90, 100, 130, 150), multi=False)
+                          (115, 200, 140, 160, 85, 100, 130, 150), multi=False)
         self.t.doubleClicked.connect(lambda *_: self.add_shift())
         v1.addWidget(self.t, 1)
         tabs.addTab(w1, "إدارة الورديات اليومية")
@@ -838,7 +838,7 @@ class ShiftsPage(QWidget):
         v4.addWidget(theme.hint("الوردية الثالثة = إضافي: ساعة واحدة لكل ليلة، بالدورة التقويمية (1 → 30/31) لأنها إضافي منفصل عن المؤثرات."))
         self.nk = cw.Kpis(4); v4.addWidget(self.nk)
         self.nt = cw.table(["كود الموظف", "اسم الموظف", "المصنع", "عدد الليالي", "الساعات المستحقة (إضافي)"],
-                           (100, 240, 120, 120, 170), multi=False)
+                           (115, 240, 120, 120, 170), multi=False)
         v4.addWidget(self.nt, 1)
         tabs.addTab(w4, "تقرير الوردية الثالثة (إضافي)")
         self.reload(); self.reload_night()
@@ -972,7 +972,7 @@ class AttendanceKioskPage(QWidget):
         v.addWidget(self.result)
 
         v.addWidget(theme.h2("آخر الضربات"))
-        self.t = cw.table(["كود الموظف", "اسم الموظف", "المكنة", "النوع", "الوقت"], (90, 240, 160, 80, 150), multi=False)
+        self.t = cw.table(["كود الموظف", "اسم الموظف", "المكنة", "النوع", "الوقت"], (115, 240, 160, 80, 150), multi=False)
         v.addWidget(self.t, 1)
         self.reload()
 
@@ -1057,7 +1057,7 @@ class ITCustodyPage(QWidget):
         b2 = QHBoxLayout(); b2.addWidget(theme.btn("↩ استرداد العهدة المحددة", "", self.ret)); b2.addStretch()
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "عهد_IT"))); v.addLayout(b2)
         self.t = cw.table(["كود الموظف", "اسم الموظف", "الصنف", "السيريال", "عدد", "تاريخ التسليم", "الحالة"],
-                          (90, 200, 160, 120, 60, 110, 90), multi=False)
+                          (115, 200, 150, 120, 55, 110, 90), multi=False)
         v.addWidget(self.t, 1); self.reload()
 
     def add(self):
@@ -1102,7 +1102,7 @@ class ClinicPage(QWidget):
         b = QHBoxLayout(); b.addWidget(theme.btn("💾 تسجيل زيارة", "primary", self.add)); b.addStretch()
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "العيادة"))); v.addLayout(b)
         self.t = cw.table(["كود الموظف", "اسم الموظف", "التاريخ", "الشكوى", "التشخيص", "العلاج", "راحة"],
-                          (90, 200, 100, 180, 160, 160, 60), multi=False)
+                          (115, 200, 100, 175, 155, 155, 55), multi=False)
         v.addWidget(self.t, 1); self.reload()
 
     def add(self):
@@ -1415,7 +1415,7 @@ class CheckoutPage(QWidget):
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الحضور_والانصراف")))
         v.addLayout(b2)
         self.t = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "الوردية", "وقت الدخول", "تسجيل الخروج", "وقت الخروج"],
-                          (40, 90, 220, 150, 120, 110, 120, 110), multi=True)
+                          (40, 115, 210, 140, 115, 105, 120, 105), multi=True)
         v.addWidget(self.t, 1); self.reload()
 
     def reload(self):
@@ -1749,7 +1749,7 @@ class MovementAbsencePage(QWidget):
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "حركة_وغياب"))); v.addLayout(b2)
         self.k = cw.Kpis(1); v.addWidget(self.k)
         self.t = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "التاريخ", "الحركة الحالية"],
-                          (40, 90, 220, 160, 110, 120), multi=True)
+                          (40, 115, 220, 160, 110, 120), multi=True)
         v.addWidget(self.t, 1); self.reload()
 
     def reload(self):
