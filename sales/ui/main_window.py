@@ -15,6 +15,7 @@ from .collections_page import CollectionsPage
 from .finance_pages import (ChecksPage, ExpensesPage, CashboxPage, CashInPage, CashOutPage, BankReceiptsPage,
                             CreditCashPage, CustomerStatementPage, CustomerWithdrawalsPage, PurchasesJournalPage)
 from .manager_page import ManagerPage
+from .chat_page import ChatPage
 from .purchases_pages import (SuppliersRegisterPage, SuppliersAccountsPage, RawPurchasesPage, SparePurchasesPage,
                               OilPurchasesPage, PackPurchasesPage, MonthlyPurchasesPage, Form41Page)
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
@@ -241,7 +242,7 @@ NAV = [
                                    ("مشتريات الزيوت والمحروقات", "truck"), ("مشتريات التعبئة والتغليف", "box"),
                                    ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
-    ("الإدارة", [("لوحة المدير", "report"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
+    ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
 ]
 
@@ -307,7 +308,7 @@ class MainWindow(QMainWindow):
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "مراجعة التصدير (المالية)": c("delivery_review"), "تصاريح مبيعات التصدير": c("export_sales"),
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
-                   "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
+                   "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "الرسائل والمحادثات": True, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
@@ -324,7 +325,7 @@ class MainWindow(QMainWindow):
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
-                   "لوحة المدير": ManagerPage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage}
+                   "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
         navw = QWidget(); navw.setStyleSheet("background:transparent"); nl = QVBoxLayout(navw); nl.setContentsMargins(0, 0, 0, 0); nl.setSpacing(2)
         sc = QScrollArea(); sc.setWidget(navw); sc.setWidgetResizable(True); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -412,6 +413,9 @@ class MainWindow(QMainWindow):
         self.buttons["الرئيسية"].setChecked(True); self.update_eta()
         self._alert_total = None; self.refresh_alerts()
         self.alert_timer = QTimer(self); self.alert_timer.timeout.connect(self.refresh_alerts); self.alert_timer.start(60_000)   # كل دقيقة
+        self._chat_base = self.buttons.get("الرسائل والمحادثات").text() if self.buttons.get("الرسائل والمحادثات") else ""
+        self.refresh_chat_badge()
+        self.chat_timer = QTimer(self); self.chat_timer.timeout.connect(self.refresh_chat_badge); self.chat_timer.start(8_000)   # عدد غير المقروء
         # ---- نسخة احتياطية أوتوماتيك: بعد الفتح بشوية وبعدين كل ساعة (أول جهاز في اليوم هو اللي بيعملها)
         from .. import autobackup as _ab
         self._bk = lambda: _ab.tick(self.user.username)
@@ -454,7 +458,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_out", False): return
         self._out = True
         audit.log(self.user.username, "تسجيل خروج", details=why)
-        for t in ("alert_timer", "bk_timer", "idle_timer"):
+        for t in ("alert_timer", "bk_timer", "idle_timer", "chat_timer"):
             if hasattr(self, t): getattr(self, t).stop()
         QApplication.instance().removeEventFilter(self)
         for wdg in QApplication.topLevelWidgets():                 # اقفل أي شاشة مفتوحة
@@ -462,6 +466,15 @@ class MainWindow(QMainWindow):
                 try: wdg.reject()
                 except Exception: pass
         self.logged_out.emit(why); self.close()
+
+    def refresh_chat_badge(self):
+        b = self.buttons.get("الرسائل والمحادثات")
+        if not b: return
+        try:
+            from .. import chat as _chat
+            n = _chat.unread_total(self.user.id)
+        except Exception: return
+        b.setText(self._chat_base + (f"   🔴 {n}" if n else ""))
 
     def refresh_alerts(self):
         al = self.my_alerts(); total = sum(a["count"] for a in al)
