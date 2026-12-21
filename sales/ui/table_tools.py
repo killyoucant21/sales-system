@@ -1,11 +1,40 @@
 """أدوات مشتركة لكل الأقسام: تصدير الجدول اللي ظاهر لـ Excel، وطباعته (معاينة قبل الطباعة + حفظ PDF)."""
 import datetime as dt, html
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QTextDocument, QPageLayout, QPageSize
+from PySide6.QtCore import Qt, QRectF, QSizeF
+from PySide6.QtGui import QTextDocument, QPageLayout, QPageSize, QPixmap, QPainter
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
-from .. import services as sv
+from .. import db, services as sv
 from . import theme
+
+_WM = None
+
+
+def _watermark():
+    """علامة الـ V بتاعة فينيسيا للطباعة (بتتحمّل مرة واحدة)"""
+    global _WM
+    if _WM is None:
+        _WM = QPixmap(db.resource("assets", "logo_v.png"))
+    return _WM
+
+
+def _print_doc_wm(printer, body_html):
+    """بيطبع المستند وبيحط علامة فينيسيا باهتة خلف كل صفحة"""
+    doc = QTextDocument(); doc.setHtml(body_html); doc.setDocumentMargin(18)
+    painter = QPainter(printer)
+    pr = printer.pageRect(QPrinter.DevicePixel)
+    doc.setPageSize(QSizeF(pr.width(), pr.height()))
+    wm = _watermark(); pages = max(1, doc.pageCount())
+    for i in range(pages):
+        if i > 0: printer.newPage()
+        if wm and not wm.isNull():
+            pm = wm.scaledToWidth(int(pr.width() * 0.5), Qt.SmoothTransformation)
+            painter.setOpacity(0.06)
+            painter.drawPixmap(int((pr.width() - pm.width()) / 2), int((pr.height() - pm.height()) / 2), pm)
+            painter.setOpacity(1.0)
+        painter.save(); painter.translate(0, -i * pr.height())
+        doc.drawContents(painter, QRectF(0, i * pr.height(), pr.width(), pr.height())); painter.restore()
+    painter.end()
 
 
 def _grid(view):
@@ -159,11 +188,10 @@ def table_html(title, head, rows, subtitle=""):
 
 def print_html(parent, title, body_html, landscape=True):
     """معاينة قبل الطباعة — ومن نفس الشاشة تقدر تختار «Microsoft Print to PDF»"""
-    doc = QTextDocument(); doc.setHtml(body_html); doc.setDocumentMargin(18)
     pr = QPrinter(QPrinter.HighResolution); pr.setPageSize(QPageSize(QPageSize.A4))
     pr.setPageOrientation(QPageLayout.Landscape if landscape else QPageLayout.Portrait); pr.setDocName(title)
     dlg = QPrintPreviewDialog(pr, parent); dlg.setWindowTitle(f"طباعة — {title}"); dlg.resize(1100, 800)
-    dlg.paintRequested.connect(doc.print_); dlg.exec()
+    dlg.paintRequested.connect(lambda p: _print_doc_wm(p, body_html)); dlg.exec()
 
 
 def print_view(parent, view, title, subtitle=""):

@@ -233,7 +233,6 @@ NAV = [
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
-    ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
     ("الإدارة المالية والحسابات", [("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
                                    ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("كشف حساب العملاء", "report"),
                                    ("حساب مسحوبات العملاء", "users2"), ("وارد الصندوق - عملاء آجل", "coins"),
@@ -243,7 +242,24 @@ NAV = [
                                    ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
+    ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
 ]
+
+
+class WatermarkStack(QStackedWidget):
+    """خلفية الصفحات: علامة الـ V بتاعة فينيسيا باهتة جدًا بدل الأبيض — هوية خاصة بالشركة."""
+    def __init__(self):
+        super().__init__()
+        self._wm = QPixmap(db.resource("assets", "logo_v.png"))
+
+    def paintEvent(self, e):
+        p = QPainter(self); p.fillRect(self.rect(), QColor(theme.BG))
+        if not self._wm.isNull():
+            w = int(min(self.width(), self.height()) * 0.52)
+            pm = self._wm.scaledToWidth(max(120, w), Qt.SmoothTransformation)
+            x = (self.width() - pm.width()) // 2; y = (self.height() - pm.height()) // 2
+            p.setOpacity(0.05); p.drawPixmap(x, y, pm)      # باهتة جدًا
+        p.end(); super().paintEvent(e)
 
 
 class MainWindow(QMainWindow):
@@ -254,7 +270,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self.resize(1440, 860)
         root = QWidget(); self.setCentralWidget(root); h = QHBoxLayout(root); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
         side = QFrame(); side.setObjectName("side"); side.setFixedWidth(330); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)
-        h.addWidget(side); self.stack = QStackedWidget(); h.addWidget(self.stack, 1)
+        h.addWidget(side); self.stack = WatermarkStack(); h.addWidget(self.stack, 1)
 
         lg = QLabel(); pm = QPixmap(db.resource("assets", "logo_white.png"))
         if not pm.isNull(): lg.setPixmap(pm.scaledToWidth(220, Qt.SmoothTransformation))
@@ -354,7 +370,7 @@ class MainWindow(QMainWindow):
                     b.clicked.connect(lambda _=False, t=target: self.command(t)); continue
                 b.setCheckable(True); self.group.addButton(b); self.buttons[name] = b
                 if target: aliases.append((name, target)); b.clicked.connect(lambda _=False, n=target, me=name: self.go(n, alias=me)); continue
-                w = classes[name](user); self.stack.addWidget(w)
+                w = classes[name](user); w.setStyleSheet("background:transparent"); self.stack.addWidget(w)
                 if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
                 self.pages[name] = w
                 b.clicked.connect(lambda _=False, n=name: self.go(n))

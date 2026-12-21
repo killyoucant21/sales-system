@@ -3,12 +3,12 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QPushButton, QLabel, QMessageBox
 
 # ============================================================
-#  هوية «سيراميكا فينيسيا» — Royal Plum (تصميم خاص بالشركة، مش تيل الويب)
+#  هوية «سيراميكا فينيسيا» — Garnet (عنابي زي شعار الـ V، خاص بالشركة)
 # ============================================================
-PRIMARY = "#6D28D9"        # بنفسجي ملكي — اللون الأساسي للأزرار والأكسنت
-PRIMARY_L = "#5B21B6"
-NAVY = "#241046"           # سايدبار بنفسجي غامق (مش كحلي)
-NAVY_2 = "#3B1E6E"
+PRIMARY = "#7A1026"        # عنابي — اللون الأساسي للأزرار والأكسنت
+PRIMARY_L = "#5C0A1C"
+NAVY = "#3A0A18"           # سايدبار عنابي غامق
+NAVY_2 = "#5C1226"
 GOLD = "#D4A017"           # ذهبي للأكسنت والتمييز
 GREEN = "#059669"
 RED = "#DC2626"
@@ -61,7 +61,7 @@ QPushButton#seg {{ background: transparent; border: none; border-radius: 8px; pa
 QPushButton#seg:checked {{ background: white; color: #0F172A; font-weight: 700; }}
 QFrame#segbox {{ background: #F1F5F9; border-radius: 10px; }}
 QTableView, QTableWidget {{ background: white; alternate-background-color: #FAFBFC; gridline-color: #F1F5F9;
-    border: 1px solid {BORDER}; border-radius: 14px; selection-background-color: #EDE9FE; selection-color: #0F172A; }}
+    border: 1px solid {BORDER}; border-radius: 14px; selection-background-color: #FCE7EC; selection-color: #0F172A; }}
 QHeaderView::section {{ background: #F8FAFC; color: {MUTED}; padding: 9px 8px; border: none; border-bottom: 1px solid {BORDER}; font-weight: 600; }}
 QGroupBox {{ background: white; border: 1px solid {BORDER}; border-radius: 14px; margin-top: 16px; padding: 14px; font-weight: bold; }}
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top right; margin-right: 16px; padding: 0 6px; color: #0F172A; background: {BG}; }}
@@ -80,7 +80,7 @@ QFrame#warnnote QLabel {{ background: transparent; color: #92400E; }}
 QFrame#banner {{ background: {NAVY}; border-radius: 16px; }}
 QFrame#kpi {{ background: white; border: 1px solid {BORDER}; border-radius: 14px; }}
 QLabel#sidehead {{ color: #64748B; font-size: 8.5pt; font-weight: bold; padding: 10px 16px 2px 0; background: transparent; }}
-QFrame#side {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2E1259, stop:1 #170A33); }}
+QFrame#side {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #4A0E22, stop:1 #26060F); }}
 QFrame#side QLabel {{ background: transparent; color: #D8CEEE; }}
 QFrame#side QPushButton {{ background: transparent; color: #CFC4E8; border: none; text-align: right; padding: 7px 10px; border-radius: 10px; font-size: 10pt; font-weight: 600; }}
 QFrame#side QPushButton:hover {{ background: rgba(255,255,255,0.08); }}
@@ -92,7 +92,7 @@ QFrame#side QPushButton#navhead:checked {{ background: {PRIMARY}; border-color: 
 QFrame#side QFrame#navbody {{ background: transparent; border-right: 2px solid rgba(255,255,255,0.14); margin-right: 14px; }}
 QFrame#side QPushButton#navsub {{ font-size: 9.5pt; font-weight: 600; padding: 6px 10px; }}
 QFrame#side QPushButton#navsub:checked {{ background: rgba(255,255,255,0.12); color: #E9D5FF; }}
-QFrame#sidecard {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #3B1E6E, stop:1 #2A1551); border-radius: 14px; }}
+QFrame#sidecard {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #5C1226, stop:1 #3A0A18); border-radius: 14px; }}
 QFrame#sidecard QLabel {{ background: transparent; }}
 QLineEdit#scan {{ border: 2px dashed #99F6E4; background: #F0FDFA; border-radius: 12px; }}
 QTabWidget::pane {{ border: 1px solid {BORDER}; background: white; }}

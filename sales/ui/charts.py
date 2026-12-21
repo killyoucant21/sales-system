@@ -5,7 +5,7 @@ from PySide6.QtGui import QPainter, QColor, QFont, QPen, QBrush, QPainterPath, Q
 from PySide6.QtWidgets import QWidget
 from . import theme
 
-PALETTE = ["#6D28D9", "#0E7490", "#16A34A", "#D97706", "#DC2626", "#7C3AED", "#DB2777", "#0F766E"]
+PALETTE = ["#7A1026", "#0E7490", "#16A34A", "#D97706", "#DC2626", "#7C3AED", "#DB2777", "#0F766E"]
 
 
 def _fmt(v):
