@@ -9,3 +9,4 @@ dist/
 *.etausers
 connection.json
 *.db
+ref_screens/

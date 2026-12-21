@@ -641,6 +641,46 @@ def price_log_count():
         return s.scalar(select(func.count(PriceLog.id))) or 0
 
 
+PRICE_IMPORT_COLS = {"code": ("كود الصنف", "كود", "الكود", "code"), "price": ("السعر الجديد", "السعر", "price", "new_price")}
+
+
+def import_prices(path, apply=True, user_name=""):
+    """استيراد أسعار من ملف (كود الصنف + السعر الجديد). بيطابق بالكود، وكل تغيير بيتسجّل في السجل.
+    apply=False = معاينة بس. بيرجّع dict فيه الصفوف والإحصائيات."""
+    rows = _rows(path, expected=("كود الصنف", "السعر الجديد"))
+    if not rows: raise ValueError("الملف فاضي أو مفيش عمود «كود الصنف» و«السعر الجديد»")
+
+    def pick(r, keys):
+        for k in keys:
+            for col in r:
+                if str(col).strip() == k: return r[col]
+        return None
+
+    changed, same, missing, preview = 0, 0, [], []
+    with db.session() as s:
+        for r in rows:
+            code = _t(pick(r, PRICE_IMPORT_COLS["code"]))
+            if not code: continue
+            price = pick(r, PRICE_IMPORT_COLS["price"])
+            if price in (None, ""): continue
+            new = r2(_f(price))
+            it = s.scalar(select(Item).where(or_(Item.code == code, Item.gs1 == code)))
+            if not it: missing.append(code); continue
+            old = r2(it.price or 0)
+            if old == new: same += 1; continue
+            preview.append(dict(id=it.id, code=it.code, name=it.name, old=old, new=new))
+        if apply and preview:
+            batch = dt.datetime.now().strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:4]
+            for r in preview:
+                it = s.get(Item, r["id"])
+                if not it: continue
+                s.add(PriceLog(batch=batch, item_id=it.id, code=it.code, name=it.name, old_price=r2(it.price),
+                               new_price=r2(r["new"]), method="استيراد من Excel", user=user_name))
+                it.price = r2(r["new"]); changed += 1
+            s.commit()
+    return dict(changed=changed if apply else len(preview), same=same, missing=missing, preview=preview, applied=apply)
+
+
 # ====================================================================== أرشيف النظام القديم
 ARCHIVE_COLS = {
     "number": ["رقم الإذن", "رقم الاذن", "الإذن", "الاذن", "إذن التسليم", "رقم إذن التسليم"],

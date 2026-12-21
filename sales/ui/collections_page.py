@@ -27,6 +27,9 @@ class PaymentDialog(QDialog):
         self.bal = QLabel(""); self.bal.setStyleSheet("font-weight:bold"); f.addRow("الرصيد الحالي", self.bal)
         self.amount = QDoubleSpinBox(); self.amount.setRange(0, 1_000_000_000); self.amount.setDecimals(2); self.amount.setMinimumHeight(36)
         self.amount.setGroupSeparatorShown(True); f.addRow("المبلغ", self.amount)
+        self.tf = QLabel(""); self.tf.setStyleSheet("color:#065F46;font-weight:bold;background:#ECFDF5;padding:6px;border-radius:6px"); self.tf.setWordWrap(True)
+        f.addRow("المبلغ بالعربي", self.tf)
+        self.amount.valueChanged.connect(self._tafqeet); self.cust.currentIndexChanged.connect(self._tafqeet)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
         self.method = QComboBox(); self.method.addItems(col.METHODS); f.addRow("طريقة الدفع", self.method)
         self.ref = QLineEdit(); self.ref.setPlaceholderText("رقم الشيك / الإيصال / التحويل"); f.addRow("رقم المرجع", self.ref)
@@ -44,6 +47,11 @@ class PaymentDialog(QDialog):
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("💾 حفظ وطباعة الإيصال", "primary", lambda: self.save(True)))
         h.addWidget(theme.btn("حفظ", "", lambda: self.save(False))); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
         self.show_bal()
+
+    def _tafqeet(self, *_):
+        from ..tafqeet import tafqeet
+        cur = "USD" if "(وكيل تصدير" in self.cust.currentText() else "EGP"
+        self.tf.setText(tafqeet(self.amount.value(), cur))
 
     def sync(self, *_):
         chk = self.method.currentText() == "شيك"; self.due.setEnabled(chk)

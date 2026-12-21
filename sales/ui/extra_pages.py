@@ -96,6 +96,8 @@ class PricesPage(QWidget):
         b = QHBoxLayout(); b.addWidget(theme.btn("معاينة التعديل", "primary", self.do_preview))
         self.b_apply = theme.btn("حفظ واعتماد الأسعار", "green", self.apply); self.b_apply.setEnabled(False); b.addWidget(self.b_apply)
         b.addWidget(theme.btn("تصدير المعاينة Excel", "excel", lambda: tt.export_view(self, self.t, "معاينة_الأسعار")))
+        b.addWidget(theme.btn("⤒ قالب استيراد", "", self.price_template))
+        b.addWidget(theme.btn("⤓ استيراد أسعار Excel", "green", self.import_prices))
         b.addStretch(); self.sum = theme.hint("اعمل معاينة الأول عشان تشوف الأسعار الجديدة قبل الحفظ."); b.addWidget(self.sum); l.addLayout(b)
         self.t = cw.table(["الكود", "الصنف", "النوع", "المقاس", "الفرز", "السعر الحالي", "السعر الجديد", "الفرق"], (150, 260, 100, 90, 70, 110, 110)); l.addWidget(self.t, 1)
         # ---- السجل
@@ -124,6 +126,27 @@ class PricesPage(QWidget):
         if not changed or not theme.ask(self, f"اعتماد الأسعار الجديدة لـ {len(changed):,} صنف؟\n({self.method.currentText()} {self.value.value():g})"): return
         n, _ = cy.price_apply(changed, self.method.currentData(), self.value.value(), self.user.username)
         theme.info(self, f"اتعدّل سعر {n:,} صنف واتسجل في السجل.", "تم"); self.preview = []; self.t.setRowCount(0); self.b_apply.setEnabled(False)
+        self.load_log()
+
+    def price_template(self):
+        tt.save_export(self, "قالب_استيراد_الأسعار.xlsx", "قالب أسعار", ["كود الصنف", "السعر الجديد"], [["", ""]])
+
+    def import_prices(self):
+        from PySide6.QtWidgets import QFileDialog
+        p, _ = QFileDialog.getOpenFileName(self, "اختار ملف الأسعار", "", "ملفات الجداول (*.xlsx *.xls *.csv *.ods *.xml *.html *.txt)")
+        if not p: return
+        try:
+            prev = cy.import_prices(p, apply=False, user_name=self.user.username)
+        except Exception as e:
+            theme.warn(self, f"تعذّر قراءة الملف:\n{e}"); return
+        n = len(prev["preview"]); miss = len(prev["missing"])
+        if n == 0:
+            theme.info(self, f"مفيش أسعار هتتغيّر.\nمتطابق بالفعل: {prev['same']} — أكواد مش موجودة: {miss}"); return
+        msg = f"هيتغيّر سعر {n:,} صنف."
+        if miss: msg += f"\n{miss} كود مش موجود في الأصناف (هيتساب)."
+        if not theme.ask(self, msg + "\nتعتمد الاستيراد؟"): return
+        res = cy.import_prices(p, apply=True, user_name=self.user.username)
+        theme.info(self, f"تم استيراد وتحديث {res['changed']:,} سعر واتسجّلوا في السجل.", "تم")
         self.load_log()
 
     def load_log(self, *_):

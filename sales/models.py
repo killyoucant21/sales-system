@@ -355,9 +355,15 @@ class ImportLog(Base):
 class Supplier(Base):
     __tablename__ = "suppliers"
     id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(30), default="", index=True)           # كود المورد
     name: Mapped[str] = mapped_column(String(160), index=True)
     phone: Mapped[str] = mapped_column(String(60), default="")
-    tax_id: Mapped[str] = mapped_column(String(30), default="")
+    contact: Mapped[str] = mapped_column(String(100), default="")                   # مسؤول الاتصال
+    tax_id: Mapped[str] = mapped_column(String(30), default="")                     # الرقم الضريبي
+    reg_no: Mapped[str] = mapped_column(String(30), default="")                     # السجل التجاري
+    category: Mapped[str] = mapped_column(String(30), default="خام", index=True)    # تصنيف التوريد: خام/قطع غيار/زيوت/تعبئة/خدمات
+    activity: Mapped[str] = mapped_column(String(120), default="")                  # نشاط التوريد
+    governorate: Mapped[str] = mapped_column(String(60), default="")                # المحافظة
     address: Mapped[str] = mapped_column(String(200), default="")
     opening: Mapped[float] = mapped_column(Float, default=0)                        # رصيد افتتاحي (علينا للمورد)
     notes: Mapped[str] = mapped_column(String(300), default="")
@@ -374,7 +380,15 @@ class Purchase(Base):
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
     warehouse_id: Mapped[int | None] = mapped_column(ForeignKey("warehouses.id"), nullable=True)
     ref: Mapped[str] = mapped_column(String(60), default="")                        # رقم فاتورة المورد
-    total: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)                          # صافي المستحق (بعد ض.ق.م وخصم أ.ت.ص)
+    kind: Mapped[str] = mapped_column(String(20), default="خام", index=True)        # خام / قطع غيار / زيوت / تعبئة / خدمات
+    deal_type: Mapped[str] = mapped_column(String(40), default="توريدات")           # طبيعة التعامل (نموذج 41)
+    supplier_tax: Mapped[str] = mapped_column(String(30), default="")               # الرقم الضريبي للمورد وقت الفاتورة
+    before_tax: Mapped[float] = mapped_column(Float, default=0)                      # المبلغ قبل الضريبة
+    vat_rate: Mapped[float] = mapped_column(Float, default=14)                       # نسبة ض.ق.م %
+    vat: Mapped[float] = mapped_column(Float, default=0)                             # قيمة ض.ق.م
+    wht_rate: Mapped[float] = mapped_column(Float, default=0)                        # نسبة الخصم والتحصيل أ.ت.ص %
+    wht: Mapped[float] = mapped_column(Float, default=0)                             # قيمة الخصم المستقطع (نموذج 41)
     notes: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(10), default="مسجلة", index=True)
     cancel_reason: Mapped[str] = mapped_column(String(200), default="")
@@ -506,3 +520,23 @@ class ExchangeRate(Base):
     by: Mapped[str] = mapped_column(String(60), default="")
     at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
     source: Mapped[str] = mapped_column(String(30), default="يدوي")
+
+
+class WithholdLine(Base):
+    """نموذج 41 — إقرار الخصم والتحصيل من المنبع: سطر لكل تعامل مع مورد/متعامل"""
+    __tablename__ = "withhold_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period: Mapped[str] = mapped_column(String(12), default="", index=True)     # «2026-Q4»
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="", index=True)       # اسم المتعامل / المورد
+    tax_no: Mapped[str] = mapped_column(String(30), default="")                  # الرقم الضريبي / التسجيل
+    deal_type: Mapped[str] = mapped_column(String(40), default="توريدات")        # نوع التعامل
+    base: Mapped[float] = mapped_column(Float, default=0)                        # القيمة الخاضعة للخصم
+    rate: Mapped[float] = mapped_column(Float, default=0)                        # نسبة الخصم %
+    amount: Mapped[float] = mapped_column(Float, default=0)                      # قيمة الخصم المستقطع
+    ref: Mapped[str] = mapped_column(String(60), default="")                     # رقم الفاتورة / المرجع
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)  # مسجل / ملغي
+    cancel_reason: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
