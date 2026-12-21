@@ -343,7 +343,8 @@ class MainWindow(QMainWindow):
             if not shown: continue
             box = nl
             if head:
-                hb = QPushButton("  " + head); hb.setObjectName("navhead"); hb.setCheckable(True); hb.setLayoutDirection(Qt.RightToLeft)
+                hb = QPushButton("  ‹  " + head); hb.setObjectName("navhead"); hb.setCheckable(True); hb.setLayoutDirection(Qt.RightToLeft)
+                hb._base = head
                 col, light = HEAD_COLOR.get(head, ("#7C3AED", "#C4B5FD"))
                 hb.setIcon(icon(HEAD_ICON.get(head, "box"), light)); hb.setIconSize(QSize(18, 18)); hb.setCursor(Qt.PointingHandCursor)
                 # لون التاب واضح وهو مقفول (تينت خفيف) + مليان بلونه وهو مفتوح — زي نظام الشركة
@@ -502,6 +503,7 @@ class MainWindow(QMainWindow):
         for h, (hb, body) in self.groups.items():
             show = (h == head and on)
             body.setVisible(show)
+            hb.setText(("  ⌄  " if show else "  ‹  ") + getattr(hb, "_base", h))   # سهم: نازل = مفتوح / جنب = مقفول
             if hb.isChecked() != show: hb.blockSignals(True); hb.setChecked(show); hb.blockSignals(False)
 
     def command(self, cmd):
