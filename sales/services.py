@@ -908,6 +908,19 @@ def profit_totals(year=None):
     return dict(revenue=r2(rev), cost=r2(cost), profit=r2(profit), margin=round(margin, 1))
 
 
+def user_activity_series(username, days=14):
+    """[(يوم, عدد الحركات)] لنشاط مستخدم معيّن آخر N يوم — للوحة الشخصية."""
+    from .models import AuditLog
+    today = dt.date.today(); start = today - dt.timedelta(days=days - 1)
+    counts = {start + dt.timedelta(days=i): 0 for i in range(days)}
+    with db.session() as s:
+        rows = s.execute(select(AuditLog.at).where(AuditLog.username == username, AuditLog.at >= dt.datetime.combine(start, dt.time()))).all()
+    for (at,) in rows:
+        d = at.date()
+        if d in counts: counts[d] += 1
+    return [(d.strftime("%m-%d"), counts[d]) for d in sorted(counts)]
+
+
 def top_items(n=5, since=None):
     since = since or dt.date.today().replace(month=1, day=1)
     with db.session() as s:

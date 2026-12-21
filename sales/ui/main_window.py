@@ -72,8 +72,13 @@ class BarChart(QWidget):
 
 # ------------------------------------------------------------------ لوحة التحكم
 class Dashboard(QWidget):
+    SALES_DASH_PERMS = ("inv_view", "inv_edit", "permits", "permit_approve", "cash_sales", "export_sales",
+                        "invoice_issue", "delivery_review", "reports", "warehouse_issue", "price_bulk")
+
     def __init__(self, user, main=None):
         super().__init__(); self.user = user; self.main = main
+        # أرقام المبيعات والرسوم في الرئيسية تظهر للمديرين وبتوع المبيعات بس
+        self.show_sales = user.is_admin or any(sv.has_perm(user, p) for p in self.SALES_DASH_PERMS)
         outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0)
         sc = QScrollArea(); sc.setWidgetResizable(True); outer.addWidget(sc)
         body = QWidget(); sc.setWidget(body); v = QVBoxLayout(body); v.setContentsMargins(28, 22, 28, 28); v.setSpacing(18)
@@ -97,6 +102,11 @@ class Dashboard(QWidget):
         self.todo_card, tl0 = theme.card(); th0 = QHBoxLayout(); th0.addWidget(theme.h2("🔔 الشغل اللي مستنيك")); th0.addStretch()
         self.todo_hint = theme.hint(""); self.todo_hint.setWordWrap(False); th0.addWidget(self.todo_hint); tl0.addLayout(th0)
         self.todo = QGridLayout(); self.todo.setSpacing(10); tl0.addLayout(self.todo); v.addWidget(self.todo_card)
+
+        self.kpi = self.chart = self.top_box = self.recent = self.segs = None
+        if not self.show_sales:
+            self._build_personal(v); v.addStretch()
+            return
 
         # ---- الكروت
         self.kpi = QGridLayout(); self.kpi.setSpacing(16); v.addLayout(self.kpi)
@@ -163,7 +173,43 @@ class Dashboard(QWidget):
         s = QLabel(sub); s.setStyleSheet(f"color:{sub_color};font-weight:600"); l.addWidget(s)
         self.kpi.addWidget(f, 0, col)
 
+    def _build_personal(self, v):
+        """لوحة شخصية لغير المصرّح لهم بأرقام المبيعات: لوجو + اسم + تاريخ + رمضان + رسم نشاطه."""
+        from .charts import ProfitBars  # غير مستخدم
+        from .charts import HBars
+        from .topbar import G_MONTHS
+        from .. import islamic as isl
+        card, cl = theme.card(); row = QHBoxLayout(); row.setSpacing(18)
+        # لوجو فينيسيا كبير
+        lg = QLabel(); pm = QPixmap(db.resource("assets", "logo_v.png"))
+        if not pm.isNull(): lg.setPixmap(pm.scaledToWidth(120, Qt.SmoothTransformation))
+        row.addWidget(lg, 0, Qt.AlignVCenter)
+        # صورة/حروف المستخدم + اسمه
+        info = QVBoxLayout(); info.setSpacing(4)
+        nm = self.user.full_name or self.user.username
+        ini = QLabel("".join(x[0] for x in nm.split()[:2])); ini.setFixedSize(64, 64); ini.setAlignment(Qt.AlignCenter)
+        ini.setStyleSheet(f"background:{theme.PRIMARY};color:white;border-radius:32px;font-size:20pt;font-weight:bold")
+        hello = QLabel(f"{greeting()} يا {nm} 👋"); hello.setStyleSheet("font-size:17pt;font-weight:bold;color:#0F172A;background:transparent")
+        role = QLabel("مدير" if self.user.is_admin else (self.user.job_title or "موظف")); role.setStyleSheet(f"color:{theme.PRIMARY};font-weight:bold;background:transparent")
+        now = dt.datetime.now()
+        dline = QLabel(f"📅 {isl.AR_DAYS[now.weekday()]} {now.day} {G_MONTHS[now.month]} {now.year}   ·   🌙 {isl.hijri_str()}")
+        dline.setStyleSheet("color:#475569;background:transparent")
+        dr = isl.days_to_ramadan()
+        ram = QLabel("🕌 " + ("نحن في رمضان المبارك" if isl.in_ramadan() else f"باقي على رمضان {dr} يوم")); ram.setStyleSheet("color:#B45309;font-weight:bold;background:transparent")
+        toprow = QHBoxLayout(); toprow.addWidget(ini); tt2 = QVBoxLayout(); tt2.addWidget(hello); tt2.addWidget(role); toprow.addLayout(tt2); toprow.addStretch()
+        info.addLayout(toprow); info.addWidget(dline); info.addWidget(ram)
+        row.addLayout(info, 1); cl.addLayout(row)
+        v.addWidget(card)
+        # رسم نشاطه الشخصي
+        ca, cla = theme.card(); cla.addWidget(theme.h2("نشاطك آخر ١٤ يوم")); cla.addWidget(theme.hint("عدد العمليات اللي سجّلتها في البرنامج"))
+        self.act = HBars(h=240); cla.addWidget(self.act); v.addWidget(ca)
+
     def refresh(self):
+        if not self.show_sales:
+            if hasattr(self, "act"):
+                data = sv.user_activity_series(self.user.username, 14)
+                self.act.set_data([(d, n) for d, n in data if n] or [("مفيش نشاط", 0)])
+            return
         while self.kpi.count():
             wd = self.kpi.takeAt(0).widget()
             if wd: wd.hide(); wd.setParent(None); wd.deleteLater()
@@ -294,8 +340,11 @@ class MainWindow(QMainWindow):
 
         inv_ok = sv.can(user, "inv_view") or sv.can(user, "inv_edit")
         c = lambda *p: any(sv.has_perm(user, x) for x in p)
-        allowed = {"الرئيسية": True, "دليل أصناف المبيعات": True, "تعديل أسعار الأصناف": c("price_bulk"), "دليل أصناف المبيعات (GS1)": True,
-                   "الوكلاء محلي (العملاء)": True, "تصاريح مبيعات آجل": c("permits", "permit_approve", "warehouse_issue", "inv_view"),
+        # يشوف قسم المبيعات: المدير أو أي حد عنده صلاحية مبيعات (عشان العزل بين الأقسام)
+        sview = user.is_admin or c("inv_view", "inv_edit", "permits", "permit_approve", "cash_sales", "export_sales",
+                                   "invoice_issue", "delivery_review", "warehouse_issue", "price_bulk", "reports")
+        allowed = {"الرئيسية": True, "دليل أصناف المبيعات": sview, "تعديل أسعار الأصناف": c("price_bulk"), "دليل أصناف المبيعات (GS1)": sview,
+                   "الوكلاء محلي (العملاء)": sview, "تصاريح مبيعات آجل": c("permits", "permit_approve", "warehouse_issue", "inv_view"),
                    "إنشاء تصريح آجل": c("permits"), "اعتماد تصاريح البيع المحلي": c("permit_approve"),
                    "إذون تسليم مبيعات محلي": c("warehouse_issue"), "إذون تسليم محلي (الأرشيف)": c("inv_view", "reports"),
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
