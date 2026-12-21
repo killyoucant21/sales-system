@@ -89,10 +89,16 @@ def shift_block_msg(user) -> str:
     return ("صلاحية المراجعة عندك في " + " و".join(shift_label(n) for n in sh) + " بس — دلوقتي " + shift_label(current_shift())) if sh else "مالكش صلاحية المراجعة"
 
 
-def update_user(uid, full_name=None, perms=None, is_admin=None, active=None, new_password=None, review_shifts=None):
+def update_user(uid, full_name=None, perms=None, is_admin=None, active=None, new_password=None, review_shifts=None,
+                email=None, job_title=None, inv_scope=None, old_password=None):
     with db.session() as s:
         u = s.get(User, uid)
         if review_shifts is not None: u.review_shifts = ",".join(str(x) for x in sorted({int(x) for x in review_shifts}) if x in (1, 2, 3))
+        if email is not None: u.email = email.strip()
+        if job_title is not None: u.job_title = job_title.strip()
+        if inv_scope is not None and inv_scope in ("local", "export", "both"): u.inv_scope = inv_scope
+        if new_password and old_password is not None:   # تغيير المستخدم لباسوره بنفسه — لازم القديم يكون صح
+            if not check_password(old_password, u.pw_hash): raise ValueError("كلمة المرور الحالية غلط")
         if full_name is not None: u.full_name = full_name
         if perms is not None: u.perms = ",".join(p for p in perms if p in PERMS)
         if is_admin is not None: u.is_admin = is_admin

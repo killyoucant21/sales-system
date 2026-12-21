@@ -2,7 +2,7 @@ import os
 from ..table_reader import FILE_FILTER
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout,
+from PySide6.QtWidgets import (QComboBox, QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem, QLineEdit, QDialog, QFormLayout,
                                QCheckBox, QFileDialog, QAbstractItemView, QLabel, QGroupBox, QInputDialog, QSpinBox)
 from sqlalchemy import select
 from .. import db, services as sv
@@ -78,6 +78,8 @@ class UserDialog(QDialog):
         f.addRow("الباسورد" + (" (سيبه فاضي لو مش هتغيره)" if uid else ""), self.pw)
         self.admin = QCheckBox("مدير (كل الصلاحيات)"); f.addRow("", self.admin)
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
+        self.scope = QComboBox(); self.scope.addItem("محلي + تصدير (شامل)", "both"); self.scope.addItem("محلي فقط", "local"); self.scope.addItem("تصدير فقط", "export")
+        f.addRow("صلاحية الفواتير الإلكترونية", self.scope)
         g = QGroupBox("الصلاحيات"); gv = QVBoxLayout(g); self.cb = {}
         for k, lbl in PERMS.items():
             self.cb[k] = QCheckBox(lbl); gv.addWidget(self.cb[k])
@@ -93,6 +95,7 @@ class UserDialog(QDialog):
             with db.session() as s:
                 u = s.get(User, uid); self.un.setText(u.username); self.un.setReadOnly(True); self.fn.setText(u.full_name)
                 self.admin.setChecked(u.is_admin); self.active.setChecked(u.active)
+                i = self.scope.findData(u.inv_scope or "both"); self.scope.setCurrentIndex(i if i >= 0 else 0)
                 for k in (u.perms or "").split(","):
                     if k in self.cb: self.cb[k].setChecked(True)
                 for x in (u.review_shifts or "").split(","):
@@ -103,10 +106,11 @@ class UserDialog(QDialog):
         shifts = [n for n, c in self.shift_cb.items() if c.isChecked()]
         try:
             if self.uid:
-                sv.update_user(self.uid, self.fn.text(), perms, self.admin.isChecked(), self.active.isChecked(), self.pw.text() or None, shifts)
+                sv.update_user(self.uid, self.fn.text(), perms, self.admin.isChecked(), self.active.isChecked(), self.pw.text() or None, shifts,
+                               inv_scope=self.scope.currentData())
             else:
                 uid = sv.create_user(self.un.text(), self.pw.text(), self.fn.text(), self.admin.isChecked(), perms)
-                sv.update_user(uid, active=self.active.isChecked(), review_shifts=shifts)
+                sv.update_user(uid, active=self.active.isChecked(), review_shifts=shifts, inv_scope=self.scope.currentData())
             self.accept()
         except ValueError as e:
             self.err.setText(str(e))

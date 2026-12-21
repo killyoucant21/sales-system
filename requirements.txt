@@ -12,3 +12,4 @@ xlwt
 msoffcrypto-tool
 pdfplumber
 python-bidi
+hijridate

@@ -97,6 +97,9 @@ class ExpensesPage(QWidget):
         v.addWidget(cw.banner("المصروفات", "مصاريف الشركة بالبنود — النقدي بيتخصم من الخزنة، وبيدخل في تقرير الأرباح",
                               [nb, theme.btn("تحديث", "", self.reload)], "#B45309"))
         self.k = cw.Kpis(3); v.addWidget(self.k)
+        from .charts import DonutChart
+        cc, cl = theme.card(); cl.addWidget(theme.h2("المصروفات حسب البند")); self.donut = DonutChart(h=150); cl.addWidget(self.donut)
+        v.addWidget(cc)
         b = QHBoxLayout(); self.q = cw.search_box("بحث…", self.reload); b.addWidget(self.q, 1)
         self.cat = QComboBox(); self.cat.addItem("كل البنود", ""); [self.cat.addItem(c, c) for c in fin.EXPENSE_CATS]; self.cat.currentIndexChanged.connect(self.reload); b.addWidget(self.cat)
         self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
@@ -119,6 +122,9 @@ class ExpensesPage(QWidget):
                     ("نقدي (من الخزنة)", f"{sum(r['amount'] for r in ok if r['method'] == 'نقدي'):,.2f}", RED),
                     ("بنك", f"{sum(r['amount'] for r in ok if r['method'] == 'بنك'):,.2f}", theme.PRIMARY)])
         self.sum.setText(f"{len(self.rows)} مصروف")
+        by = {}
+        for r in ok: by[r["category"]] = by.get(r["category"], 0) + r["amount"]
+        self.donut.set_data(sorted(by.items(), key=lambda x: -x[1]))
 
     def new(self):
         d = ExpenseDialog(self.user, self)

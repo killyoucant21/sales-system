@@ -31,6 +31,9 @@ class User(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
     review_shifts: Mapped[str] = mapped_column(String(10), default="")   # صلاحية المراجعة في ورديات معيّنة بس: "2" أو "2,3" — فاضي = أي وقت
+    email: Mapped[str] = mapped_column(String(120), default="")          # الإيميل (للملف الشخصي)
+    job_title: Mapped[str] = mapped_column(String(120), default="")      # المسمى الوظيفي
+    inv_scope: Mapped[str] = mapped_column(String(10), default="both")   # صلاحية الفواتير: local / export / both
 
 
 class Warehouse(Base):
