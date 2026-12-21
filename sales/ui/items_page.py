@@ -109,7 +109,9 @@ class ItemsPage(QWidget):
         v.addLayout(bar)
         self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
         tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit)
-        if self.can_edit: bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
+        if self.can_edit:
+            bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
+            bar.addWidget(theme.btn("⬆ استيراد باركود GS1", "", self.imp_gs1))
         bar2 = QHBoxLayout(); bar2.addWidget(theme.btn("نسخ GS1", "", self.copy_gs1))
         if self.can_edit: bar2.addWidget(theme.btn("تعديل / إضافة GS1", "", self.edit_gs1))
         bar2.addStretch(); v.insertLayout(v.indexOf(self.table), bar2)
@@ -165,6 +167,11 @@ class ItemsPage(QWidget):
     def imp(self):
         from . import import_dialog as imp
         if imp.run(self, self.user, "دليل أصناف المبيعات", sv.import_items): self.reload()
+
+    def imp_gs1(self):
+        """استيراد ملف GS1 الرسمي (من مصلحة GS1) — بيربط الباركود بالصنف عن طريق Sku Number، وما بيعملش أصناف جديدة"""
+        from . import import_dialog as impd
+        if impd.run(self, self.user, "باركود GS1", sv.import_gs1): self.reload()
 
     def template(self):
         from . import import_dialog as imp

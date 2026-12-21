@@ -199,6 +199,54 @@ def import_items(path, apply=True):
     return dict(new=new, updated=upd, skipped=skipped, duplicates=dup, errors=errors, preview=preview)
 
 
+def import_gs1(path, apply=True, create_missing=False):
+    """استيراد ملف باركود GS1 الرسمي (اللي بينزل من مصلحة GS1) — بيربط كل باركود بصنفه عن طريق «Sku Number» = كود الصنف.
+    بيحدّث الـ GS1 للأصناف الموجودة، وبيملا الاسم/المقاس/المتر لو كانوا فاضيين عند الصنف. الأصناف اللي مش موجودة بتتعدّى (إلا لو create_missing)."""
+    # أسماء أعمدة ملف GS1 (إنجليزي) + البديل العربي لو حد عرّبه
+    C = {"barcode": ("Barcode", "GTIN", "GS1", "باركود", "باركود GS1"), "code": ("Sku Number", "SKU", "Sku", "كود الصنف", "الكود"),
+         "name_ar": ("Description Arabic", "Functional Name Arabic", "اسم الصنف", "الوصف بالعربي"),
+         "name_en": ("Description English", "Functional Name English"), "variant": ("Variant English", "Variant Arabic", "المقاس"),
+         "net": ("Net Content", "المتر", "السعة المترية"), "active": ("IsDiscontinued", "Active", "الحالة")}
+    pick = lambda row, key: next((row[c] for c in C[key] if c in row), None)
+    matched = created = filled = skipped = same = 0; errors = []; preview = []; seen = set()
+    with db.session() as s:
+        by_code = {i.code: i for i in s.scalars(select(Item))}
+        by_code_l = {i.code.strip().lower(): i for i in by_code.values()}
+        gs1_taken = {i.gs1: i.code for i in by_code.values() if i.gs1}
+        for n, row in enumerate(_rows(path, [c for v in C.values() for c in v]), start=2):
+            bc = _t(pick(row, "barcode")); code = _t(pick(row, "code"))
+            if bc.endswith(".0"): bc = bc[:-2]
+            if code.endswith(".0"): code = code[:-2]
+            if not bc and not code: continue
+            if not bc: errors.append(f"سطر {n}: مفيش باركود GS1 ({code})"); skipped += 1; continue
+            if not code: errors.append(f"سطر {n}: الباركود {bc} من غير كود صنف (Sku) — مش هيتربط بصنف"); skipped += 1; continue
+            if not bc.isdigit(): errors.append(f"سطر {n}: الباركود «{bc}» مش أرقام"); skipped += 1; continue
+            if bc in seen: errors.append(f"سطر {n}: الباركود {bc} متكرر في الملف"); continue
+            seen.add(bc)
+            if bc in gs1_taken and gs1_taken[bc] != code:
+                errors.append(f"سطر {n}: الباركود {bc} متسجّل قبل كده على صنف تاني ({gs1_taken[bc]})"); skipped += 1; continue
+            it = by_code.get(code) or by_code_l.get(code.strip().lower())
+            nm = _t(pick(row, "name_ar")) or _t(pick(row, "name_en")); sz = _t(pick(row, "variant")); net = _f(pick(row, "net"))
+            if not it:
+                if not create_missing: skipped += 1; preview.append(("مش موجود — اتعدّى", code, nm, bc)); continue
+                if not nm: errors.append(f"سطر {n}: صنف جديد ({code}) من غير اسم"); continue
+                it = Item(code=code, name=nm, size=sz, meters_per_box=net, gs1=bc); created += 1
+                preview.append(("جديد", code, nm, bc))
+                if apply: s.add(it); by_code[code] = it
+                continue
+            if it.gs1 == bc: same += 1
+            else:
+                matched += 1; preview.append(("تحديث الباركود", code, it.name, bc))
+                if apply: it.gs1 = bc
+            if apply:                                   # نملا الناقص بس، من غير ما نلغي حاجة موجودة
+                if nm and not it.name: it.name = nm; filled += 1
+                if sz and not it.size: it.size = sz
+                if net and not it.meters_per_box: it.meters_per_box = net
+        if apply: s.commit()
+        else: s.rollback()
+    return dict(new=created, updated=matched, same=same, skipped=skipped, filled=filled, errors=errors, preview=preview)
+
+
 def import_customers(path, apply=True):
     """العملاء المحليين (الوكلاء التصدير ليهم استيراد لوحدهم). apply=False: معاينة بس."""
     new = upd = 0; errors = []; preview = []
