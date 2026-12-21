@@ -13,3 +13,4 @@ msoffcrypto-tool
 pdfplumber
 python-bidi
 hijridate
+qrcode>=7.4

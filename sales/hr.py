@@ -466,11 +466,111 @@ def recent_swipes(limit=50, station=None):
 
 # ====== الورديات ======
 SHIFTS = {
-    "الوردية الأولى": ("07:00", "15:00", 0),      # صباحية
-    "الوردية الثانية": ("15:00", "22:00", 0),     # مسائية
-    "الوردية الثالثة": ("22:30", "07:30", 1),     # ليلية — ساعة واحدة تتحسب للعامل
+    "الوردية الأولى": ("07:30", "15:00", 0),      # صباحية 7:30 – 3:00
+    "الوردية الثانية": ("15:00", "22:30", 0),     # مسائية 3:00 – 10:30
+    "الوردية الثالثة": ("22:30", "07:30", 1),     # ليلية 10:30م – 7:30ص — ساعة واحدة تتحسب للعامل
 }
 NIGHT_HOURS_PER_SHIFT = 1.0   # ساعة واحدة لكل ليلة تالتة (مش ساعتين)
+DEFAULT_GRACE_MIN = 15        # فترة السماح الافتراضية (قابلة للتعديل من الإعدادات)
+
+
+def grace_minutes():
+    """فترة السماح الحالية (دقائق) — من الإعدادات، افتراضي 15."""
+    from . import services as sv
+    try:
+        v = sv.get_setting("late_grace_min")
+        return int(v) if v else DEFAULT_GRACE_MIN
+    except Exception:
+        return DEFAULT_GRACE_MIN
+
+
+def set_grace_minutes(minutes):
+    from . import services as sv
+    sv.set_settings({"late_grace_min": str(int(minutes))})
+
+
+def _shift_start_min(shift):
+    """بداية الوردية بالدقائق من منتصف الليل."""
+    hm = SHIFTS.get(shift, SHIFTS["الوردية الأولى"])[0]
+    h, m = hm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def _ignored_day(s, emp_id, day):
+    """اليوم يتجاهل في التأخير لو فيه إذن أو مأمورية."""
+    from .models import EmployeeExit, EmployeeEffect
+    if s.scalar(select(EmployeeExit).where(EmployeeExit.employee_id == emp_id, EmployeeExit.date == day)):
+        return True
+    l = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp_id, EmployeeEffect.date == day))
+    if l and l.effect == "مأمورية":
+        return True
+    return False
+
+
+def compute_lateness(year, month):
+    """احتساب التأخير التلقائي من البصمات خلال الدورة:
+    تأخير = وقت البصمة − (بداية الوردية + سماح). يتجاهل أيام الإذن والمأمورية.
+    يحدّث late_minutes في المؤثرات. يرجّع عدد السجلات اللي اتحسبت."""
+    start, end = cycle_bounds(year, month)
+    grace = grace_minutes()
+    n = 0
+    with db.session() as s:
+        logs = s.scalars(select(EmployeeEffect).where(
+            EmployeeEffect.date >= start, EmployeeEffect.date <= end,
+            EmployeeEffect.effect == "حضور", EmployeeEffect.log_in != "")).all()
+        for l in logs:
+            if _ignored_day(s, l.employee_id, l.date):
+                l.late_minutes = 0
+                continue
+            try:
+                h, m = l.log_in.split(":")[:2]
+                in_min = int(h) * 60 + int(m)
+            except (ValueError, IndexError):
+                continue
+            start_min = _shift_start_min(l.shift)
+            diff = in_min - (start_min + grace)
+            l.late_minutes = diff if diff > 0 else 0
+            n += 1
+        s.commit()
+    return n
+
+
+def lateness_stats(year, month, factory=None):
+    """إحصائيات التأخير: تصنيف الموظفين بعدد مرات التأخير (أول/تاني/3/4/5/بدون)."""
+    start, end = cycle_bounds(year, month)
+    with db.session() as s:
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.date >= start, EmployeeEffect.date <= end)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        times = {}      # emp_id -> عدد مرات التأخير
+        minutes = {}    # emp_id -> إجمالي الدقايق
+        emps = set()
+        for l, e in s.execute(q).all():
+            emps.add(l.employee_id)
+            if l.late_minutes > 0:
+                times[l.employee_id] = times.get(l.employee_id, 0) + 1
+                minutes[l.employee_id] = minutes.get(l.employee_id, 0) + l.late_minutes
+        buckets = {"1": 0, "2": 0, "3": 0, "4": 0, "5+": 0}
+        for eid, cnt in times.items():
+            if cnt == 1: buckets["1"] += 1
+            elif cnt == 2: buckets["2"] += 1
+            elif cnt == 3: buckets["3"] += 1
+            elif cnt == 4: buckets["4"] += 1
+            else: buckets["5+"] += 1
+        return {"total_emps": len(emps), "late_emps": len(times), "clean": len(emps) - len(times),
+                "buckets": buckets, "total_minutes": sum(minutes.values()),
+                "in_1_5": sum(1 for c in times.values() if 1 <= c <= 5)}
+
+
+def reset_lateness(year, month):
+    """تصفير تأخيرات الدورة."""
+    start, end = cycle_bounds(year, month)
+    with db.session() as s:
+        for l in s.scalars(select(EmployeeEffect).where(
+                EmployeeEffect.date >= start, EmployeeEffect.date <= end, EmployeeEffect.late_minutes > 0)).all():
+            l.late_minutes = 0
+        s.commit()
 
 
 def assign_shift(emp_id, shift):
@@ -495,9 +595,17 @@ def shifts_list(factory=None, shift=None, search=None, limit=500):
                 for e in s.scalars(q.order_by(Employee.code).limit(limit)).all()]
 
 
+def calendar_bounds(year, month):
+    """حدود الشهر التقويمي (دورة الإضافي): 1 → 30/31."""
+    import calendar as _cal
+    last = _cal.monthrange(year, month)[1]
+    return dt.date(year, month, 1), dt.date(year, month, last)
+
+
 def third_shift_report(year, month):
-    """تقرير الوردية الثالثة (الليلية): ساعة واحدة لكل ليلة. يرجّع إجمالي الساعات لكل موظف خلال الدورة."""
-    start, end = cycle_bounds(year, month)
+    """تقرير الوردية الثالثة (الليلية) = إضافي: ساعة واحدة لكل ليلة.
+    بالدورة التقويمية (1 → 30/31) لأنه إضافي، مش دورة المؤثرات."""
+    start, end = calendar_bounds(year, month)
     with db.session() as s:
         logs = s.scalars(select(EmployeeEffect).where(
             EmployeeEffect.shift == "الوردية الثالثة",
@@ -639,7 +747,7 @@ def get_employee(emp_id):
             return None
         return {c: getattr(e, c) for c in ("id", "code", "name", "factory", "form_emp", "sub_form_emp", "job",
                 "hire_date", "hire_date_old", "national_id", "insurance_no", "insurance_job", "education",
-                "marital", "address", "box_no", "phone", "card_code", "contract", "shift", "status", "status_note", "photo")}
+                "marital", "address", "box_no", "phone", "card_code", "contract", "shift", "status", "status_note", "photo", "managers_gate")}
 
 
 def save_employee(data, emp_id=None):
@@ -664,6 +772,8 @@ def save_employee(data, emp_id=None):
             e.code = _s(data["code"])
         if "hire_date" in data:
             e.hire_date = _d(data["hire_date"])
+        if "managers_gate" in data:
+            e.managers_gate = bool(data["managers_gate"])
         if not e.factory and e.form_emp:
             e.factory = _factory_of(e.form_emp)
         s.commit()
@@ -817,7 +927,10 @@ def mark_return(exit_id, back_time):
 
 # ====== التقرير الشامل ======
 def comprehensive(day, factory=None, kind=None):
+    from .models import EmployeeExit
     with db.session() as s:
+        exits = {x.employee_id: x.reason for x in s.scalars(
+            select(EmployeeExit).where(EmployeeExit.date == day)).all()}
         q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
             EmployeeEffect.date == day)
         if factory and factory != "all":
@@ -825,12 +938,22 @@ def comprehensive(day, factory=None, kind=None):
         if kind and kind != "all":
             q = q.where(EmployeeEffect.effect == kind)
         rows = []
+        grouped = {}
         for l, e in s.execute(q.order_by(Employee.code)).all():
+            mission = exits.get(e.id, "") or ("مأمورية" if l.effect == "مأمورية" else "")
             rows.append({"code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
-                         "factory": e.factory, "shift": l.shift, "effect": l.effect, "log_in": l.log_in, "late": l.late_minutes})
+                         "factory": e.factory, "shift": l.shift, "effect": l.effect, "log_in": l.log_in,
+                         "out_time": l.out_time, "mission": mission, "late": l.late_minutes})
+            g = grouped.setdefault(e.form_emp or "—", {"c": {}, "late": 0, "total": 0})
+            g["c"][l.effect] = g["c"].get(l.effect, 0) + 1
+            g["late"] += l.late_minutes; g["total"] += 1
         pres = sum(1 for r in rows if r["effect"] == "حضور")
         absent = sum(1 for r in rows if r["effect"] == "غياب")
-        return {"rows": rows, "total": len(rows), "present": pres, "absent": absent}
+        missions = sum(1 for r in rows if r["effect"] == "مأمورية") + len(exits)
+        leaves = sum(1 for r in rows if r["effect"] in ("يوم سنوي", "نصف يوم سنوي", "عارضة", "مرضى"))
+        glist = [{"dept": k, "c": v["c"], "late": v["late"], "total": v["total"]} for k, v in sorted(grouped.items())]
+        return {"rows": rows, "total": len(rows), "present": pres, "absent": absent,
+                "missions": missions, "leaves": leaves, "grouped": glist}
 
 
 # ====== استعلام المؤثرات (مصفوفة) ======
@@ -862,3 +985,234 @@ def letters_list(limit=300):
         return [{"id": l.id, "to": l.to_name, "gov": l.governorate, "gov_no": l.gov_no,
                  "address": l.address, "phone": l.phone}
                 for l in s.scalars(select(PostalLetter).order_by(PostalLetter.created_at.desc()).limit(limit)).all()]
+
+
+def import_delays(path):
+    """استيراد تأخيرات: كود + تاريخ + دقائق التأخير (أو عمود التأخيرات من مؤثرات المرتب)."""
+    rows = _rows_of(path)
+    n = 0
+    with db.session() as s:
+        for d in rows:
+            code = _s(_pick(d, "الكود", "كود"))
+            if not code:
+                continue
+            e = s.scalar(select(Employee).where(Employee.code == code))
+            if not e:
+                continue
+            day = _d(_pick(d, "التاريخ", "تاريخ"))
+            mins = _pick(d, "التأخير", "دقائق", "التأخيرات")
+            if day is not None and mins is not None:
+                l = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == e.id, EmployeeEffect.date == day))
+                if not l:
+                    l = EmployeeEffect(employee_id=e.id, date=day, effect="حضور"); s.add(l)
+                l.late_minutes = int(_f(mins)); n += 1
+        s.commit()
+    return n
+
+
+# ====== الورديات اليومية (إدارة وتعيين) ======
+AR_DAYS = ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+
+
+def shift_days(d1, d2, factory=None, shift=None, search=None, limit=800):
+    from .models import EmployeeShiftDay
+    with db.session() as s:
+        q = select(EmployeeShiftDay, Employee).join(Employee, Employee.id == EmployeeShiftDay.employee_id).where(
+            EmployeeShiftDay.date >= d1, EmployeeShiftDay.date <= d2)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        if shift and shift != "all":
+            q = q.where(EmployeeShiftDay.shift == shift)
+        if search:
+            like = f"%{search.strip()}%"
+            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+        rows = []
+        for sd, e in s.execute(q.order_by(EmployeeShiftDay.date.desc(), Employee.code).limit(limit)).all():
+            rows.append({"id": sd.id, "code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
+                         "factory": e.factory, "date": sd.date, "day": AR_DAYS[sd.date.weekday()],
+                         "shift": sd.shift, "modified_by": sd.modified_by, "modified_at": sd.modified_at})
+        return rows
+
+
+def add_shift_day(emp_id, date, shift, user=""):
+    from .models import EmployeeShiftDay
+    with db.session() as s:
+        sd = s.scalar(select(EmployeeShiftDay).where(EmployeeShiftDay.employee_id == emp_id, EmployeeShiftDay.date == date))
+        if not sd:
+            sd = EmployeeShiftDay(employee_id=emp_id, date=date); s.add(sd)
+        sd.shift = shift; sd.modified_by = user
+        emp = s.get(Employee, emp_id)
+        if emp:
+            emp.shift = shift
+        s.commit()
+
+
+def assign_shift_range(emp_ids, d1, d2, shift, user=""):
+    """تعيين وردية لمجموعة موظفين على مدى فترة."""
+    n = 0; d = d1
+    while d <= d2:
+        for eid in emp_ids:
+            add_shift_day(eid, d, shift, user); n += 1
+        d += dt.timedelta(days=1)
+    return n
+
+
+def import_shifts(path):
+    """استيراد ورديات: كود + تاريخ + الوردية."""
+    rows = _rows_of(path)
+    n = 0
+    with db.session() as s:
+        for d in rows:
+            code = _s(_pick(d, "الكود", "كود"))
+            day = _d(_pick(d, "التاريخ", "تاريخ"))
+            shift = _s(_pick(d, "الوردية", "وردية"))
+            if not code or day is None or not shift:
+                continue
+            e = s.scalar(select(Employee).where(Employee.code == code))
+            if not e:
+                continue
+            from .models import EmployeeShiftDay
+            sd = s.scalar(select(EmployeeShiftDay).where(EmployeeShiftDay.employee_id == e.id, EmployeeShiftDay.date == day))
+            if not sd:
+                sd = EmployeeShiftDay(employee_id=e.id, date=day); s.add(sd)
+            sd.shift = shift if shift in SHIFTS else "الوردية الأولى"; n += 1
+        s.commit()
+    return n
+
+
+def bulk_delete_shifts(d1, d2, shift=None, factory=None, sub=None, emp_id=None):
+    """حذف ورديات مجمّع حسب المعايير. يرجّع عدد المحذوف."""
+    from .models import EmployeeShiftDay
+    with db.session() as s:
+        q = select(EmployeeShiftDay).join(Employee, Employee.id == EmployeeShiftDay.employee_id).where(
+            EmployeeShiftDay.date >= d1, EmployeeShiftDay.date <= d2)
+        if shift and shift != "all":
+            q = q.where(EmployeeShiftDay.shift == shift)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        if sub:
+            q = q.where(Employee.sub_form_emp.like(f"%{sub}%"))
+        if emp_id:
+            q = q.where(EmployeeShiftDay.employee_id == emp_id)
+        rows = s.scalars(q).all()
+        n = len(rows)
+        for sd in rows:
+            s.delete(sd)
+        s.commit()
+        return n
+
+
+def count_shift_days(d1, d2, shift=None, factory=None, sub=None, emp_id=None):
+    from .models import EmployeeShiftDay
+    with db.session() as s:
+        q = select(func.count(EmployeeShiftDay.id)).select_from(EmployeeShiftDay).join(
+            Employee, Employee.id == EmployeeShiftDay.employee_id).where(
+            EmployeeShiftDay.date >= d1, EmployeeShiftDay.date <= d2)
+        if shift and shift != "all":
+            q = q.where(EmployeeShiftDay.shift == shift)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        if sub:
+            q = q.where(Employee.sub_form_emp.like(f"%{sub}%"))
+        if emp_id:
+            q = q.where(EmployeeShiftDay.employee_id == emp_id)
+        return s.scalar(q) or 0
+
+
+def effects_dept_summary(year, month, factory=None):
+    """ملخص المؤثرات بالإدارات/الأقسام."""
+    start, end = cycle_bounds(year, month)
+    with db.session() as s:
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.date >= start, EmployeeEffect.date <= end)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        by = {}
+        for l, e in s.execute(q).all():
+            d = by.setdefault(e.form_emp or "—", {x: 0 for x in EFFECTS})
+            d[l.effect] = d.get(l.effect, 0) + 1
+        return [{"dept": k, "counts": v, "total": sum(v.values())} for k, v in sorted(by.items())]
+
+
+# ====== إحصائيات الدليل V2 + المستندات ======
+def directory_stats():
+    """كروت دليل الموظفين V2."""
+    from .models import EmployeeDocument
+    with db.session() as s:
+        total = s.scalar(select(func.count(Employee.id))) or 0
+        active = s.scalar(select(func.count(Employee.id)).where(Employee.status == "active")) or 0
+        temp = s.scalar(select(func.count(Employee.id)).where(Employee.status == "suspended_temp")) or 0
+        final = s.scalar(select(func.count(Employee.id)).where(Employee.status == "suspended_final")) or 0
+        with_photo = s.scalar(select(func.count(Employee.id)).where(Employee.photo != "")) or 0
+        gate = s.scalar(select(func.count(Employee.id)).where(Employee.managers_gate == True)) or 0
+        return {"total": total, "active": active, "temp": temp, "final": final, "photos": with_photo, "gate": gate}
+
+
+def employee_docs(emp_id):
+    from .models import EmployeeDocument
+    with db.session() as s:
+        return [{"id": d.id, "type": d.doc_type, "path": d.file_path, "note": d.note,
+                 "at": d.uploaded_at} for d in s.scalars(
+            select(EmployeeDocument).where(EmployeeDocument.employee_id == emp_id).order_by(EmployeeDocument.uploaded_at.desc())).all()]
+
+
+def add_document(emp_id, doc_type, file_path, note=""):
+    from .models import EmployeeDocument
+    with db.session() as s:
+        s.add(EmployeeDocument(employee_id=emp_id, doc_type=doc_type, file_path=file_path, note=note))
+        s.commit()
+
+
+def delete_document(doc_id):
+    from .models import EmployeeDocument
+    with db.session() as s:
+        d = s.get(EmployeeDocument, doc_id)
+        if d:
+            s.delete(d); s.commit()
+
+
+def import_letters(path):
+    """استيراد مراسلات: اسم المرسل إليه + المحافظة + العنوان + التليفون."""
+    rows = _rows_of(path)
+    n = 0
+    with db.session() as s:
+        for d in rows:
+            to = _s(_pick(d, "اسم المرسل", "المرسل", "الاسم"))
+            if not to:
+                continue
+            s.add(PostalLetter(to_name=to, governorate=_s(_pick(d, "المحافظة")),
+                               gov_no=_s(_pick(d, "رقم المحافظة")), address=_s(_pick(d, "العنوان")),
+                               phone=_s(_pick(d, "التليفون", "الهاتف", "رقم التليفون"))))
+            n += 1
+        s.commit()
+    return n
+
+
+# ====== الانصراف والخروج ======
+def attendance_today(day, search=None):
+    with db.session() as s:
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.date == day, EmployeeEffect.effect == "حضور")
+        if search:
+            like = f"%{search.strip()}%"
+            q = q.where(or_(Employee.name.like(like), Employee.code.like(like)))
+        return [{"id": l.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp, "shift": l.shift,
+                 "log_in": l.log_in, "out_time": l.out_time} for l, e in s.execute(q.order_by(Employee.code)).all()]
+
+
+def set_checkout(effect_id, out_time):
+    with db.session() as s:
+        l = s.get(EmployeeEffect, effect_id)
+        if l:
+            l.out_time = out_time; s.commit()
+
+
+def absence_list(d1, d2, factory=None, limit=600):
+    with db.session() as s:
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.date >= d1, EmployeeEffect.date <= d2, EmployeeEffect.effect == "غياب")
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        return [{"emp_id": e.id, "code": e.code, "name": e.name, "dept": e.sub_form_emp,
+                 "date": l.date, "effect": l.effect}
+                for l, e in s.execute(q.order_by(EmployeeEffect.date.desc()).limit(limit)).all()]

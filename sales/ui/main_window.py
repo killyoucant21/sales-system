@@ -23,7 +23,7 @@ from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
 from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKioskPage, EmployeeEffectsPage,
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
                        ExitReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
-                       ITCustodyPage, ClinicPage, EntitlementsPage)
+                       ITCustodyPage, ClinicPage, EntitlementsPage, MovementAbsencePage)
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -296,7 +296,7 @@ NAV = [
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
     ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
                         ("مؤثرات الموظفين", "report"), ("تسجيل المؤثرات والجزاءات", "edit"), ("إحصائيات المؤثرات", "report"),
-                        ("استعلام المؤثرات", "eye"), ("تسجيل التأخيرات", "hourglass"), ("تسجيل الانصراف والخروج", "gate"),
+                        ("استعلام المؤثرات", "eye"), ("حركة الموظفين والغياب", "users2"), ("تسجيل التأخيرات", "hourglass"), ("تسجيل الانصراف والخروج", "gate"),
                         ("إذن خروج وعودة", "logout"), ("أرصدة إجازات الموظفين", "plane"), ("ورديات الموظفين", "settings"),
                         ("التقرير الشامل", "report"), ("مراسلات الموظفين (QR)", "send"), ("عهد تكنولوجيا المعلومات", "box"),
                         ("العيادة والخدمات الطبية", "plus"), ("الاستحقاقات", "coins")]),
@@ -382,7 +382,7 @@ class MainWindow(QMainWindow):
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "تسجيل كروت الموظفين": c("hr", "settings"), "محطة الحضور (الكارت)": c("hr", "security_gate", "settings"),
                    "مؤثرات الموظفين": c("hr", "reports", "settings"), "تسجيل المؤثرات والجزاءات": c("hr", "settings"),
-                   "إحصائيات المؤثرات": c("hr", "reports", "settings"), "استعلام المؤثرات": c("hr", "reports", "settings"),
+                   "إحصائيات المؤثرات": c("hr", "reports", "settings"), "استعلام المؤثرات": c("hr", "reports", "settings"), "حركة الموظفين والغياب": c("hr", "settings"),
                    "تسجيل التأخيرات": c("hr", "settings"), "تسجيل الانصراف والخروج": c("hr", "security_gate", "settings"),
                    "إذن خروج وعودة": c("hr", "settings"), "أرصدة إجازات الموظفين": c("hr", "reports", "settings"),
                    "ورديات الموظفين": c("hr", "settings"), "التقرير الشامل": c("hr", "reports", "settings"),
@@ -409,7 +409,7 @@ class MainWindow(QMainWindow):
                    "دليل شؤون الموظفين": EmployeeDirectoryPage, "تسجيل كروت الموظفين": CardRegistrationPage,
                    "محطة الحضور (الكارت)": AttendanceKioskPage, "مؤثرات الموظفين": EmployeeEffectsPage,
                    "تسجيل المؤثرات والجزاءات": EffectsRegisterPage, "إحصائيات المؤثرات": EffectsStatsPage,
-                   "استعلام المؤثرات": EffectsInquiryPage, "تسجيل التأخيرات": DelaysPage,
+                   "استعلام المؤثرات": EffectsInquiryPage, "حركة الموظفين والغياب": MovementAbsencePage, "تسجيل التأخيرات": DelaysPage,
                    "تسجيل الانصراف والخروج": CheckoutPage, "إذن خروج وعودة": ExitReturnPage,
                    "أرصدة إجازات الموظفين": LeaveBalancesPage, "ورديات الموظفين": ShiftsPage,
                    "التقرير الشامل": ComprehensiveReportPage, "مراسلات الموظفين (QR)": PostalQRPage,

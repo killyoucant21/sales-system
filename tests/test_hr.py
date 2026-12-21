@@ -41,12 +41,28 @@ def test_salary_total_and_lock(freshdb):
 
 
 def test_third_shift_one_hour(freshdb):
+    # الوردية الثالثة = إضافي بالدورة التقويمية (1 → 30/31)
     eid = hr.save_employee({"code": "T002", "name": "ليلي", "form_emp": "كهرباء فينيسيا 1"})
     for d in range(5):
-        hr.set_effect(eid, dt.date(2026, 11, 25 + d), "حضور", shift="الوردية الثالثة")
-    r = hr.third_shift_report(2026, 12)  # 21 نوف - 20 ديس
+        hr.set_effect(eid, dt.date(2026, 12, 1 + d), "حضور", shift="الوردية الثالثة")
+    r = hr.third_shift_report(2026, 12)  # ديسمبر التقويمي 1 → 31
     row = [x for x in r["rows"] if x["code"] == "T002"][0]
     assert row["nights"] == 5 and row["hours"] == 5.0   # ساعة لكل ليلة
+
+
+def test_lateness_calc(freshdb):
+    from sales.models import EmployeeEffect
+    eid = hr.save_employee({"code": "T010", "name": "متأخر", "form_emp": "الإدارة"})
+    with db.session() as s:
+        s.add(EmployeeEffect(employee_id=eid, date=dt.date(2026, 12, 1), effect="حضور", shift="الوردية الأولى", log_in="08:10"))
+        s.add(EmployeeEffect(employee_id=eid, date=dt.date(2026, 12, 2), effect="حضور", shift="الوردية الأولى", log_in="07:40"))
+        s.commit()
+    hr.compute_lateness(2026, 12)
+    with db.session() as s:
+        from sqlalchemy import select
+        rows = {l.date: l.late_minutes for l in s.scalars(select(EmployeeEffect).where(EmployeeEffect.employee_id == eid)).all()}
+    assert rows[dt.date(2026, 12, 1)] == 25   # 8:10 - (7:30+15) = 25
+    assert rows[dt.date(2026, 12, 2)] == 0    # جوه السماح
 
 
 def test_card_swipe(freshdb):

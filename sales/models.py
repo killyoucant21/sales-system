@@ -582,6 +582,7 @@ class Employee(Base):
     status: Mapped[str] = mapped_column(String(14), default="active", index=True)   # active / suspended_temp / suspended_final
     status_note: Mapped[str] = mapped_column(String(200), default="")               # سبب الإيقاف/الاستقالة
     photo: Mapped[str] = mapped_column(String(250), default="")                     # مسار الصورة
+    managers_gate: Mapped[bool] = mapped_column(Boolean, default=False)            # مسجّل كمدير ببوابة المديرين
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 
 
@@ -595,6 +596,7 @@ class EmployeeEffect(Base):
     shift: Mapped[str] = mapped_column(String(30), default="")                    # الوردية
     late_minutes: Mapped[int] = mapped_column(Integer, default=0)                 # التأخير بالدقائق
     log_in: Mapped[str] = mapped_column(String(10), default="")                   # وقت الحضور (بصمة)
+    out_time: Mapped[str] = mapped_column(String(10), default="")                  # وقت الانصراف
     note: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[str] = mapped_column(String(60), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
@@ -737,3 +739,25 @@ class EmployeeExit(Base):
     kind: Mapped[str] = mapped_column(String(20), default="مهمة عمل")  # مهمة عمل / إذن شخصي / مرضي
     by_user: Mapped[str] = mapped_column(String(60), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class EmployeeShiftDay(Base):
+    """وردية موظف في يوم محدد (سجل يومي) — زي إدارة الورديات في النظام."""
+    __tablename__ = "employee_shift_days"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    shift: Mapped[str] = mapped_column(String(30), default="الوردية الأولى")
+    modified_by: Mapped[str] = mapped_column(String(60), default="")
+    modified_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, onupdate=dt.datetime.now)
+
+
+class EmployeeDocument(Base):
+    """مستند موظف (PDF): شهادة ميلاد، تخرج، جيش، كشف طبي…"""
+    __tablename__ = "employee_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    doc_type: Mapped[str] = mapped_column(String(80))       # نوع المستند
+    file_path: Mapped[str] = mapped_column(String(300))     # مسار الملف
+    note: Mapped[str] = mapped_column(String(200), default="")
+    uploaded_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
