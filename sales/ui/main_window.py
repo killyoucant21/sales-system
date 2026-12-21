@@ -20,6 +20,7 @@ from .profile_page import ProfilePage
 from .purchases_pages import (SuppliersRegisterPage, SuppliersAccountsPage, RawPurchasesPage, SparePurchasesPage,
                               OilPurchasesPage, PackPurchasesPage, MonthlyPurchasesPage, Form41Page)
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
+from .hr_pages import EmployeeDirectoryPage
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -290,6 +291,7 @@ NAV = [
                                    ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
+    ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
 ]
 
@@ -369,6 +371,7 @@ class MainWindow(QMainWindow):
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "مراجعة التصدير (المالية)": c("delivery_review"), "تصاريح مبيعات التصدير": c("export_sales"),
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
+                   "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "الرسائل والمحادثات": True, "الملف الشخصي": True, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
@@ -386,7 +389,8 @@ class MainWindow(QMainWindow):
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
-                   "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage}
+                   "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
+                   "دليل شؤون الموظفين": EmployeeDirectoryPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
         navw = QWidget(); navw.setStyleSheet("background:transparent"); nl = QVBoxLayout(navw); nl.setContentsMargins(0, 0, 0, 0); nl.setSpacing(2)
         sc = QScrollArea(); sc.setWidget(navw); sc.setWidgetResizable(True); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -397,9 +401,9 @@ class MainWindow(QMainWindow):
         HEAD_COLOR = {"المبيعات المحلية": ("#2563EB", "#93C5FD"), "المبيعات النقدية": ("#059669", "#6EE7B7"), "مبيعات التصدير": ("#0891B2", "#67E8F9"),
                       "المخازن": ("#D97706", "#FCD34D"), "مكتب الأمن": ("#DC2626", "#FCA5A5"),
                       "الإدارة المالية والحسابات": ("#CA8A04", "#FDE68A"), "الضرائب": ("#DB2777", "#F9A8D4"),
-                      "الإدارة": ("#7C3AED", "#C4B5FD")}
+                      "الإدارة": ("#7C3AED", "#C4B5FD"), "الشؤون الإدارية": ("#0E7490", "#67E8F9")}
         HEAD_ICON = {"المبيعات المحلية": "invoice", "المبيعات النقدية": "cash", "مبيعات التصدير": "globe", "المخازن": "box",
-                     "مكتب الأمن": "gate", "الإدارة المالية والحسابات": "coins", "الضرائب": "tax", "الإدارة": "settings"}
+                     "مكتب الأمن": "gate", "الإدارة المالية والحسابات": "coins", "الضرائب": "tax", "الإدارة": "settings", "الشؤون الإدارية": "users2"}
         for head, entries in NAV:
             shown = [e for e in entries if allowed.get(e[0]) and (len(e) == 2 or e[2].startswith("@") or allowed.get(e[2]))]
             if not shown: continue

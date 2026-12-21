@@ -554,3 +554,32 @@ class ChatMessage(Base):
     body: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
     read_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Employee(Base):
+    """موظف في الشركة — ماستر شؤون العاملين (التسكين). واحد لكل كود."""
+    __tablename__ = "employees"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), unique=True, index=True)          # كود الموظف
+    name: Mapped[str] = mapped_column(String(160), index=True)                      # الاسم
+    factory: Mapped[str] = mapped_column(String(60), default="", index=True)        # المصنع (فينيسيا 1/2/3)
+    form_emp: Mapped[str] = mapped_column(String(120), default="", index=True)      # القسم (الإدارة/المصنع)
+    sub_form_emp: Mapped[str] = mapped_column(String(160), default="", index=True)  # القسم الفرعي (المجموعة)
+    job: Mapped[str] = mapped_column(String(120), default="")                       # الوظيفة بالمصنع
+    hire_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)          # تاريخ التعيين
+    hire_date_old: Mapped[dt.date | None] = mapped_column(Date, nullable=True)      # تاريخ التعيين القديم
+    national_id: Mapped[str] = mapped_column(String(20), default="")                # الرقم القومي
+    insurance_no: Mapped[str] = mapped_column(String(20), default="")               # الرقم التأميني
+    insurance_job: Mapped[str] = mapped_column(String(160), default="")             # الوظيفة بالتأمينات
+    education: Mapped[str] = mapped_column(String(80), default="")                  # المؤهل الدراسي
+    marital: Mapped[str] = mapped_column(String(30), default="")                    # الحالة الاجتماعية
+    address: Mapped[str] = mapped_column(String(250), default="")                   # العنوان
+    box_no: Mapped[str] = mapped_column(String(20), default="")                     # رقم البوكس
+    phone: Mapped[str] = mapped_column(String(60), default="")                      # رقم التليفون
+    card_code: Mapped[str] = mapped_column(String(30), default="", index=True)      # كود الكارت (ZKTeco)
+    contract: Mapped[str] = mapped_column(String(10), default="عقد")                # عقد / بدون
+    shift: Mapped[str] = mapped_column(String(30), default="الوردية الأولى")        # الوردية الحالية
+    status: Mapped[str] = mapped_column(String(14), default="active", index=True)   # active / suspended_temp / suspended_final
+    status_note: Mapped[str] = mapped_column(String(200), default="")               # سبب الإيقاف/الاستقالة
+    photo: Mapped[str] = mapped_column(String(250), default="")                     # مسار الصورة
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
