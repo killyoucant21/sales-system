@@ -863,6 +863,45 @@ def sales_series(mode="سنوي"):
     return [(MONTHS_AR[i], r2(m[i])) for i in range(12)]
 
 
+def profit_series(year=None):
+    """[(الشهر, الإيراد, التكلفة, صافي الربح)] على مدار السنة — بعد المرتجعات."""
+    year = year or dt.date.today().year
+    rev = [0.0] * 12; cost = [0.0] * 12
+    with db.session() as s:
+        rows = s.execute(select(Invoice.date, Invoice.kind, InvoiceLine.qty, InvoiceLine.total, Item.cost)
+                         .join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id)
+                         .join(Item, Item.id == InvoiceLine.item_id, isouter=True)
+                         .where(Invoice.status == "نهائية", Invoice.currency != "USD",
+                                Invoice.date >= dt.date(year, 1, 1), Invoice.date <= dt.date(year, 12, 31))).all()
+    for d, kind, qty, total, c in rows:
+        sign = 1 if kind == "sale" else -1
+        rev[d.month - 1] += sign * (total or 0)
+        cost[d.month - 1] += sign * ((qty or 0) * (c or 0))
+    return [(MONTHS_AR[i], r2(rev[i]), r2(cost[i]), r2(rev[i] - cost[i])) for i in range(12)]
+
+
+def channel_breakdown(year=None):
+    """توزيع المبيعات على القنوات: محلي آجل / نقدي / تصدير (بالجنيه، التصدير محوّل تقريبيًا بالدولار المسجّل)."""
+    year = year or dt.date.today().year
+    local_credit = local_cash = export = 0.0
+    with db.session() as s:
+        rows = s.execute(select(Invoice.kind, Invoice.total, Invoice.currency, Invoice.payment).where(
+            Invoice.status == "نهائية", Invoice.date >= dt.date(year, 1, 1), Invoice.date <= dt.date(year, 12, 31))).all()
+    for kind, total, cur, pay in rows:
+        v = (total or 0) * (1 if kind == "sale" else -1)
+        if cur == "USD": export += v
+        elif (pay or "") == "نقدي": local_cash += v
+        else: local_credit += v
+    return [("محلي آجل", r2(local_credit)), ("نقدي", r2(local_cash)), ("تصدير (دولار)", r2(export))]
+
+
+def profit_totals(year=None):
+    ps = profit_series(year)
+    rev = sum(p[1] for p in ps); cost = sum(p[2] for p in ps); profit = rev - cost
+    margin = (profit / rev * 100) if rev else 0
+    return dict(revenue=r2(rev), cost=r2(cost), profit=r2(profit), margin=round(margin, 1))
+
+
 def top_items(n=5, since=None):
     since = since or dt.date.today().replace(month=1, day=1)
     with db.session() as s:
