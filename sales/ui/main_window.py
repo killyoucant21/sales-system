@@ -12,7 +12,8 @@ from .items_page import ItemsPage, ItemsGs1Page
 from .customers_page import CustomersPage
 from .invoices_page import InvoicesPage, InvoiceEditor
 from .collections_page import CollectionsPage
-from .finance_pages import ChecksPage, ExpensesPage, CashboxPage
+from .finance_pages import (ChecksPage, ExpensesPage, CashboxPage, CashInPage, CashOutPage, BankReceiptsPage,
+                            CreditCashPage, CustomerStatementPage, CustomerWithdrawalsPage, PurchasesJournalPage)
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
@@ -223,8 +224,11 @@ NAV = [
                           ("اعتماد تصاريح البيع المحلي", "approve"), ("إذون تسليم مبيعات محلي", "truck"), ("إصدار إذن التسليم والفاتورة", "invoice"),
                           ("إذون تسليم محلي (الأرشيف)", "archive"),
                           ("استعلام منصرف الأصناف بإذون", "search"), ("مراجعة إذون تسليم المبيعات آجل", "review"),
-                          ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return"), ("التحصيل من العملاء", "cash")]),
-    ("الخزنة والمصروفات", [("الخزنة", "wallet"), ("المصروفات", "coins"), ("الشيكات", "wallet")]),
+                          ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return")]),
+    ("الإدارة المالية والحسابات", [("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
+                                   ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("كشف حساب العملاء", "report"),
+                                   ("حساب مسحوبات العملاء", "users2"), ("وارد الصندوق - عملاء آجل", "coins"),
+                                   ("يوميات المشتريات والموردين", "truck"), ("التحصيل من العملاء", "cash"), ("المصروفات", "coins")]),
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
                           ("إصدار إذن التسليم والفاتورة نقدي", "invoice"), ("مراجعة وفوترة النقدي", "review")]),
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
@@ -267,7 +271,11 @@ class MainWindow(QMainWindow):
                    "إذون تسليم مبيعات محلي": c("warehouse_issue"), "إذون تسليم محلي (الأرشيف)": c("inv_view", "reports"),
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok, "التحصيل من العملاء": c("collections", "collections_cancel", "reports"),
-                   "الخزنة": c("cashbox", "reports"), "المصروفات": c("expenses", "reports"), "الشيكات": c("checks", "collections", "reports"),
+                   "وارد الصندوق": c("cashbox", "reports"), "صادر الصندوق": c("cashbox", "expenses", "reports"), "يومية حركة الخزينة": c("cashbox", "reports"),
+                   "وارد الشيكات (أوراق القبض)": c("checks", "collections", "reports"), "المقبوضات البنكية": c("collections", "reports"),
+                   "كشف حساب العملاء": c("collections", "reports", "inv_view"), "حساب مسحوبات العملاء": c("collections", "reports"),
+                   "وارد الصندوق - عملاء آجل": c("cashbox", "collections", "reports"), "يوميات المشتريات والموردين": c("reports", "settings"),
+                   "المصروفات": c("expenses", "reports"),
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
                    "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
@@ -280,7 +288,10 @@ class MainWindow(QMainWindow):
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
-                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "الخزنة": CashboxPage, "المصروفات": ExpensesPage, "الشيكات": ChecksPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
+                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CashInPage, "صادر الصندوق": CashOutPage, "يومية حركة الخزينة": CashboxPage,
+                   "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "كشف حساب العملاء": CustomerStatementPage,
+                   "حساب مسحوبات العملاء": CustomerWithdrawalsPage, "وارد الصندوق - عملاء آجل": CreditCashPage,
+                   "يوميات المشتريات والموردين": PurchasesJournalPage, "المصروفات": ExpensesPage, "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,

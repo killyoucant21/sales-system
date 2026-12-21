@@ -352,6 +352,69 @@ class ImportLog(Base):
     note: Mapped[str] = mapped_column(String(400), default="")
 
 
+class Supplier(Base):
+    __tablename__ = "suppliers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    tax_id: Mapped[str] = mapped_column(String(30), default="")
+    address: Mapped[str] = mapped_column(String(200), default="")
+    opening: Mapped[float] = mapped_column(Float, default=0)                        # رصيد افتتاحي (علينا للمورد)
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class Purchase(Base):
+    """فاتورة مشتريات من مورد — بتزوّد المخزن ورصيد المورد"""
+    __tablename__ = "purchases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # PU-1
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    warehouse_id: Mapped[int | None] = mapped_column(ForeignKey("warehouses.id"), nullable=True)
+    ref: Mapped[str] = mapped_column(String(60), default="")                        # رقم فاتورة المورد
+    total: Mapped[float] = mapped_column(Float, default=0)
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="مسجلة", index=True)
+    cancel_reason: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    supplier: Mapped[Supplier] = relationship()
+    lines: Mapped[list["PurchaseLine"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+
+class PurchaseLine(Base):
+    __tablename__ = "purchase_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
+    code: Mapped[str] = mapped_column(String(40), default="")
+    description: Mapped[str] = mapped_column(String(200), default="")
+    boxes: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    unit_cost: Mapped[float] = mapped_column(Float, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0)
+
+
+class SupplierPayment(Base):
+    """دفعة لمورد — بتقلّل رصيده، ولو نقدي بتخصم من الخزنة"""
+    __tablename__ = "supplier_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # SP-1
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    method: Mapped[str] = mapped_column(String(20), default="نقدي")                # نقدي / بنك / شيك
+    ref: Mapped[str] = mapped_column(String(60), default="")
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)
+    cancel_reason: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    supplier: Mapped[Supplier] = relationship()
+
+
 class Expense(Base):
     """مصروفات الشركة — بتخصم من الخزنة لو نقدي"""
     __tablename__ = "expenses"

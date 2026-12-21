@@ -145,3 +145,53 @@ def cash_ledger(d1, d2) -> list[dict]:
     bal = cash_balance(d1 - dt.timedelta(days=1)); out = [dict(date=d1, ref="", desc="رصيد أول المدة", vin=0.0, vout=0.0, bal=bal)]
     for r in rows: bal += r["vin"] - r["vout"]; r["bal"] = round(bal, 2); out.append(r)
     return out
+
+
+# ----------------------------------------------------------------- قوائم عرض (وارد/صادر/بنكي)
+def _pay_rows(methods, d1, d2, q):
+    with db.session() as s:
+        st = select(Payment).options(selectinload(Payment.customer)).where(Payment.status == "مسجل", Payment.method.in_(methods)).order_by(Payment.date.desc(), Payment.id.desc())
+        if d1: st = st.where(Payment.date >= d1)
+        if d2: st = st.where(Payment.date <= d2)
+        if q:
+            like = f"%{q}%"; st = st.join(Customer).where(or_(Payment.number.like(like), Payment.ref.like(like), Customer.name.like(like)))
+        return [dict(id=p.id, number=p.number, date=p.date, party=p.customer.name, amount=p.amount, method=p.method, ref=p.ref, bank=p.bank, notes=p.notes) for p in s.scalars(st.limit(5000))]
+
+
+def cash_receipts(d1=None, d2=None, q=""):
+    """وارد الصندوق: تحصيل نقدي من العملاء + إضافات كاش يدوية"""
+    rows = [dict(r, source="تحصيل عميل") for r in _pay_rows(["نقدي"], d1, d2, q)]
+    with db.session() as s:
+        st = select(CashMove).where(CashMove.status == "مسجل", CashMove.direction == "وارد").order_by(CashMove.date.desc(), CashMove.id.desc())
+        if d1: st = st.where(CashMove.date >= d1)
+        if d2: st = st.where(CashMove.date <= d2)
+        if q: st = st.where(or_(CashMove.number.like(f"%{q}%"), CashMove.reason.like(f"%{q}%")))
+        rows += [dict(id="C" + str(m.id), number=m.number, date=m.date, party=m.reason, amount=m.amount, method="كاش", ref=m.ref, source="إضافة كاش", notes="") for m in s.scalars(st)]
+    return sorted(rows, key=lambda r: r["date"], reverse=True)
+
+
+def cash_payments(d1=None, d2=None, q=""):
+    """صادر الصندوق: مصروفات نقدي + سحب/إيداع بنك"""
+    rows = []
+    for e in expenses_list(d1, d2, q):
+        if e["status"] == "مسجل" and e["method"] == "نقدي":
+            rows.append(dict(id="E" + str(e["id"]), number=e["number"], date=e["date"], party=e["category"], amount=e["amount"], source="مصروف", ref=e["ref"], notes=e["notes"]))
+    with db.session() as s:
+        st = select(CashMove).where(CashMove.status == "مسجل", CashMove.direction == "منصرف").order_by(CashMove.date.desc())
+        if d1: st = st.where(CashMove.date >= d1)
+        if d2: st = st.where(CashMove.date <= d2)
+        if q: st = st.where(or_(CashMove.number.like(f"%{q}%"), CashMove.reason.like(f"%{q}%")))
+        rows += [dict(id="C" + str(m.id), number=m.number, date=m.date, party=m.reason, amount=m.amount, source="سحب/إيداع بنك", ref=m.ref, notes="") for m in s.scalars(st)]
+    return sorted(rows, key=lambda r: r["date"], reverse=True)
+
+
+def bank_receipts(d1=None, d2=None, q=""):
+    """المقبوضات البنكية: تحويل / إيداع بنكي"""
+    return _pay_rows(["تحويل بنكي", "إيداع بنكي"], d1, d2, q)
+
+
+def credit_cash_receipts(d1=None, d2=None, q=""):
+    """وارد الصندوق - عملاء آجل: التحصيل النقدي من العملاء (بيقلّل مديونيتهم)"""
+    with db.session() as s:
+        agents = {c.id for c in s.scalars(select(Customer).where(Customer.kind != "export"))}
+    return [r for r in _pay_rows(["نقدي"], d1, d2, q)]

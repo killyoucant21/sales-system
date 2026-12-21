@@ -173,3 +173,112 @@ class CashboxPage(QWidget):
         try: fin.add_cash(direction, amt, reason, self.user.username)
         except ValueError as e: theme.warn(self, str(e)); return
         theme.info(self, "اتسجلت ✓", "تم"); self.reload()
+
+
+# ===================================================================== قوائم عرض بسيطة (وارد/صادر/بنكي)
+class _MoneyView(QWidget):
+    TITLE = ""; SUB = ""; COLOR = "#0F766E"; GETTER = None; COLS = []; KPI = None
+
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        v.addWidget(cw.banner(self.TITLE, self.SUB, [theme.btn("تحديث", "", self.reload)], self.COLOR))
+        self.k = cw.Kpis(3); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث…", self.reload); b.addWidget(self.q, 1)
+        self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
+        b2 = QHBoxLayout(); b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
+        b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
+        b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, self.TITLE, ""))); v.addLayout(b2)
+        self.t = cw.table([c[0] for c in self.COLS], [c[2] for c in self.COLS], multi=False); v.addWidget(self.t, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        d1, d2 = self.dr.range()
+        self.rows = type(self).GETTER(d1, d2, self.q.text())
+        cw.fill(self.t, [dict(r, _i=i) for i, r in enumerate(self.rows)], [(c[1], c[3]) for c in self.COLS], id_key="_i")
+        tot = sum(r.get("amount", 0) for r in self.rows)
+        self.k.set([("الإجمالي", f"{tot:,.2f}", self.COLOR), ("عدد الحركات", len(self.rows), theme.PRIMARY), ("", "", theme.MUTED)])
+        self.sum.setText(f"{len(self.rows)} حركة — {tot:,.2f} ج.م")
+
+
+class CashInPage(_MoneyView):
+    TITLE = "وارد الصندوق"; SUB = "المقبوضات النقدي: تحصيل العملاء النقدي + إضافات الكاش"; COLOR = GREEN
+    GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).cash_receipts(d1, d2, q))
+    COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("البيان", "party", 320, "r"),
+            ("النوع", "source", 120, ""), ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
+
+
+class CashOutPage(_MoneyView):
+    TITLE = "صادر الصندوق"; SUB = "المدفوعات النقدي: المصروفات النقدي + السحب/الإيداع في البنك"; COLOR = RED
+    GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).cash_payments(d1, d2, q))
+    COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("البيان", "party", 320, "r"),
+            ("النوع", "source", 120, ""), ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
+
+
+class BankReceiptsPage(_MoneyView):
+    TITLE = "المقبوضات البنكية"; SUB = "تحصيل العملاء بتحويل أو إيداع بنكي (مش بيدخل الخزنة النقدي)"; COLOR = theme.PRIMARY
+    GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).bank_receipts(d1, d2, q))
+    COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 300, "r"),
+            ("البنك", "bank", 160, ""), ("مرجع التحويل", "ref", 130, ""), ("المبلغ", "amount", 130, "m")]
+
+
+class CreditCashPage(_MoneyView):
+    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"
+    GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).credit_cash_receipts(d1, d2, q))
+    COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 340, "r"),
+            ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
+
+
+class PlaceholderPage(QWidget):
+    """مكان جاهز لتاب لسه هنتفق على شغله"""
+    TITLE = ""; NOTE = "الشاشة دي اتحطت كمكان جاهز — قوللي تشتغل إزاي وأعملها."
+
+    def __init__(self, user):
+        super().__init__(); v = cw.page_layout(self)
+        v.addWidget(cw.banner(self.TITLE, "تحت الإنشاء", [], "#64748B"))
+        lbl = theme.h2("🚧 " + self.TITLE); lbl.setAlignment(Qt.AlignCenter); v.addStretch(); v.addWidget(lbl)
+        n = theme.hint(self.NOTE); n.setAlignment(Qt.AlignCenter); v.addWidget(n); v.addStretch()
+
+    def refresh(self): pass
+
+
+class CustomerWithdrawalsPage(PlaceholderPage):
+    TITLE = "حساب مسحوبات العملاء"
+
+
+class PurchasesJournalPage(PlaceholderPage):
+    TITLE = "يوميات المشتريات والموردين"
+
+
+# كشف حساب العملاء — اختصار لتقرير كشف الحساب
+class CustomerStatementPage(QWidget):
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        v.addWidget(cw.banner("كشف حساب العملاء", "اختار العميل وشوف فواتيره ومرتجعاته وتحصيلاته والرصيد", [], "#1D4ED8"))
+        from PySide6.QtWidgets import QComboBox
+        from sqlalchemy import select as _sel
+        from ..models import Customer
+        b = QHBoxLayout(); self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setMinimumHeight(34); self.cust.setMinimumWidth(320)
+        with __import__("sales.db", fromlist=["x"]).session() as s:
+            for c in s.scalars(_sel(Customer).where(Customer.active == True).order_by(Customer.name)):  # noqa
+                self.cust.addItem(c.name + (f" — {c.old_code}" if c.old_code else ""), c.id)
+        self.cust.setCurrentIndex(-1); self.cust.lineEdit().setPlaceholderText("اكتب اسم العميل…")
+        b.addWidget(QLabel("العميل")); b.addWidget(self.cust); self.dr = cw.DateRange(90, on_change=self.reload); b.addWidget(self.dr)
+        b.addWidget(theme.btn("عرض", "primary", self.reload)); b.addStretch()
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كشف الحساب")))
+        b.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "كشف حساب العميل", self.cust.currentText()))); v.addLayout(b)
+        self.cust.currentIndexChanged.connect(self.reload)
+        self.t = cw.table(["التاريخ", "المستند", "البيان", "مدين", "دائن", "الرصيد"], (110, 100, 300, 120, 120, 130), multi=False)
+        v.addWidget(self.t, 1); self.lbl = theme.hint(""); v.addWidget(self.lbl)
+
+    def refresh(self): pass
+
+    def reload(self, *_):
+        cid = self.cust.currentData()
+        if not cid: return
+        d1, d2 = self.dr.range(); d1 = d1 or dt.date.today().replace(month=1, day=1); d2 = d2 or dt.date.today()
+        try: head, rows, tot = sv.report("كشف حساب عميل", d1, d2, item_code=self.cust.currentData() and self.cust.currentText().split(" — ")[0])
+        except Exception as e: theme.warn(self, str(e)); return
+        data = [dict(a=r[0], b=r[1], c=r[2], d=r[3], e=r[4], f=r[5], _i=i) for i, r in enumerate(rows)]
+        cw.fill(self.t, data, [("a", ""), ("b", ""), ("c", "r"), ("d", "m"), ("e", "m"), ("f", "m")], id_key="_i")
+        self.lbl.setText(f"الرصيد النهائي: {tot[5]}")
