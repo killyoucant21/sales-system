@@ -467,9 +467,12 @@ class MainWindow(QMainWindow):
         # ---- اتعمل بواسطة
         line = QFrame(); line.setFixedHeight(1); line.setStyleSheet("background:#1E3A5F"); sl.addWidget(line); sl.addSpacing(6)
         dv = QHBoxLayout(); ph = QLabel(); ph.setPixmap(theme.round_pixmap(db.resource("assets", "me_round.png"), 34)); dv.addWidget(ph)
-        dl = QVBoxLayout(); dl.setSpacing(0); d1 = QLabel("البرنامج اتعمل بواسطة"); d1.setStyleSheet("color:#64748B;font-size:8.5pt")
+        dl = QVBoxLayout(); dl.setSpacing(0); d1 = QLabel("تطوير وملكية"); d1.setStyleSheet("color:#64748B;font-size:8.5pt")
         d2 = QLabel(DEV_NAME); d2.setStyleSheet("color:#E2E8F0;font-weight:bold;font-size:9.5pt"); dl.addWidget(d1); dl.addWidget(d2)
         dv.addLayout(dl, 1); ver = QLabel(f"v{APP_VERSION}"); ver.setStyleSheet("color:#475569;font-size:8.5pt"); dv.addWidget(ver); sl.addLayout(dv)
+        from .. import COPYRIGHT
+        cp = QLabel(COPYRIGHT); cp.setAlignment(Qt.AlignCenter); cp.setWordWrap(True)
+        cp.setStyleSheet("color:#475569;font-size:8pt;margin-top:4px"); sl.addWidget(cp)
 
         self.buttons["الرئيسية"].setChecked(True); self.update_eta()
         self._alert_total = None; self.refresh_alerts()

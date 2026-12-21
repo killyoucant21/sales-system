@@ -25,9 +25,11 @@ class LoginDialog(QDialog):
         s = QLabel("فواتير · مرتجعات · مخزون · تقارير · ربط مع مصلحة الضرائب"); s.setStyleSheet("color:#94A3B8"); s.setAlignment(Qt.AlignCenter); s.setWordWrap(True); b.addWidget(s)
         b.addStretch()
         dv = QHBoxLayout(); ph = QLabel(); ph.setPixmap(theme.round_pixmap(db.resource("assets", "me_round.png"), 52)); dv.addWidget(ph)
-        dl = QVBoxLayout(); dl.setSpacing(0); a = QLabel("البرنامج اتعمل بواسطة"); a.setStyleSheet("color:#94A3B8;font-size:9pt")
+        dl = QVBoxLayout(); dl.setSpacing(0); a = QLabel("تطوير وملكية"); a.setStyleSheet("color:#94A3B8;font-size:9pt")
         n = QLabel(DEV_NAME); n.setStyleSheet("color:white;font-weight:bold;font-size:11pt"); dl.addWidget(a); dl.addWidget(n)
         dv.addLayout(dl, 1); v = QLabel(f"v{APP_VERSION}"); v.setStyleSheet("color:#475569"); dv.addWidget(v); b.addLayout(dv)
+        from .. import COPYRIGHT
+        cp = QLabel(COPYRIGHT); cp.setAlignment(Qt.AlignCenter); cp.setStyleSheet("color:#64748B;font-size:8.5pt;margin-top:6px"); b.addWidget(cp)
         h.addWidget(brand)
 
         # ---- الفورم

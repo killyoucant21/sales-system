@@ -221,6 +221,23 @@ class SettingsPage(QWidget):
                                 "الوسيط بيتفتح من اختصار «وسيط التوقيع» على سطح المكتب، أو من هنا لو التوكن في الجهاز ده."))
         h4 = QHBoxLayout(); h4.addWidget(theme.btn("فتح وسيط التوقيع على الجهاز ده", "green", self.open_agent)); h4.addStretch(); f4.addLayout(h4)
         v.addWidget(g4)
+        # ===== حول البرنامج + حقوق الملكية =====
+        from .. import OWNER, OWNER_EN, APP_NAME, APP_NAME_AR, APP_VERSION, COPYRIGHT, COPYRIGHT_EN, NOTICE
+        gca = QGroupBox("حول البرنامج"); fca = QVBoxLayout(gca)
+        about = QLabel(
+            f"<div style='text-align:center'>"
+            f"<div style='font-size:15pt;font-weight:bold;color:#7A1026'>{APP_NAME_AR}</div>"
+            f"<div style='font-size:10pt;color:#D4A017;font-weight:bold'>Ceramica Venezia — ERP</div>"
+            f"<div style='margin-top:4px;color:#64748b'>الإصدار {APP_VERSION}</div>"
+            f"<div style='margin-top:10px;font-size:11pt'>تطوير وملكية: <b>{OWNER}</b> — {OWNER_EN}</div>"
+            f"<div style='margin-top:6px;font-weight:bold'>{COPYRIGHT}</div>"
+            f"<div style='color:#64748b'>{COPYRIGHT_EN}</div>"
+            f"</div>")
+        about.setWordWrap(True); about.setTextFormat(Qt.RichText); fca.addWidget(about)
+        note = QLabel(NOTICE); note.setWordWrap(True)
+        note.setStyleSheet("color:#64748b;font-size:9pt;background:#fdf6e9;border:1px solid #e8d9b5;border-radius:6px;padding:8px")
+        fca.addWidget(note)
+        v.addWidget(gca)
         if user.is_admin:
             from .. import import_guard as ig
             g5 = QGroupBox("باسورد استيراد الإكسل (الأدمن بس)"); f5 = QVBoxLayout(g5)

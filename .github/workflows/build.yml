@@ -41,7 +41,7 @@ jobs:
       - name: Build EXE
         run: >
           python -m PyInstaller --noconfirm --clean --onedir --windowed
-          --name VeneziaSales --icon assets\app.ico --add-data "assets;assets"
+          --name VeneziaSales --icon assets\app.ico --version-file installer\version_info.txt --add-data "assets;assets"
           --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc
           --hidden-import sqlalchemy.dialects.sqlite.pysqlite
           --paths eta_legacy --collect-submodules eta --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt --hidden-import msoffcrypto --collect-submodules msoffcrypto --collect-submodules pdfplumber --collect-submodules pdfminer --hidden-import bidi.algorithm

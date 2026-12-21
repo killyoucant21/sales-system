@@ -1,3 +1,9 @@
+# -*- coding: utf-8 -*-
+# ============================================================
+#  سيراميكا فينيسيا — Ceramica Venezia ERP
+#  © 2026 محمد حازم نوار (Mohamed Hazem Nawar) — جميع الحقوق محفوظة
+#  All rights reserved. Proprietary software — see LICENSE.
+# ============================================================
 import sys, os, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PySide6.QtCore import Qt, QTimer
