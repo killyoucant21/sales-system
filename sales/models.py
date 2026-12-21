@@ -583,3 +583,157 @@ class Employee(Base):
     status_note: Mapped[str] = mapped_column(String(200), default="")               # سبب الإيقاف/الاستقالة
     photo: Mapped[str] = mapped_column(String(250), default="")                     # مسار الصورة
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class EmployeeEffect(Base):
+    """سجل مؤثر يومي لموظف (hr_emp_log): حضور/غياب/سنوي/عارضة/تأخير… بيغذّي المرتب."""
+    __tablename__ = "employee_effects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    effect: Mapped[str] = mapped_column(String(30), default="حضور", index=True)  # نوع المؤثر
+    shift: Mapped[str] = mapped_column(String(30), default="")                    # الوردية
+    late_minutes: Mapped[int] = mapped_column(Integer, default=0)                 # التأخير بالدقائق
+    log_in: Mapped[str] = mapped_column(String(10), default="")                   # وقت الحضور (بصمة)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class EmployeeBalance(Base):
+    """أرصدة إجازات الموظف السنوية (بتتجدد كل سنة)."""
+    __tablename__ = "employee_balances"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True, unique=True)
+    annual_total: Mapped[float] = mapped_column(Float, default=0)     # الرصيد السنوي
+    casual_total: Mapped[float] = mapped_column(Float, default=0)     # الرصيد العارض
+    year: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, onupdate=dt.datetime.now)
+
+
+class EmployeeSalary(Base):
+    """مرتب الموظف — سرّي، يظهر في قسم الاستحقاقات فقط.
+    الإجمالي = الشامل + الأداء + الأرباح + التميز. الشهري لوحده (مش داخل الإجمالي)."""
+    __tablename__ = "employee_salaries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), unique=True, index=True)
+    shamel: Mapped[float] = mapped_column(Float, default=0)        # الشامل
+    adaa: Mapped[float] = mapped_column(Float, default=0)          # الأداء
+    arbah: Mapped[float] = mapped_column(Float, default=0)         # الأرباح
+    tamayoz: Mapped[float] = mapped_column(Float, default=0)       # التميز
+    shahri: Mapped[float] = mapped_column(Float, default=0)        # الشهري (منفصل)
+    tamayoz1: Mapped[float] = mapped_column(Float, default=0)
+    tamayoz2: Mapped[float] = mapped_column(Float, default=0)
+    tamayoz3: Mapped[float] = mapped_column(Float, default=0)
+    tamayoz20: Mapped[float] = mapped_column(Float, default=0)
+    locked: Mapped[bool] = mapped_column(Boolean, default=True)    # متقفل بعد أول حفظ
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, onupdate=dt.datetime.now)
+
+    @property
+    def total(self) -> float:
+        return (self.shamel or 0) + (self.adaa or 0) + (self.arbah or 0) + (self.tamayoz or 0)
+
+
+class SalaryEditLog(Base):
+    """سجل أي تعديل على المرتب — ينبّه المدير (الاستحقاقات)."""
+    __tablename__ = "salary_edit_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
+    emp_code: Mapped[str] = mapped_column(String(20), default="")
+    emp_name: Mapped[str] = mapped_column(String(160), default="")
+    field: Mapped[str] = mapped_column(String(30), default="")
+    old_value: Mapped[float] = mapped_column(Float, default=0)
+    new_value: Mapped[float] = mapped_column(Float, default=0)
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+    seen: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+
+
+class SalaryEditPermit(Base):
+    """تصريح تعديل مرتب — يطلبه مُدخِل البيانات، يعتمده المدير من الاستحقاقات."""
+    __tablename__ = "salary_edit_permits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
+    emp_code: Mapped[str] = mapped_column(String(20), default="")
+    requested_by: Mapped[str] = mapped_column(String(60), default="")
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(14), default="pending", index=True)  # pending/approved/used/rejected
+    approved_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+    approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class CardSwipe(Base):
+    """ضربة كارت من محطة حضور (USB) — تتسجّل في القاعدة المشتركة."""
+    __tablename__ = "card_swipes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    card_code: Mapped[str] = mapped_column(String(30), index=True)
+    employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True, index=True)
+    station: Mapped[str] = mapped_column(String(40), default="", index=True)
+    shift: Mapped[str] = mapped_column(String(30), default="")
+    kind: Mapped[str] = mapped_column(String(10), default="حضور")
+    swipe_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+
+
+class Station(Base):
+    """محطة حضور (مكنة QR) — كود بيحدّد مكانها (مصنع/مشترك)، يتغيّر في أي وقت."""
+    __tablename__ = "stations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    factory: Mapped[str] = mapped_column(String(60), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ITCustody(Base):
+    """عهدة تكنولوجيا المعلومات المسلّمة لموظف."""
+    __tablename__ = "it_custody"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
+    item: Mapped[str] = mapped_column(String(120))
+    serial: Mapped[str] = mapped_column(String(80), default="")
+    qty: Mapped[int] = mapped_column(Integer, default=1)
+    given_at: Mapped[dt.date] = mapped_column(Date, default=dt.date.today)
+    returned_at: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(14), default="مسلّمة", index=True)
+
+
+class ClinicVisit(Base):
+    """زيارة عيادة / خدمة طبية لموظف."""
+    __tablename__ = "clinic_visits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    complaint: Mapped[str] = mapped_column(String(200), default="")
+    diagnosis: Mapped[str] = mapped_column(String(200), default="")
+    treatment: Mapped[str] = mapped_column(String(200), default="")
+    rest_days: Mapped[int] = mapped_column(Integer, default=0)
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+
+
+class PostalLetter(Base):
+    """مراسلة/خطاب بريد لموظف — بكود QR."""
+    __tablename__ = "postal_letters"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    to_name: Mapped[str] = mapped_column(String(160))
+    governorate: Mapped[str] = mapped_column(String(60), default="")
+    gov_no: Mapped[str] = mapped_column(String(10), default="")
+    address: Mapped[str] = mapped_column(String(250), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class EmployeeExit(Base):
+    """إذن خروج وعودة أثناء الوردية."""
+    __tablename__ = "employee_exits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    reason: Mapped[str] = mapped_column(String(120), default="")       # سبب الخروج
+    out_time: Mapped[str] = mapped_column(String(10), default="")
+    back_time: Mapped[str] = mapped_column(String(10), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="مهمة عمل")  # مهمة عمل / إذن شخصي / مرضي
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)

@@ -20,7 +20,10 @@ from .profile_page import ProfilePage
 from .purchases_pages import (SuppliersRegisterPage, SuppliersAccountsPage, RawPurchasesPage, SparePurchasesPage,
                               OilPurchasesPage, PackPurchasesPage, MonthlyPurchasesPage, Form41Page)
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage
-from .hr_pages import EmployeeDirectoryPage
+from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKioskPage, EmployeeEffectsPage,
+                       EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
+                       ExitReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
+                       ITCustodyPage, ClinicPage, EntitlementsPage)
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -291,7 +294,12 @@ NAV = [
                                    ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
-    ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2")]),
+    ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
+                        ("مؤثرات الموظفين", "report"), ("تسجيل المؤثرات والجزاءات", "edit"), ("إحصائيات المؤثرات", "report"),
+                        ("استعلام المؤثرات", "eye"), ("تسجيل التأخيرات", "hourglass"), ("تسجيل الانصراف والخروج", "gate"),
+                        ("إذن خروج وعودة", "logout"), ("أرصدة إجازات الموظفين", "plane"), ("ورديات الموظفين", "settings"),
+                        ("التقرير الشامل", "report"), ("مراسلات الموظفين (QR)", "send"), ("عهد تكنولوجيا المعلومات", "box"),
+                        ("العيادة والخدمات الطبية", "plus"), ("الاستحقاقات", "coins")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
 ]
 
@@ -372,6 +380,14 @@ class MainWindow(QMainWindow):
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
+                   "تسجيل كروت الموظفين": c("hr", "settings"), "محطة الحضور (الكارت)": c("hr", "security_gate", "settings"),
+                   "مؤثرات الموظفين": c("hr", "reports", "settings"), "تسجيل المؤثرات والجزاءات": c("hr", "settings"),
+                   "إحصائيات المؤثرات": c("hr", "reports", "settings"), "استعلام المؤثرات": c("hr", "reports", "settings"),
+                   "تسجيل التأخيرات": c("hr", "settings"), "تسجيل الانصراف والخروج": c("hr", "security_gate", "settings"),
+                   "إذن خروج وعودة": c("hr", "settings"), "أرصدة إجازات الموظفين": c("hr", "reports", "settings"),
+                   "ورديات الموظفين": c("hr", "settings"), "التقرير الشامل": c("hr", "reports", "settings"),
+                   "مراسلات الموظفين (QR)": c("hr", "settings"), "عهد تكنولوجيا المعلومات": c("hr", "settings"),
+                   "العيادة والخدمات الطبية": c("hr", "settings"), "الاستحقاقات": c("settings"),
                    "الفواتير الإلكترونية": inv_ok, "لوحة المدير": sv.can(user, "reports") or user.is_admin, "الرسائل والمحادثات": True, "الملف الشخصي": True, "التقارير": sv.can(user, "reports") or inv_ok, "حسابات الضرائب": sv.can(user, "settings"),
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
@@ -390,7 +406,15 @@ class MainWindow(QMainWindow):
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
-                   "دليل شؤون الموظفين": EmployeeDirectoryPage}
+                   "دليل شؤون الموظفين": EmployeeDirectoryPage, "تسجيل كروت الموظفين": CardRegistrationPage,
+                   "محطة الحضور (الكارت)": AttendanceKioskPage, "مؤثرات الموظفين": EmployeeEffectsPage,
+                   "تسجيل المؤثرات والجزاءات": EffectsRegisterPage, "إحصائيات المؤثرات": EffectsStatsPage,
+                   "استعلام المؤثرات": EffectsInquiryPage, "تسجيل التأخيرات": DelaysPage,
+                   "تسجيل الانصراف والخروج": CheckoutPage, "إذن خروج وعودة": ExitReturnPage,
+                   "أرصدة إجازات الموظفين": LeaveBalancesPage, "ورديات الموظفين": ShiftsPage,
+                   "التقرير الشامل": ComprehensiveReportPage, "مراسلات الموظفين (QR)": PostalQRPage,
+                   "عهد تكنولوجيا المعلومات": ITCustodyPage, "العيادة والخدمات الطبية": ClinicPage,
+                   "الاستحقاقات": EntitlementsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
         navw = QWidget(); navw.setStyleSheet("background:transparent"); nl = QVBoxLayout(navw); nl.setContentsMargins(0, 0, 0, 0); nl.setSpacing(2)
         sc = QScrollArea(); sc.setWidget(navw); sc.setWidgetResizable(True); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
