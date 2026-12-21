@@ -10,7 +10,7 @@ from urllib.parse import quote_plus
 DEFAULT = {
     "backend": "",              # "sqlite" أو "mssql" — فاضي = لسه ماتحددش (أول تشغيل)
     "server": "",
-    "database": "SalesDB",
+    "database": "VeneziaERP",
     "auth": "windows",          # "windows" أو "sql"
     "username": "",
     "password_enc": "",
