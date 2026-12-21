@@ -1127,6 +1127,18 @@ def shift_days(d1, d2, factory=None, shift=None, search=None, limit=800):
         return rows
 
 
+def update_shift_day(sd_id, new_shift, user=""):
+    """تعديل وردية سجل واحد (تغيير وردية عامل في يوم) + تحديث آخر تعديل."""
+    from .models import EmployeeShiftDay
+    with db.session() as s:
+        sd = s.get(EmployeeShiftDay, sd_id)
+        if not sd:
+            return False
+        sd.shift = new_shift; sd.modified_by = user; sd.modified_at = dt.datetime.now()
+        s.commit()
+        return True
+
+
 def add_shift_day(emp_id, date, shift, user=""):
     from .models import EmployeeShiftDay
     with db.session() as s:
@@ -1401,3 +1413,95 @@ def missing_cards_count(only_active=True):
         if only_active:
             q = q.where(Employee.status == "active")
         return s.scalar(q) or 0
+
+
+# ====== صحيفة الإجازات ومطابقة الرصيد ======
+DEFAULT_ANNUAL = 30.0   # الرصيد السنوي الافتراضي
+DEFAULT_CASUAL = 7.0    # الرصيد العارض الافتراضي
+LEAVE_TYPES = {"يوم سنوي": "annual", "نصف يوم سنوي": "annual", "عارضة": "casual",
+               "مرضى": "sick", "إصابة": "injury", "بدون أجر": "unpaid", "نصف يوم بدون أجر": "unpaid"}
+
+
+def _ar_day(d):
+    return AR_DAYS[d.weekday()]
+
+
+def leave_sheet(emp_id, year, scope="annual_casual"):
+    """صحيفة إجازات موظف لسنة: الكروت + جدول الأيام (التاريخ/اليوم/النوع/الوردية/المسجّل)."""
+    from .models import EmployeeBalance
+    d1 = dt.date(year, 1, 1); d2 = dt.date(year, 12, 31)
+    with db.session() as s:
+        emp = s.get(Employee, emp_id)
+        if not emp:
+            return None
+        b = s.scalar(select(EmployeeBalance).where(EmployeeBalance.employee_id == emp_id))
+        annual_total = (b.annual_total if b and b.annual_total else DEFAULT_ANNUAL)
+        casual_total = (b.casual_total if b and b.casual_total else DEFAULT_CASUAL)
+        logs = s.scalars(select(EmployeeEffect).where(
+            EmployeeEffect.employee_id == emp_id, EmployeeEffect.date >= d1, EmployeeEffect.date <= d2,
+            EmployeeEffect.effect.in_(list(LEAVE_TYPES.keys()))).order_by(EmployeeEffect.date)).all()
+        annual_used = sum(ANNUAL_EFFECTS.get(l.effect, 0) for l in logs)
+        casual_used = sum(CASUAL_EFFECTS.get(l.effect, 0) for l in logs)
+        half = sum(1 for l in logs if l.effect == "نصف يوم سنوي")
+        rows = []
+        for l in logs:
+            kind = LEAVE_TYPES.get(l.effect, "")
+            if scope == "annual_casual" and kind not in ("annual", "casual"):
+                continue
+            rows.append({"date": l.date, "day": _ar_day(l.date), "type": l.effect,
+                         "shift": l.shift or "الوردية الأولى", "by": l.created_by or "System"})
+        return {"id": emp.id, "code": emp.code, "name": emp.name, "dept": emp.form_emp, "sub": emp.sub_form_emp,
+                "national_id": emp.national_id, "year": year,
+                "annual_total": annual_total, "casual_total": casual_total,
+                "annual_used": annual_used, "casual_used": casual_used, "half": half,
+                "annual_left": annual_total - annual_used, "casual_left": casual_total - casual_used,
+                "total_used": annual_used + casual_used, "rows": rows}
+
+
+def leave_reconcile(emp_id, year, note="", user=""):
+    """إقرار مطابقة وترحيل الرصيد — يسجّل الرصيد الحالي في سجل الإقرارات."""
+    from .models import LeaveReconcile
+    sheet = leave_sheet(emp_id, year, "all")
+    if not sheet:
+        return False
+    with db.session() as s:
+        s.add(LeaveReconcile(employee_id=emp_id, emp_code=sheet["code"], emp_name=sheet["name"],
+                             dept=sheet["dept"], year=year, annual=sheet["annual_left"],
+                             casual=sheet["casual_left"], note=note or "إقرار مطابقة الرصيد", by_user=user))
+        s.commit()
+    log_action("مطابقة إجازات", f"{sheet['code']} — {sheet['name']}", f"سنة {year}", user=user or None)
+    return True
+
+
+def leave_reconciles(year=None, search=None, limit=400):
+    from .models import LeaveReconcile
+    with db.session() as s:
+        q = select(LeaveReconcile).order_by(LeaveReconcile.created_at.desc())
+        if year:
+            q = q.where(LeaveReconcile.year == year)
+        if search:
+            like = f"%{search.strip()}%"
+            q = q.where(or_(LeaveReconcile.emp_name.like(like), LeaveReconcile.emp_code.like(like)))
+        return [{"id": r.id, "code": r.emp_code, "name": r.emp_name, "dept": r.dept, "year": r.year,
+                 "annual": r.annual, "casual": r.casual, "note": r.note, "by": r.by_user, "at": r.created_at}
+                for r in s.scalars(q.limit(limit)).all()]
+
+
+def delete_reconcile(rid):
+    from .models import LeaveReconcile
+    with db.session() as s:
+        r = s.get(LeaveReconcile, rid)
+        if r:
+            s.delete(r); s.commit()
+
+
+def leave_year_summary(emp_id, y1, y2):
+    """ملخص السنوات: سنوي + عارض مستخدم لكل سنة في المدى."""
+    out = []
+    for y in range(y1, y2 + 1):
+        sh = leave_sheet(emp_id, y, "all")
+        if sh:
+            out.append({"year": y, "annual_used": sh["annual_used"], "casual_used": sh["casual_used"],
+                        "total": sh["annual_used"] + sh["casual_used"],
+                        "annual_left": sh["annual_left"], "casual_left": sh["casual_left"]})
+    return out

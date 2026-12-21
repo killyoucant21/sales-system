@@ -24,7 +24,7 @@ from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKi
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
                        ExitReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
                        ITCustodyPage, ClinicPage, EntitlementsPage, MovementAbsencePage,
-                       LivePresencePage, AuditLogPage)
+                       LivePresencePage, AuditLogPage, LeaveSheetPage)
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -296,12 +296,13 @@ NAV = [
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
     ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
-                        ("من بالداخل الآن", "users2"),
+                        ("من بالداخل الآن", "users2"), ("مراسلات الموظفين (QR)", "send"), ("التقرير الشامل", "report"),
                         ("مؤثرات الموظفين", "report"), ("تسجيل المؤثرات والجزاءات", "edit"), ("إحصائيات المؤثرات", "report"),
-                        ("استعلام المؤثرات", "eye"), ("حركة الموظفين والغياب", "users2"), ("تسجيل التأخيرات", "hourglass"), ("تسجيل الانصراف والخروج", "gate"),
-                        ("إذن خروج وعودة", "logout"), ("أرصدة إجازات الموظفين", "plane"), ("ورديات الموظفين", "settings"),
-                        ("التقرير الشامل", "report"), ("مراسلات الموظفين (QR)", "send"), ("عهد تكنولوجيا المعلومات", "box"),
-                        ("العيادة والخدمات الطبية", "plus"), ("سجل التدقيق", "report"), ("الاستحقاقات", "coins")]),
+                        ("حركة الموظفين والغياب", "users2"), ("تسجيل التأخيرات", "hourglass"), ("استعلام المؤثرات", "eye"),
+                        ("تسجيل الانصراف والخروج", "gate"), ("إذن خروج وعودة", "logout"), ("أرصدة إجازات الموظفين", "plane"),
+                        ("صحيفة الإجازات ومطابقة الرصيد", "report"), ("ورديات الموظفين", "settings"),
+                        ("عهد تكنولوجيا المعلومات", "box"), ("العيادة والخدمات الطبية", "plus"),
+                        ("سجل التدقيق", "report"), ("الاستحقاقات", "coins")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
 ]
 
@@ -390,6 +391,7 @@ class MainWindow(QMainWindow):
                    "إحصائيات المؤثرات": c("hr", "reports", "settings"), "استعلام المؤثرات": c("hr", "reports", "settings"), "حركة الموظفين والغياب": c("hr", "settings"),
                    "تسجيل التأخيرات": c("hr", "settings"), "تسجيل الانصراف والخروج": c("hr", "security_gate", "settings"),
                    "إذن خروج وعودة": c("hr", "settings"), "أرصدة إجازات الموظفين": c("hr", "reports", "settings"),
+                   "صحيفة الإجازات ومطابقة الرصيد": c("hr", "reports", "settings"),
                    "ورديات الموظفين": c("hr", "settings"), "التقرير الشامل": c("hr", "reports", "settings"),
                    "مراسلات الموظفين (QR)": c("hr", "settings"), "عهد تكنولوجيا المعلومات": c("hr", "settings"),
                    "العيادة والخدمات الطبية": c("hr", "settings"), "الاستحقاقات": c("settings"),
@@ -417,7 +419,8 @@ class MainWindow(QMainWindow):
                    "تسجيل المؤثرات والجزاءات": EffectsRegisterPage, "إحصائيات المؤثرات": EffectsStatsPage,
                    "استعلام المؤثرات": EffectsInquiryPage, "حركة الموظفين والغياب": MovementAbsencePage, "تسجيل التأخيرات": DelaysPage,
                    "تسجيل الانصراف والخروج": CheckoutPage, "إذن خروج وعودة": ExitReturnPage,
-                   "أرصدة إجازات الموظفين": LeaveBalancesPage, "ورديات الموظفين": ShiftsPage,
+                   "أرصدة إجازات الموظفين": LeaveBalancesPage, "صحيفة الإجازات ومطابقة الرصيد": LeaveSheetPage,
+                   "ورديات الموظفين": ShiftsPage,
                    "التقرير الشامل": ComprehensiveReportPage, "مراسلات الموظفين (QR)": PostalQRPage,
                    "عهد تكنولوجيا المعلومات": ITCustodyPage, "العيادة والخدمات الطبية": ClinicPage,
                    "الاستحقاقات": EntitlementsPage}

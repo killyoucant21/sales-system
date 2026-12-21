@@ -60,9 +60,10 @@ QPushButton#link {{ background: transparent; border: none; color: {PRIMARY}; pad
 QPushButton#seg {{ background: transparent; border: none; border-radius: 8px; padding: 6px 14px; color: #475569; font-weight: 500; }}
 QPushButton#seg:checked {{ background: white; color: #0F172A; font-weight: 700; }}
 QFrame#segbox {{ background: #F1F5F9; border-radius: 10px; }}
-QTableView, QTableWidget {{ background: white; alternate-background-color: #FAFBFC; gridline-color: #F1F5F9;
+QTableView, QTableWidget {{ background: white; alternate-background-color: #FAFBFC; gridline-color: #CBD5E1;
     border: 1px solid {BORDER}; border-radius: 14px; selection-background-color: #FCE7EC; selection-color: #0F172A; }}
-QHeaderView::section {{ background: #F8FAFC; color: {MUTED}; padding: 9px 8px; border: none; border-bottom: 1px solid {BORDER}; font-weight: 600; }}
+QTableView::item, QTableWidget::item {{ border-right: 1px solid #E2E8F0; padding: 2px 6px; }}
+QHeaderView::section {{ background: #EEF2F7; color: #334155; padding: 9px 8px; border: none; border-right: 1px solid {BORDER}; border-bottom: 1px solid {BORDER}; font-weight: 700; }}
 QGroupBox {{ background: white; border: 1px solid {BORDER}; border-radius: 14px; margin-top: 16px; padding: 14px; font-weight: bold; }}
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top right; margin-right: 16px; padding: 0 6px; color: #0F172A; background: {BG}; }}
 QGroupBox QLabel, QGroupBox QCheckBox, QGroupBox QRadioButton {{ background: transparent; }}

@@ -887,7 +887,7 @@ class ShiftsPage(QWidget):
         super().__init__(); self.user = user
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(10)
         v.addWidget(cw.banner("إدارة وتعيين ورديات الموظفين",
-                              "الأولى 7:30–3 • الثانية 3–10:30 • الثالثة (الليلية) 10:30م–7:30ص = ساعة واحدة للعامل (إضافي)", color=COLOR))
+                              "تعيين وتغيير وردية كل عامل (فردي أو مجموعة) على فترة • الوردية الثالثة (الليلية) = ساعة واحدة للعامل تُحسب إضافي • المواعيد من «ضبط مواعيد الورديات»", color=COLOR))
         tabs = QTabWidget(); v.addWidget(tabs, 1)
         today = dt.date.today()
 
@@ -907,9 +907,8 @@ class ShiftsPage(QWidget):
         b2.addStretch()
         b2.addWidget(theme.btn("🖨 طباعة", "", lambda: tt.print_view(self, self.t, "ورديات الموظفين")))
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "ورديات_الموظفين"))); v1.addLayout(b2)
-        self.t = cw.table(["كود الموظف", "اسم الموظف", "القسم", "القسم الفرعي", "اليوم", "التاريخ", "الوردية", "آخر تعديل"],
-                          (115, 200, 140, 160, 85, 100, 130, 150), multi=False)
-        self.t.doubleClicked.connect(lambda *_: self.add_shift())
+        self.t = cw.table(["كود الموظف", "اسم الموظف", "القسم", "القسم الفرعي", "اليوم", "التاريخ", "الوردية", "آخر تعديل", "إجراء"],
+                          (115, 190, 140, 150, 85, 100, 130, 150, 90), multi=False)
         v1.addWidget(self.t, 1)
         tabs.addTab(w1, "إدارة الورديات اليومية")
 
@@ -968,13 +967,19 @@ class ShiftsPage(QWidget):
         fac = "all" if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
         sh = "all" if self.shift.currentText() == "كل الورديات" else self.shift.currentText()
         self.rows = hr.shift_days(d1, d2, fac, sh, self.q.text().strip())
-        self.t.setRowCount(0)
-        for r in self.rows:
-            i = self.t.rowCount(); self.t.insertRow(i)
-            it0 = _cell(r["code"]); it0.setData(Qt.UserRole, r["id"]); self.t.setItem(i, 0, it0)
-            mod = r["modified_at"].strftime("%Y-%m-%d %H:%M") if r["modified_at"] else ""
-            for c, val in enumerate([r["name"], r["dept"], r["sub"], r["day"], r["date"].strftime("%Y-%m-%d"), r["shift"], mod], start=1):
-                self.t.setItem(i, c, _cell(val))
+        cw.fill(self.t, self.rows, [("code", ""), ("name", "r"), ("dept", ""), ("sub", ""), ("day", ""),
+                                    ("date", "d"), ("shift", "b"), ("modified_at", "t"), (lambda r: "", "")])
+        cw.add_actions(self.t, self.rows, lambda r: [(("edit", theme.PRIMARY, "تغيير الوردية"), lambda rr=r: self.edit_row(rr))])
+
+    def edit_row(self, r):
+        from PySide6.QtWidgets import QInputDialog
+        shifts = list(hr.SHIFTS.keys())
+        cur = shifts.index(r["shift"]) if r["shift"] in shifts else 0
+        val, ok = QInputDialog.getItem(self, "تغيير وردية الموظف",
+                                       f"{r['name']} ({r['code']}) — {r['date']:%Y-%m-%d}\nاختر الوردية الجديدة:",
+                                       shifts, cur, False)
+        if ok and val:
+            hr.update_shift_day(r["id"], val, getattr(self.user, "username", "")); self.reload()
 
     def add_shift(self):
         d = ShiftAssignDialog(self, self.user)
@@ -1677,9 +1682,15 @@ class PostalQRPage(QWidget):
         f.addWidget(theme.btn("➕ إضافة صف", "primary", self.add)); v.addLayout(f)
         self.t = cw.table(["#", "اسم المرسل إليه", "المحافظة", "رقم المحافظة", "العنوان", "رقم التليفون",
                            "QR الاسم", "QR كود المحافظة", "QR العنوان", "QR التليفون"],
-                          (40, 180, 110, 95, 180, 120, 72, 92, 72, 72), multi=False)
-        self.t.verticalHeader().setDefaultSectionSize(54)
-        v.addWidget(theme.hint("تتولّد أكواد الـ QR الأربعة تلقائيًا وبشكل فوري محليًا (Offline 100%) لكل خطاب."))
+                          (44, 180, 110, 95, 200, 120, 76, 96, 76, 76), multi=False)
+        self.t.verticalHeader().setDefaultSectionSize(56)
+        # الأعمدة الأربعة بتاعة الـ QR جنب بعض بعرض ثابت (التليفون مايبعدش) — العمود اللي يتمدد هو «العنوان»
+        from PySide6.QtWidgets import QHeaderView
+        hh = self.t.horizontalHeader(); hh.setStretchLastSection(False)
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
+        for col in (6, 7, 8, 9):
+            hh.setSectionResizeMode(col, QHeaderView.Fixed)
+        v.addWidget(theme.hint("تتولّد أكواد الـ QR الأربعة (الاسم • كود المحافظة • العنوان • التليفون) تلقائيًا وبشكل فوري محليًا (Offline 100%) لكل خطاب."))
         v.addWidget(self.t, 1); self.reload()
 
     def add(self):
@@ -1998,3 +2009,120 @@ class AuditLogPage(QWidget):
         cw.fill(self.t, rows, [("at", "t"), ("by", ""), ("action", ""), ("target", "r"), ("detail", "r")])
 
     def refresh(self): self.reload()
+
+
+# ====================================================================== صحيفة الإجازات ومطابقة الرصيد
+class LeaveSheetPage(QWidget):
+    TITLE = "صحيفة الإجازات ومطابقة الرصيد"
+    SUB = "استخراج وطباعة بيان صحيفة الإجازات السنوي والعارضة، وإقرار مطابقة وترحيل الرصيد، ومتابعة من تم تسليمهم."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user; self.emp = None
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("صحيفة الإجازات ومطابقة الأرصدة", self.SUB, color=COLOR))
+        # اختيار الموظف + السنة + النطاق
+        top = QHBoxLayout()
+        self.picker = EmployeePicker(on_pick=self.load, placeholder="كود أو اسم الموظف لعرض صحيفة إجازاته…")
+        today = dt.date.today()
+        self.year = QComboBox(); [self.year.addItem(str(y), y) for y in range(2022, today.year + 2)]
+        self.year.setCurrentText(str(today.year)); self.year.currentIndexChanged.connect(self.reload)
+        self.scope = QComboBox(); self.scope.addItem("السنوي والعارضة فقط", "annual_casual"); self.scope.addItem("جميع الإجازات", "all")
+        self.scope.currentIndexChanged.connect(self.reload)
+        top.addWidget(self.picker, 1); top.addWidget(QLabel("السنة:")); top.addWidget(self.year)
+        top.addWidget(QLabel("نطاق الإجازات:")); top.addWidget(self.scope)
+        v.addLayout(top)
+        # بطاقة بيانات الموظف + الرصيد الحالي
+        self.hdr = QFrame(); self.hdr.setStyleSheet("QFrame{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px}")
+        hl = QHBoxLayout(self.hdr); hl.setContentsMargins(16, 10, 16, 10)
+        self.h_name = QLabel("— اختر موظف —"); self.h_name.setStyleSheet("font-size:13pt;font-weight:bold;color:#0E7490;background:transparent")
+        self.h_meta = QLabel(""); self.h_meta.setStyleSheet("color:#475569;background:transparent")
+        self.h_annual = QLabel(""); self.h_annual.setStyleSheet("background:#FEF9C3;border-radius:8px;padding:6px 12px;font-weight:bold;color:#854D0E")
+        self.h_casual = QLabel(""); self.h_casual.setStyleSheet("background:#CCFBF1;border-radius:8px;padding:6px 12px;font-weight:bold;color:#115E59")
+        hl.addWidget(self.h_name); hl.addSpacing(10); hl.addWidget(self.h_meta, 1)
+        hl.addWidget(self.h_annual); hl.addWidget(self.h_casual)
+        v.addWidget(self.hdr)
+        # كروت
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        # أزرار
+        bar = QHBoxLayout()
+        bar.addWidget(theme.btn("📅 صحيفة الإجازات", "primary", self.reload))
+        bar.addWidget(theme.btn("✔ إقرار مطابقة وترحيل الرصيد", "", self.reconcile))
+        bar.addWidget(theme.btn("📊 ملخص السنوات (2022–الآن)", "", self.year_summary))
+        bar.addStretch()
+        bar.addWidget(theme.btn("🖨 طباعة صحيفة الإجازات", "", self.print_sheet))
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "صحيفة_الإجازات")))
+        v.addLayout(bar)
+        # جدول الإجازات
+        self.t = cw.table(["p", "التاريخ", "اليوم", "نوع الإجازة", "الوردية", "المسجّل"],
+                          (50, 130, 110, 150, 150, 150), multi=False)
+        v.addWidget(self.t, 1)
+        # سجل الإقرارات
+        v.addWidget(theme.h2("سجل إقرار مطابقة الرصيد"))
+        self.rt = cw.table(["كود الموظف", "اسم الموظف", "القسم", "السنوي", "العارضة", "البيان / ملاحظات", "سجّل بواسطة", "التاريخ", ""],
+                           (115, 200, 150, 90, 90, 200, 130, 150, 70), multi=False)
+        v.addWidget(self.rt, 1)
+        self.reload_reconciles()
+
+    def load(self, emp_id):
+        self.emp = emp_id; self.reload()
+
+    def reload(self, *_):
+        if not self.emp:
+            return
+        sh = hr.leave_sheet(self.emp, self.year.currentData(), self.scope.currentData())
+        if not sh:
+            return
+        self.h_name.setText(f"{sh['name']}  ({sh['code']})")
+        self.h_meta.setText(f"{sh['dept']} — {sh['sub']}   •   {sh['national_id']}")
+        self.h_annual.setText(f"الرصيد السنوي الحالي: {sh['annual_left']:.2f}")
+        self.h_casual.setText(f"الرصيد العارض الحالي: {sh['casual_left']:.2f}")
+        self.k.set([(f"سنوي ({sh['year']})", sh["annual_total"], "#D4A017"),
+                    ("نصف سنوي", sh["half"], "#CA8A04"),
+                    (f"عارضة ({sh['year']})", sh["casual_total"], "#0E7490"),
+                    ("إجمالي سنوي + عارضة", sh["annual_total"] + sh["casual_total"], theme.GREEN)])
+        cw.fill(self.t, [dict(p=n, **r) for n, r in enumerate(sh["rows"], 1)],
+                [("p", ""), ("date", "d"), ("day", ""), ("type", ""), ("shift", ""), ("by", "")])
+
+    def reconcile(self):
+        if not self.emp:
+            theme.info(self, "اختر موظف الأول."); return
+        if not theme.ask(self, "تأكيد إقرار مطابقة وترحيل رصيد إجازات الموظف للسنة دي؟"):
+            return
+        hr.leave_reconcile(self.emp, self.year.currentData(), "إقرار مطابقة الرصيد", getattr(self.user, "username", ""))
+        theme.info(self, "اتسجّل إقرار المطابقة.", "تم"); self.reload_reconciles()
+
+    def year_summary(self):
+        if not self.emp:
+            theme.info(self, "اختر موظف الأول."); return
+        rows = hr.leave_year_summary(self.emp, 2022, dt.date.today().year)
+        html = "<h3 style='text-align:center'>ملخص إجازات السنوات</h3><table border=1 cellpadding=6 style='border-collapse:collapse;margin:auto'>"
+        html += "<tr style='background:#EEF2F7'><th>السنة</th><th>سنوي مستخدم</th><th>عارض مستخدم</th><th>الإجمالي</th><th>متبقي سنوي</th><th>متبقي عارض</th></tr>"
+        for r in rows:
+            html += f"<tr><td>{r['year']}</td><td>{r['annual_used']:.1f}</td><td>{r['casual_used']:.1f}</td><td>{r['total']:.1f}</td><td>{r['annual_left']:.1f}</td><td>{r['casual_left']:.1f}</td></tr>"
+        html += "</table>"
+        tt.print_html(self, "ملخص السنوات", html)
+
+    def print_sheet(self):
+        if not self.emp:
+            theme.info(self, "اختر موظف الأول."); return
+        sh = hr.leave_sheet(self.emp, self.year.currentData(), self.scope.currentData())
+        rows = "".join(f"<tr><td>{n}</td><td>{r['date']:%Y-%m-%d}</td><td>{r['day']}</td><td>{r['type']}</td><td>{r['shift']}</td><td>{r['by']}</td></tr>"
+                       for n, r in enumerate(sh["rows"], 1))
+        html = (f"<h3 style='text-align:center'>صحيفة إجازات {sh['name']} ({sh['code']}) — سنة {sh['year']}</h3>"
+                f"<p style='text-align:center'>الرصيد السنوي: {sh['annual_total']:.0f} • المتبقي: {sh['annual_left']:.2f} — "
+                f"العارض: {sh['casual_total']:.0f} • المتبقي: {sh['casual_left']:.2f}</p>"
+                f"<table border=1 cellpadding=6 style='border-collapse:collapse;width:100%'>"
+                f"<tr style='background:#EEF2F7'><th>p</th><th>التاريخ</th><th>اليوم</th><th>نوع الإجازة</th><th>الوردية</th><th>المسجّل</th></tr>{rows}</table>")
+        tt.print_html(self, "صحيفة الإجازات", html)
+
+    def reload_reconciles(self):
+        rows = hr.leave_reconciles(self.year.currentData())
+        cw.fill(self.rt, rows, [("code", ""), ("name", "r"), ("dept", ""), ("annual", "n"), ("casual", "n"),
+                                ("note", "r"), ("by", ""), ("at", "t"), (lambda r: "", "")])
+        cw.add_actions(self.rt, rows, lambda r: [(("trash", "#DC2626", "حذف"), lambda rr=r: self._del(rr["id"]))])
+
+    def _del(self, rid):
+        if theme.ask(self, "حذف الإقرار ده؟"):
+            hr.delete_reconcile(rid); self.reload_reconciles()
+
+    def refresh(self): self.reload(); self.reload_reconciles()

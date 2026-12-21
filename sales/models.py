@@ -666,6 +666,22 @@ class SalaryEditPermit(Base):
     approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class LeaveReconcile(Base):
+    """سجل إقرار مطابقة وترحيل رصيد الإجازات (صحيفة الإجازات)."""
+    __tablename__ = "leave_reconciles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    emp_code: Mapped[str] = mapped_column(String(20), default="")
+    emp_name: Mapped[str] = mapped_column(String(160), default="")
+    dept: Mapped[str] = mapped_column(String(120), default="")
+    year: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    annual: Mapped[float] = mapped_column(Float, default=0)   # الرصيد السنوي وقت الإقرار
+    casual: Mapped[float] = mapped_column(Float, default=0)   # الرصيد العارض وقت الإقرار
+    note: Mapped[str] = mapped_column(String(200), default="")  # البيان / ملاحظات
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+
+
 class CardSwipe(Base):
     """ضربة كارت من محطة حضور (USB) — تتسجّل في القاعدة المشتركة."""
     __tablename__ = "card_swipes"

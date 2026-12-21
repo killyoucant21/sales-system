@@ -53,6 +53,7 @@ def table(headers, widths=(), multi=True):
     t = QTableWidget(0, len(headers)); t.setHorizontalHeaderLabels(headers)
     t.setAlternatingRowColors(True); t.setSelectionBehavior(QAbstractItemView.SelectRows)
     t.setEditTriggers(QAbstractItemView.NoEditTriggers); t.verticalHeader().setVisible(False)
+    t.setShowGrid(True)                       # فواصل/مربعات بين الخلايا (كود/اسم/قسم)
     t.verticalHeader().setDefaultSectionSize(36)
     t.setSelectionMode(QAbstractItemView.ExtendedSelection if multi else QAbstractItemView.SingleSelection)
     t.horizontalHeader().setStretchLastSection(True)
