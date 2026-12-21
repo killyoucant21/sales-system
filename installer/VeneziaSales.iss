@@ -3,7 +3,7 @@
 #ifndef AppVer
   #define AppVer "0.3.0"
 #endif
-#define AppName "سيراميكا فينيسيا"
+#define AppName "Ceramica Venezia"
 [Setup]
 AppId={{5D1E9C3A-7F2B-4E61-9B0D-2C8A00000002}
 AppName={#AppName}
