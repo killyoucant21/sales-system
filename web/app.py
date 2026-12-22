@@ -1187,6 +1187,150 @@ def setting_set():
     return redirect(url_for("page", key="settings", saved="ok"))
 
 
+def _delivery_id(num):
+    from sales import cycle
+    for r in cycle.deliveries_list():
+        if str(r.get("number")).strip() == num:
+            return r["id"]
+    return None
+
+
+def _permit_id(num):
+    from sales import cycle
+    for r in cycle.permits_list():
+        if str(r.get("number")).strip() == num:
+            return r["id"]
+    return None
+
+
+def _mk_review(list_key, pf_fn, ok_msg):
+    def loader(a):
+        ctx = pf_fn(a)
+        ctx["saved"], ctx["note"] = _flash(a, ok_msg)
+        ctx["form2"] = dict(title="⚙ مراجعة واعتماد إذن", action=url_for("review_do", list_key=list_key),
+                            submit="اعتماد المراجعة", btn="",
+                            fields=[dict(name="number", label="رقم إذن التسليم", required=True, w=160)])
+        return ctx
+    return loader
+
+
+@app.route("/review/<list_key>", methods=["POST"])
+def review_do(list_key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    did = _delivery_id((request.form.get("number") or "").strip())
+    if not did:
+        return redirect(url_for("page", key=list_key, saved="err", msg="لم يتم العثور على الإذن."))
+    try:
+        cycle.review_approve([did], user_name=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key=list_key, saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key=list_key, saved="ok"))
+
+
+def p_export_invoice(a):
+    ctx = PF.export_invoice(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم إصدار فاتورة التصدير وحفظها.")
+    ctx["form2"] = dict(title="⚙ إصدار فاتورة تصدير", action=url_for("export_issue"), submit="إصدار الفاتورة", btn="",
+                        fields=[dict(name="number", label="رقم إذن التسليم", required=True, w=160)])
+    return ctx
+
+
+@app.route("/p/export_invoice/issue", methods=["POST"])
+def export_issue():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    did = _delivery_id((request.form.get("number") or "").strip())
+    if not did:
+        return redirect(url_for("page", key="export_invoice", saved="err", msg="لم يتم العثور على الإذن."))
+    try:
+        cycle.export_issue_invoices([did], user_name=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="export_invoice", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="export_invoice", saved="ok"))
+
+
+def p_hr_postal(a):
+    ctx = PF.postal_qr(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المراسلة وحفظها.")
+    ctx["form"] = dict(title="➕ تسجيل مراسلة/خطاب", action=url_for("letter_new"), submit="حفظ المراسلة",
+                       fields=[dict(name="to_name", label="إلى (الاسم)", required=True, w=200),
+                               dict(name="governorate", label="المحافظة", w=140),
+                               dict(name="address", label="العنوان", w=200),
+                               dict(name="phone", label="التليفون", w=140)])
+    return ctx
+
+
+@app.route("/p/hr_postal/new", methods=["POST"])
+def letter_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    to_name = (request.form.get("to_name") or "").strip()
+    if not to_name:
+        return redirect(url_for("page", key="hr_postal", saved="err", msg="اكتب اسم المرسل إليه."))
+    try:
+        hr.save_letter(to_name, governorate=request.form.get("governorate", ""),
+                       address=request.form.get("address", ""), phone=request.form.get("phone", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_postal", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_postal", saved="ok"))
+
+
+def p_hr_kiosk(a):
+    ctx = PF.kiosk(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل تمرير الكارت.")
+    ctx["form"] = dict(title="➕ تمرير كارت (حضور/انصراف)", action=url_for("kiosk_swipe"), submit="تسجيل",
+                       fields=[dict(name="card_code", label="كود الكارت", required=True, w=160),
+                               dict(name="kind", label="النوع", type="select", options=["حضور", "انصراف"])])
+    return ctx
+
+
+@app.route("/p/hr_kiosk/swipe", methods=["POST"])
+def kiosk_swipe():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    cc = (request.form.get("card_code") or "").strip()
+    if not cc:
+        return redirect(url_for("page", key="hr_kiosk", saved="err", msg="اكتب كود الكارت."))
+    try:
+        hr.swipe_card(cc, kind=request.form.get("kind", "حضور"))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_kiosk", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_kiosk", saved="ok"))
+
+
+def p_hr_leave_sheet(a):
+    ctx = PF.leave_sheet(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تمت مطابقة رصيد الإجازات وحفظها.")
+    ctx["form"] = dict(title="➕ مطابقة رصيد موظف", action=url_for("leave_recon"), submit="مطابقة الرصيد",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="year", label="السنة", type="number", w=110),
+                               dict(name="note", label="ملاحظة", w=200)])
+    return ctx
+
+
+@app.route("/p/hr_leave_sheet/reconcile", methods=["POST"])
+def leave_recon():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_leave_sheet", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        yr = int(float(request.form.get("year") or dt.date.today().year))
+        hr.leave_reconcile(eid, yr, note=request.form.get("note", ""), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_leave_sheet", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_leave_sheet", saved="ok"))
+
+
 PAGES["customers_local"] = p_customers_local
 PAGES["customers_export"] = p_customers_export
 PAGES["items"] = p_items
@@ -1197,6 +1341,12 @@ PAGES["fin_bank"] = p_fin_bank
 PAGES["issue_local"] = _mk_issue("issue_local")
 PAGES["issue_cash"] = _mk_issue("issue_cash")
 PAGES["settings"] = p_settings
+PAGES["review_local"] = _mk_review("review_local", PF.review_deliveries, "تمت مراجعة واعتماد الإذن.")
+PAGES["review_cash"] = _mk_review("review_cash", PF.review_cash, "تمت مراجعة واعتماد النقدي.")
+PAGES["export_invoice"] = p_export_invoice
+PAGES["hr_postal"] = p_hr_postal
+PAGES["hr_kiosk"] = p_hr_kiosk
+PAGES["hr_leave_sheet"] = p_hr_leave_sheet
 for _lk, _kd in _PURCH_KIND.items():
     PAGES[_lk] = _mk_purch_page(_lk, _kd)
 
