@@ -180,6 +180,9 @@ def page(key):
     except Exception as e:
         ctx.update(heading=ctx.get("heading") or "الشاشة", subtitle="", headers=["—"], rows=[],
                    note="تعذّر تحميل بيانات الشاشة: " + str(e)[:200])
+    if session.get("import_errors") and session.get("import_errors_page") == key and not ctx.get("extra_note"):
+        ctx["extra_note"] = dict(url=url_for("import_errors_xlsx"),
+                                 text=f"⬇ تصدير أخطاء/تحذيرات آخر استيراد ({len(session['import_errors'])}) Excel")
     return render_template("table.html", **ctx)
 
 
@@ -1543,6 +1546,23 @@ def download_template(kind):
         return redirect(url_for("page", key="items"))
 
 
+@app.route("/import/errors.xlsx")
+def import_errors_xlsx():
+    if not _user():
+        return redirect(url_for("login"))
+    errs = session.get("import_errors") or []
+    import openpyxl, io
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "أخطاء الاستيراد"
+    ws.sheet_view.rightToLeft = True
+    ws.append(["#", "سبب الخطأ / التحذير"])
+    for i, e in enumerate(errs, 1):
+        ws.append([i, str(e)])
+    ws.column_dimensions["B"].width = 90
+    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name="أخطاء_الاستيراد.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @app.route("/import/<kind>", methods=["POST"])
 def do_import(kind):
     u = _user()
@@ -1571,9 +1591,16 @@ def do_import(kind):
         n, errs = _do_import(kind, tmp.name, uname)
         if errs and not n:
             ig.log(u.username, back, file_name=f.filename, result="فشل", note=str(errs[0])[:200])
-            return redirect(url_for("page", key=back, saved="err", msg=f"فشل الاستيراد: {errs[0][:90]}"))
+            session["import_errors"] = [str(e) for e in errs]
+            session["import_errors_page"] = back
+            return redirect(url_for("page", key=back, saved="err", msg=f"فشل الاستيراد: {str(errs[0])[:90]}"))
         ig.log(u.username, back, file_name=f.filename, added=n, result="تم",
                note=(f"{len(errs)} تحذير" if errs else ""))
+        if errs:
+            session["import_errors"] = [str(e) for e in errs]
+            session["import_errors_page"] = back
+        else:
+            session.pop("import_errors", None)
         msg = f"تم استيراد {n} سجل" + (f" (مع {len(errs)} تحذير)" if errs else "")
         return redirect(url_for("page", key=back, saved="imported", msg=msg))
     except Exception as e:
