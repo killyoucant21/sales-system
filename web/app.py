@@ -284,6 +284,33 @@ def _customers():
                 for c in s.query(Customer).order_by(Customer.name).all()]
 
 
+@app.route("/action/<list_key>", methods=["POST"])
+def permit_action(list_key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    num = (request.form.get("number") or "").strip()
+    do = request.form.get("do") or ""
+    uname = getattr(u, "full_name", "") or getattr(u, "username", "")
+    pid = None
+    for r in cycle.permits_list():
+        if str(r.get("number")).strip() == num:
+            pid = r["id"]; break
+    if not pid:
+        return redirect(url_for("page", key=list_key, act="notfound"))
+    try:
+        if do == "إرسال للاعتماد":
+            cycle.submit_permits([pid], user_name=uname); act = "submitted"
+        elif do == "اعتماد":
+            cycle.approve_permits([pid], user_name=uname); act = "approved"
+        else:
+            cycle.reject_permit(pid, request.form.get("reason") or "—", user_name=uname); act = "rejected"
+    except Exception as e:
+        return redirect(url_for("page", key=list_key, act="notfound"))
+    return redirect(url_for("page", key=list_key, act=act))
+
+
 @app.route("/new/<list_key>", methods=["GET", "POST"])
 def permit_new(list_key):
     u = _user()
@@ -356,9 +383,19 @@ def _permits_page(args, channel, title, color, list_key=None):
                           {"text": r["status"], "pill": _ST_PILL.get(r["status"], "")},
                           f"{nz(r['boxes']):,.0f}", f"{nz(r['meters']):,.2f}", f"{nz(r['total']):,.2f}"]))
     total = sum(nz(r["total"]) for r in rows_src)
+    act_msg = {"submitted": "تم إرسال التصريح للاعتماد.", "approved": "تم اعتماد التصريح.",
+               "rejected": "تم رفض التصريح.", "notfound": None}.get(args.get("act"))
+    act_note = "⚠ لم يتم العثور على تصريح بهذا الرقم." if args.get("act") == "notfound" else None
+    action_form = dict(title="⚙ إجراء على تصريح (الدورة المستندية)", action=url_for("permit_action", list_key=list_key),
+                       submit="تنفيذ", btn="",
+                       fields=[dict(name="number", label="رقم التصريح", required=True, w=140),
+                               dict(name="do", label="الإجراء", type="select",
+                                    options=["إرسال للاعتماد", "اعتماد", "رفض"], required=True),
+                               dict(name="reason", label="سبب الرفض (للرفض)", w=200)]) if list_key else None
     return dict(heading=title, hdr_class="", subtitle="تصاريح البيع — نفس بيانات البرنامج.",
-                saved=saved, new_url=url_for("permit_new", list_key=list_key) if list_key else None,
-                new_label="➕ تصريح جديد",
+                saved=saved or act_msg, note=act_note,
+                new_url=url_for("permit_new", list_key=list_key) if list_key else None,
+                new_label="➕ تصريح جديد", form2=action_form,
                 kpis=[(len(rows_src), "عدد التصاريح", color),
                       (f"{sum(nz(r['meters']) for r in rows_src):,.0f}", "إجمالي الأمتار", "#0E7490"),
                       (f"{total:,.0f}", "إجمالي القيمة", "#059669")],

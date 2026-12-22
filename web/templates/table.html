@@ -26,19 +26,19 @@
 {% if note %}<div class="card" style="background:#ECFEFF;border-color:#A5F3FC;color:#0E7490;padding:10px 14px">{{ note }}</div>{% endif %}
 {% if saved %}<div class="card" style="background:#DCFCE7;border-color:#86EFAC;color:#166534;padding:10px 14px">✓ {{ saved }}</div>{% endif %}
 {% if new_url %}<div style="margin:8px 0"><a class="btn green" href="{{ new_url }}" style="font-size:15px;padding:9px 20px">{{ new_label or '➕ جديد' }}</a></div>{% endif %}
-{% if form %}
+{% for f in [form, form2] if f %}
 <div class="card">
-  <h2>{{ form.title }}</h2>
-  <form method="post" action="{{ form.action }}" class="toolbar">
-    {% for fld in form.fields %}
+  <h2>{{ f.title }}</h2>
+  <form method="post" action="{{ f.action }}" class="toolbar">
+    {% for fld in f.fields %}
       {% if fld.type=='select' %}<label class="muted">{{ fld.label }}:</label><select name="{{ fld.name }}" {{ 'required' if fld.required }}>{% for o in fld.options %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select>
       {% else %}<input type="{{ fld.type or 'text' }}" name="{{ fld.name }}" placeholder="{{ fld.label }}" {{ 'required' if fld.required }} style="min-width:{{ fld.w or 160 }}px">
       {% endif %}
     {% endfor %}
-    <button class="btn green" type="submit">{{ form.submit or 'حفظ' }}</button>
+    <button class="btn {{ f.btn or 'green' }}" type="submit">{{ f.submit or 'حفظ' }}</button>
   </form>
 </div>
-{% endif %}
+{% endfor %}
 <div class="card">
   {% if caption %}<div class="muted" style="margin-bottom:10px">{{ caption }}</div>{% endif %}
   <div style="overflow-x:auto">
