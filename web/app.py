@@ -398,7 +398,8 @@ def permit_new(list_key):
     channel, title, color = _CH[list_key]
     ctx = dict(active=list_key, open_group=_KEY_GROUP.get(list_key), heading=title, hdr_class="",
                subtitle="اختَر العميل وأضف الأصناف بالكراتين ثم احفظ — يُحفظ فعلياً في قاعدة البيانات.",
-               channel=channel, list_key=list_key, customers=_customers(), form={}, **_common())
+               channel=channel, list_key=list_key, customers=_customers(), form={},
+               cf_fields=_cf_fields("permit"), **_common())
     if request.method == "POST":
         cust_raw = (request.form.get("customer") or "").strip()
         m = re.match(r"^\s*(\d+)", cust_raw)
@@ -426,6 +427,14 @@ def permit_new(list_key):
             uname = getattr(u, "full_name", "") or getattr(u, "username", "")
             p = cycle.save_permit(data, lines, user_name=uname)
             pid = p.id if hasattr(p, "id") else p
+            from sales import custom_fields as cf
+            cfvals = _cf_collect("permit")
+            if cfvals and pid:
+                from sales.models import Permit
+                with db.session() as s:
+                    po = s.get(Permit, pid)
+                    if po:
+                        po.extra = cf.dump(cfvals); s.commit()
             return redirect(url_for("page", key=list_key, saved="created"))
         except Exception as e:
             ctx["error"] = str(e)
@@ -451,7 +460,7 @@ def p_hr_effects(args):
                 form=dict(title="➕ تسجيل مؤثر", action=url_for("hr_effects_new"), submit="حفظ المؤثر",
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="date", label="التاريخ", type="date", required=True),
-                                  dict(name="effect", label="المؤثر", type="select", options=hr.EFFECTS, required=True)]),
+                                  dict(name="effect", label="المؤثر", type="select", options=hr.EFFECTS, required=True)] + _cf_fields("effect")),
                 import_cfg=_imp("effects", "استيراد مؤثرات Excel", template=url_for("download_template", kind="effects")),
                 headers=["#", "كود", "اسم الموظف", "المؤثر", "التاريخ", "الوردية", "تأخير (د)"], rows=rows)
 
@@ -472,6 +481,15 @@ def hr_effects_new():
     uname = getattr(u, "full_name", "") or getattr(u, "username", "")
     try:
         hr.set_effect(emp_id, d, request.form.get("effect") or "حضور", user=uname, force=True)
+        from sales import custom_fields as cf
+        cfvals = _cf_collect("effect")
+        if cfvals:
+            from sales.models import EmployeeEffect
+            with db.session() as s:
+                eff = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp_id,
+                               EmployeeEffect.date == d).order_by(EmployeeEffect.id.desc()))
+                if eff:
+                    eff.extra = cf.dump(cfvals); s.commit()
     except Exception:
         return redirect(url_for("page", key="hr_effects", saved="blocked"))
     return redirect(url_for("page", key="hr_effects", saved="ok"))
@@ -493,16 +511,26 @@ _ST_PILL = {"مسودة": "warn", "بانتظار الاعتماد": "warn", "م
 
 
 def _permits_page(args, channel, title, color, list_key=None):
-    from sales import cycle
+    from sales import cycle, custom_fields as cf
     rows_src = cycle.permits_list(channel=channel)
     nz = lambda x: x or 0
     saved = "تم إنشاء التصريح وحفظه في قاعدة البيانات." if args.get("saved") == "created" else None
+    defs = cf.get_defs("permit")
+    exmap = {}
+    if defs:
+        from sales.models import Permit
+        ids = [r["id"] for r in rows_src]
+        with db.session() as s:
+            for po in s.query(Permit).filter(Permit.id.in_(ids)).all():
+                exmap[po.id] = cf.read(po)
     rows = []
     for n, r in enumerate(rows_src, 1):
+        ex = exmap.get(r["id"], {})
         rows.append(_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("governorate", ""),
                           {"text": r["status"], "pill": _ST_PILL.get(r["status"], "")},
-                          f"{nz(r['boxes']):,.0f}", f"{nz(r['meters']):,.2f}", f"{nz(r['total']):,.2f}",
-                          {"text": "🖨 طباعة", "href": url_for("print_permit", pid=r["id"])}]))
+                          f"{nz(r['boxes']):,.0f}", f"{nz(r['meters']):,.2f}", f"{nz(r['total']):,.2f}"]
+                         + [ex.get(f, "") for f in defs]
+                         + [{"text": "🖨 طباعة", "href": url_for("print_permit", pid=r["id"])}]))
     total = sum(nz(r["total"]) for r in rows_src)
     act_msg = {"submitted": "تم إرسال التصريح للاعتماد.", "approved": "تم اعتماد التصريح.",
                "rejected": "تم رفض التصريح.", "notfound": None}.get(args.get("act"))
@@ -520,7 +548,7 @@ def _permits_page(args, channel, title, color, list_key=None):
                 kpis=[(len(rows_src), "عدد التصاريح", color),
                       (f"{sum(nz(r['meters']) for r in rows_src):,.0f}", "إجمالي الأمتار", "#0E7490"),
                       (f"{total:,.0f}", "إجمالي القيمة", "#059669")],
-                headers=["#", "رقم التصريح", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي", "طباعة"],
+                headers=["#", "رقم التصريح", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"] + defs + ["طباعة"],
                 rows=rows)
 
 
@@ -1003,16 +1031,38 @@ PAGES["gate_machine"] = p_gate_machine
 
 
 # ===== دفعة شاملة: إدخال لكل شاشة لها إدخال في البرنامج =====
+def _cf_fields(entity):
+    """حقول الفورم الإضافية المعرّفة لكيان."""
+    from sales import custom_fields as cf
+    return [dict(name="cf_" + f, label=f, w=160) for f in cf.get_defs(entity)]
+
+
+def _cf_collect(entity):
+    """يجمع قيم الحقول الإضافية من الفورم."""
+    from sales import custom_fields as cf
+    return {f: (request.form.get("cf_" + f) or "").strip() for f in cf.get_defs(entity)}
+
+
 def p_customers_local(a):
-    ctx = PF.customers_local(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة العميل وحفظه.")
-    ctx["form"] = dict(title="➕ إضافة عميل", action=url_for("customer_new"), submit="حفظ العميل",
-                       fields=[dict(name="name", label="اسم العميل", required=True, w=220),
-                               dict(name="phone", label="التليفون", w=140),
-                               dict(name="governorate", label="المحافظة", w=140),
-                               dict(name="credit_limit", label="حد الائتمان", type="number", w=130)])
-    ctx["import_cfg"] = _imp("customers", "استيراد عملاء Excel")
-    return ctx
+    from sales import custom_fields as cf
+    from sales.models import Customer
+    defs = cf.get_defs("customer")
+    with db.session() as s:
+        cs = s.query(Customer).filter(Customer.kind != "export").limit(500).all()
+        rows = []
+        for n, c in enumerate(cs, 1):
+            ex = cf.read(c)
+            rows.append(_tbl([n, c.id, c.name, getattr(c, "phone", "") or "", getattr(c, "governorate", "") or ""]
+                             + [ex.get(f, "") for f in defs]))
+    msg, note = _flash(a, "تم إضافة العميل وحفظه.")
+    return dict(heading="الوكلاء محلي (العملاء)", subtitle="عملاء المبيعات المحلية.", saved=msg, note=note,
+                form=dict(title="➕ إضافة عميل", action=url_for("customer_new"), submit="حفظ العميل",
+                          fields=[dict(name="name", label="اسم العميل", required=True, w=220),
+                                  dict(name="phone", label="التليفون", w=140),
+                                  dict(name="governorate", label="المحافظة", w=140),
+                                  dict(name="credit_limit", label="حد الائتمان", type="number", w=130)] + _cf_fields("customer")),
+                import_cfg=_imp("customers", "استيراد عملاء Excel"),
+                headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs, rows=rows)
 
 
 @app.route("/p/customers_local/new", methods=["POST"])
@@ -1025,10 +1075,12 @@ def customer_new():
     if not name:
         return redirect(url_for("page", key="customers_local", saved="err", msg="اكتب اسم العميل."))
     try:
+        from sales import custom_fields as cf
         with db.session() as s:
             s.add(Customer(name=name, phone=request.form.get("phone", "").strip(),
                            governorate=request.form.get("governorate", "").strip(),
-                           credit_limit=float(request.form.get("credit_limit") or 0), kind="local", active=True))
+                           credit_limit=float(request.form.get("credit_limit") or 0), kind="local", active=True,
+                           extra=cf.dump(_cf_collect("customer"))))
             s.commit()
     except Exception as e:
         return redirect(url_for("page", key="customers_local", saved="err", msg=str(e)[:100]))
@@ -2078,6 +2130,64 @@ def p_invoices_local(a):
     return ctx
 
 
+def p_custom_fields(a):
+    from sales import custom_fields as cf
+    msg, note = _flash(a, "تم حفظ الحقول الإضافية.")
+    rows = []
+    for ent, label in cf.ENTITIES.items():
+        flds = cf.get_defs(ent)
+        rows.append(_tbl([label, "، ".join(flds) if flds else "— مفيش —",
+                          {"text": "➕ إضافة حقل", "href": url_for("cf_add_form", entity=ent)}]))
+    return dict(heading="الحقول الإضافية (أعمدة تضيفها بنفسك)",
+                subtitle="عرّف أعمدة/حقول زيادة تظهر في شاشات الإدخال والجداول — في البرنامج والويب.",
+                saved=msg, note=note,
+                caption="بعد ما تضيف حقل، هيظهر تلقائياً في شاشة الإدخال وفي الجدول للكيان ده.",
+                headers=["الكيان", "الحقول الإضافية الحالية", "إجراء"], rows=rows)
+
+
+@app.route("/cf/<entity>/add", methods=["GET", "POST"])
+def cf_add_form(entity):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import custom_fields as cf
+    if entity not in cf.ENTITIES:
+        return redirect(url_for("page", key="custom_fields"))
+    if request.method == "POST":
+        action = request.form.get("action", "add")
+        if action == "add":
+            lbl = (request.form.get("label") or "").strip()
+            if lbl:
+                cf.add_field(entity, lbl)
+        else:
+            cf.remove_field(entity, request.form.get("label", ""))
+        return redirect(url_for("cf_add_form", entity=entity))
+    cur = cf.get_defs(entity)
+    rows = [_tbl([n, f, {"text": "🗑 حذف", "href": url_for("cf_remove", entity=entity, label=f)}])
+            for n, f in enumerate(cur, 1)]
+    return dict_page(active="custom_fields", open_group=_KEY_GROUP.get("custom_fields"),
+                     heading="حقول إضافية — " + cf.ENTITIES[entity], subtitle="أضف أو احذف حقل.",
+                     form=dict(title="➕ إضافة حقل جديد", action=url_for("cf_add_form", entity=entity), submit="إضافة",
+                               fields=[dict(name="label", label="اسم الحقل", required=True, w=220)]),
+                     headers=["#", "اسم الحقل", "حذف"], rows=rows)
+
+
+@app.route("/cf/<entity>/remove")
+def cf_remove(entity):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales import custom_fields as cf
+    cf.remove_field(entity, request.args.get("label", ""))
+    return redirect(url_for("cf_add_form", entity=entity))
+
+
+def dict_page(**ctx):
+    full = dict(**_common())
+    full.update(ctx)
+    return render_template("table.html", **full)
+
+
+PAGES["custom_fields"] = p_custom_fields
 PAGES["invoices_local"] = p_invoices_local
 PAGES["hr_exits"] = p_hr_exits
 PAGES["hr_certificates"] = p_hr_certificates

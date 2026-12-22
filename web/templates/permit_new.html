@@ -25,6 +25,11 @@
     <label class="muted">ملاحظات:</label><input type="text" name="notes" placeholder="اختياري" style="min-width:420px">
     {% if channel=='export' %}<span class="pill warn">تصدير — فرز أول وثاني فقط</span>{% endif %}
   </div>
+  {% if cf_fields %}
+  <div class="toolbar" style="border-top:1px dashed #cbd5e1;padding-top:8px;margin-top:4px">
+    {% for fld in cf_fields %}<label class="muted">{{ fld.label }}:</label><input type="text" name="{{ fld.name }}" style="min-width:{{ fld.w }}px">{% endfor %}
+  </div>
+  {% endif %}
 </div>
 
 <div class="card">

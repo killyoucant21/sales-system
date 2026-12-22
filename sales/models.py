@@ -49,6 +49,7 @@ class Customer(Base):
     name: Mapped[str] = mapped_column(String(200), index=True)
     tax_id: Mapped[str] = mapped_column(String(40), default="")
     receiver_type: Mapped[str] = mapped_column(String(2), default="P")   # B شركة / P شخص / F أجنبي
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     governorate: Mapped[str] = mapped_column(String(60), default="")
     address: Mapped[str] = mapped_column(String(300), default="")
     phone: Mapped[str] = mapped_column(String(60), default="")
@@ -180,6 +181,7 @@ class Permit(Base):
     channel: Mapped[str] = mapped_column(String(10), default="local")               # local / cash / export
     payment: Mapped[str] = mapped_column(String(10), default="آجل")
     sale_type: Mapped[str] = mapped_column(String(30), default="بيع عادي")              # بيع عادي / دعاية وإعلان / عينات
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON)
     currency: Mapped[str] = mapped_column(String(3), default="EGP")                       # التصدير: USD
     rate: Mapped[float] = mapped_column(Float, default=1)                                 # سعر الصرف وقت التصريح
     # مسودة / بانتظار الاعتماد / معتمد / مرفوض / مصروف جزئي / مصروف بالكامل / ملغى
@@ -602,6 +604,7 @@ class EmployeeEffect(Base):
     log_in: Mapped[str] = mapped_column(String(10), default="")                   # وقت الحضور (بصمة)
     out_time: Mapped[str] = mapped_column(String(10), default="")                  # وقت الانصراف
     note: Mapped[str] = mapped_column(String(200), default="")
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON)
     created_by: Mapped[str] = mapped_column(String(60), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 
