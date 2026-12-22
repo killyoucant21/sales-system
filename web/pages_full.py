@@ -63,13 +63,39 @@ def _fmt(v):
     return str(v)
 
 
-def auto(data, extra_hide=()):
+def _cf_model(entity):
+    from sales import models as M
+    return {"clinic": M.ClinicVisit, "custody": M.ITCustody, "letter": M.PostalLetter,
+            "certificate": M.Certificate, "exit": M.EmployeeExit, "payment": M.Payment,
+            "expense": M.Expense, "cashmove": M.CashMove, "purchase": M.Purchase,
+            "supplier": M.Supplier, "item": M.Item, "employee": M.Employee,
+            "warning": M.Warning}.get(entity)
+
+
+def _cf_cols(cf_entity, ids):
+    """يرجّع (قائمة الحقول, {id: [قيم]}) للأعمدة الإضافية."""
+    from sales import custom_fields as cf
+    defs = cf.get_defs(cf_entity) if cf_entity else []
+    ids = [i for i in ids if i is not None]
+    if not defs or not ids:
+        return defs, {}
+    model = _cf_model(cf_entity)
+    if model is None:
+        return defs, {}
+    with db.session() as s:
+        objs = s.query(model).filter(model.id.in_(ids)).all()
+        return defs, {o.id: [cf.read(o).get(d, "") for d in defs] for o in objs}
+
+
+def auto(data, extra_hide=(), cf_entity=None):
     """يبني (headers, rows) من list[dict]."""
     if not data or not isinstance(data[0], dict):
         return [], []
     hide = _HIDE | set(extra_hide)
     cols = [k for k in data[0].keys() if k not in hide]
     headers = [LBL.get(k, k) for k in cols]
+    cf_defs, cf_vals = _cf_cols(cf_entity, [r.get("id") for r in data])
+    headers = headers + cf_defs
     rows = []
     for r in data:
         cells = []
@@ -79,12 +105,13 @@ def auto(data, extra_hide=()):
                 cells.append({"text": _fmt(v), "pill": _PILL.get(str(v), "")})
             else:
                 cells.append(_fmt(v))
+        cells += cf_vals.get(r.get("id"), [""] * len(cf_defs))
         rows.append(_tbl(cells))
     return headers, rows
 
 
-def page(title, sub, data, color="", kpis=None, extra_hide=(), note=None):
-    headers, rows = auto(data, extra_hide)
+def page(title, sub, data, color="", kpis=None, extra_hide=(), note=None, cf_entity=None):
+    headers, rows = auto(data, extra_hide, cf_entity=cf_entity)
     return dict(heading=title, hdr_class=color, subtitle=sub, headers=headers, rows=rows,
                 kpis=kpis, note=note)
 
@@ -249,11 +276,11 @@ def export_prices(a):
 
 # ============ المالية والحسابات ============
 def cash_in(a):
-    return page("وارد الصندوق", "المقبوضات النقدية الواردة.", fin.cash_receipts(), "#CA8A04")
+    return page("وارد الصندوق", "المقبوضات النقدية الواردة.", fin.cash_receipts(), "#CA8A04", cf_entity="cashmove")
 
 
 def cash_out(a):
-    return page("صادر الصندوق — المصروفات", "المصروفات النقدية الصادرة.", fin.expenses_list(), "#CA8A04")
+    return page("صادر الصندوق — المصروفات", "المصروفات النقدية الصادرة.", fin.expenses_list(), "#CA8A04", cf_entity="expense")
 
 
 def cashbox(a):
@@ -263,15 +290,15 @@ def cashbox(a):
 
 
 def checks(a):
-    return page("وارد الشيكات (أوراق القبض)", "الشيكات الواردة ومواعيد استحقاقها.", fin.checks(), "#CA8A04")
+    return page("وارد الشيكات (أوراق القبض)", "الشيكات الواردة ومواعيد استحقاقها.", fin.checks(), "#CA8A04", cf_entity="payment")
 
 
 def bank_receipts(a):
-    return page("المقبوضات البنكية", "التحويلات والإيداعات البنكية.", fin.bank_receipts(), "#CA8A04")
+    return page("المقبوضات البنكية", "التحويلات والإيداعات البنكية.", fin.bank_receipts(), "#CA8A04", cf_entity="payment")
 
 
 def customer_statement(a):
-    return page("كشف حساب العملاء", "أرصدة ومعاملات العملاء.", col.payments_list(), "#CA8A04")
+    return page("كشف حساب العملاء", "أرصدة ومعاملات العملاء.", col.payments_list(), "#CA8A04", cf_entity="payment")
 
 
 def customer_withdrawals(a):
@@ -344,15 +371,15 @@ def shifts_list(a):
 
 
 def clinic(a):
-    return page("العيادة والخدمات الطبية", "زيارات العيادة.", hr.clinic_list(), "#0E7490")
+    return page("العيادة والخدمات الطبية", "زيارات العيادة.", hr.clinic_list(), "#0E7490", cf_entity="clinic")
 
 
 def it_custody(a):
-    return page("عهد تكنولوجيا المعلومات", "عهد الأجهزة والأصول.", hr.it_custody_list(), "#0E7490")
+    return page("عهد تكنولوجيا المعلومات", "عهد الأجهزة والأصول.", hr.it_custody_list(), "#0E7490", cf_entity="custody")
 
 
 def postal_qr(a):
-    return page("مراسلات الموظفين (QR)", "خطابات ومراسلات الموظفين.", hr.letters_list(), "#0E7490")
+    return page("مراسلات الموظفين (QR)", "خطابات ومراسلات الموظفين.", hr.letters_list(), "#0E7490", cf_entity="letter")
 
 
 def certificates(a):
@@ -368,7 +395,7 @@ def salary_permits(a):
 
 
 def exits(a):
-    return page("إذن خروج وعودة", "أذونات الخروج والعودة.", hr.exits_list(), "#0E7490")
+    return page("إذن خروج وعودة", "أذونات الخروج والعودة.", hr.exits_list(), "#0E7490", cf_entity="exit")
 
 
 def delays(a):

@@ -294,9 +294,11 @@ def p_hr_directory(args):
 
 
 def p_hr_warnings(args):
+    from sales.models import Warning as _Wrn
     ws = hr.warnings_list()
+    _defs, _cv = _cf_bulk("warning", _Wrn, [r.get("id") for r in ws])
     rows = [_tbl([n, r["code"], r["name"], r["dept"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"],
-                  {"text": "🖨 خطاب", "href": url_for("print_warning", wid=r["id"])}])
+                  {"text": "🖨 خطاب", "href": url_for("print_warning", wid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs)))
             for n, r in enumerate(ws, 1)]
     msg = {"ok": "تم تسجيل الإنذار وحفظه في قاعدة البيانات.",
            "nocode": "لم يتم العثور على موظف بهذا الكود."}.get(args.get("saved"))
@@ -308,7 +310,7 @@ def p_hr_warnings(args):
                                   dict(name="kind", label="الدرجة", type="select", options=hr.WARNING_KINDS, required=True),
                                   dict(name="reason", label="السبب", required=True, w=240),
                                   dict(name="penalty", label="الجزاء (اختياري)", w=160)] + _cf_fields("warning")),
-                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ", "خطاب"], rows=rows)
+                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ", "خطاب"] + _defs, rows=rows)
 
 
 @app.route("/p/hr_warnings/new", methods=["POST"])
@@ -1103,6 +1105,19 @@ def _cf_collect(entity):
     """يجمع قيم الحقول الإضافية من الفورم."""
     from sales import custom_fields as cf
     return {f: (request.form.get("cf_" + f) or "").strip() for f in cf.get_defs(entity)}
+
+
+def _cf_bulk(entity, model, ids):
+    """يرجّع (قائمة الحقول, {id: [قيم الحقول]}) لعرضها كأعمدة في جدول."""
+    from sales import custom_fields as cf
+    defs = cf.get_defs(entity)
+    ids = [i for i in ids if i is not None]
+    if not defs or not ids:
+        return defs, {}
+    with db.session() as s:
+        objs = s.query(model).filter(model.id.in_(ids)).all()
+        vals = {o.id: [cf.read(o).get(d, "") for d in defs] for o in objs}
+    return defs, vals
 
 
 def _apply_cf(entity, model, match=None):
@@ -2128,10 +2143,12 @@ def hr_exit_new():
 
 
 def p_hr_certificates(a):
+    from sales.models import Certificate as _Crt
     cs = hr.certificates_list() if hasattr(hr, "certificates_list") else []
+    _defs, _cv = _cf_bulk("certificate", _Crt, [r.get("id") for r in cs])
     rows = [_tbl([n, r.get("emp_code", r.get("code", "")), r.get("emp_name", r.get("name", "")),
                   r.get("kind", ""), r.get("to_whom", ""), str(r.get("date", "")),
-                  {"text": "🖨 طباعة", "href": url_for("print_certificate", cid=r["id"])}])
+                  {"text": "🖨 طباعة", "href": url_for("print_certificate", cid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs)))
             for n, r in enumerate(cs, 1)]
     msg, note = _flash(a, "تم إصدار الشهادة وحفظها.")
     return dict(heading="الشهادات والمستخرجات", subtitle="الشهادات الصادرة للموظفين.", saved=msg, note=note,
@@ -2139,7 +2156,7 @@ def p_hr_certificates(a):
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="kind", label="نوع الشهادة", type="select", options=hr.CERT_KINDS, required=True),
                                   dict(name="to_whom", label="إلى جهة", w=200)] + _cf_fields("certificate")),
-                headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة"], rows=rows)
+                headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة"] + _defs, rows=rows)
 
 
 @app.route("/p/hr_certificates/new", methods=["POST"])
