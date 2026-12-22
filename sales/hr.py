@@ -315,17 +315,15 @@ def is_leave_blocked(emp_id):
 
 
 def leave_exhausted_ack_html(emp_id, date=None):
-    """إقرار استنفاد رصيد الإجازات — للطباعة والتوقيع."""
+    """إقرار استنفاد رصيد الإجازات — للطباعة والتوقيع (بدون أي أرقام رصيد متبقٍّ)."""
     import html as _h
     date = date or dt.date.today()
     with db.session() as s:
         e = s.get(Employee, emp_id)
-    summ = effects_summary(emp_id)
     name = _h.escape(e.name if e else "")
     code = _h.escape(e.code if e else "")
     dept = _h.escape((e.form_emp or "") if e else "")
     company = _company_name()
-    al = summ.get("annual_left", 0); ca = summ.get("casual_left", 0)
     return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:13pt;line-height:2.1;padding:16px 28px">
 <div style="text-align:center"><b style="font-size:16pt">{_h.escape(company)}</b><br>
 <span style="color:#555">إدارة الشؤون الإدارية والموارد البشرية</span></div>
@@ -333,11 +331,8 @@ def leave_exhausted_ack_html(emp_id, date=None):
 إقرار استنفاد رصيد الإجازات</h2>
 <p style="text-align:left;color:#555">التاريخ: {date.strftime('%Y-%m-%d')}</p>
 <p>أقر أنا الموظف / <b>{name}</b> — الكود <b>{code}</b> — قسم <b>{dept}</b></p>
-<p>بأنني قد استنفدت رصيد إجازاتي لدى الشركة، وأن الرصيد المتبقي كالتالي:</p>
-<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;margin:8px 0">
-<tr style="background:#FEF3C7"><th style="padding:8px">الرصيد السنوي المتبقي</th><th style="padding:8px">الرصيد العارض المتبقي</th></tr>
-<tr><td style="text-align:center"><b>{al}</b> يوم</td><td style="text-align:center"><b>{ca}</b> يوم</td></tr></table>
-<p>وأتعهد بعدم المطالبة بأي إجازة إضافية بعد استنفاد الرصيد إلا وفقًا للوائح الشركة وقانون العمل،
+<p>بأنني قد <b>استنفدت كامل رصيد إجازاتي</b> لدى الشركة، وأنه <b>لم يَعُد لديّ أي رصيد إجازات</b>.</p>
+<p>وأتعهد بعدم المطالبة بأي إجازة بعد تاريخه إلا وفقًا للوائح الشركة وقانون العمل،
 وأتحمّل ما يترتب على أي انقطاع عن العمل من جزاءات.</p>
 <br><br>
 <table width="100%" style="margin-top:30px"><tr>
