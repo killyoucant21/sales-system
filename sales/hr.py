@@ -264,6 +264,17 @@ def cycle_rows(emp_id, year, month):
     return rows
 
 
+def cycle_counts(emp_id, year=None, month=None):
+    """عدّادات الموظف في الدورة الحالية: حضور / غياب / أيام تأخير / دقائق تأخير."""
+    today = dt.date.today()
+    rows = cycle_rows(emp_id, year or today.year, month or today.month)
+    present = sum(1 for r in rows if r["effect"] == "حضور")
+    absent = sum(1 for r in rows if r["effect"] == "غياب")
+    late_days = sum(1 for r in rows if (r["late"] or 0) > 0)
+    late_min = sum((r["late"] or 0) for r in rows)
+    return {"present": present, "absent": absent, "late_days": late_days, "late_minutes": late_min}
+
+
 def set_effect(emp_id, date, effect, shift="", late=0, user=""):
     with db.session() as s:
         l = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp_id, EmployeeEffect.date == date))

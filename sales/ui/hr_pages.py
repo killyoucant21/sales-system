@@ -1487,10 +1487,42 @@ class AttendanceKioskPage(QWidget):
         self.result.setStyleSheet("font-size:14pt;font-weight:bold;border-radius:8px;padding:10px")
         v.addWidget(self.result)
 
+        # بطاقة بيانات الموظف وعدّاداته (تظهر مع كل ضربة)
+        self.card_info = QFrame(); self.card_info.setStyleSheet("QFrame{background:#F8FAFC;border:2px solid #0E7490;border-radius:12px}")
+        ci = QHBoxLayout(self.card_info); ci.setContentsMargins(18, 12, 18, 12)
+        self.ci_name = QLabel("—"); self.ci_name.setStyleSheet("font-size:16pt;font-weight:bold;color:#0E7490;background:transparent")
+        self.ci_meta = QLabel(""); self.ci_meta.setStyleSheet("color:#475569;background:transparent;font-size:11pt")
+        left = QVBoxLayout(); left.addWidget(self.ci_name); left.addWidget(self.ci_meta)
+        ci.addLayout(left); ci.addStretch()
+        self.ci_present = self._stat("أيام الحضور", "#166534", "#DCFCE7")
+        self.ci_absent = self._stat("أيام الغياب", "#B91C1C", "#FEE2E2")
+        self.ci_late = self._stat("التأخيرات", "#92400E", "#FEF3C7")
+        for s in (self.ci_present, self.ci_absent, self.ci_late):
+            ci.addWidget(s["box"])
+        self.card_info.setVisible(False)
+        v.addWidget(self.card_info)
+
         v.addWidget(theme.h2("آخر الضربات"))
         self.t = cw.table(["كود الموظف", "اسم الموظف", "المكنة", "النوع", "الوقت"], (115, 240, 160, 80, 150), multi=False)
         v.addWidget(self.t, 1)
         self.reload()
+
+    def _stat(self, label, color, bg):
+        box = QFrame(); box.setStyleSheet(f"QFrame{{background:{bg};border-radius:10px}}"); box.setMinimumWidth(110)
+        lv = QVBoxLayout(box); lv.setContentsMargins(14, 8, 14, 8)
+        num = QLabel("0"); num.setAlignment(Qt.AlignCenter); num.setStyleSheet(f"font-size:22pt;font-weight:bold;color:{color};background:transparent")
+        lb = QLabel(label); lb.setAlignment(Qt.AlignCenter); lb.setStyleSheet(f"color:{color};background:transparent;font-size:10pt")
+        lv.addWidget(num); lv.addWidget(lb)
+        return {"box": box, "num": num}
+
+    def _show_info(self, emp):
+        c = hr.cycle_counts(emp["id"])
+        self.ci_name.setText(emp["name"])
+        self.ci_meta.setText(f'كود: {emp["code"]}   •   {emp.get("dept","")} / {emp.get("sub","")}')
+        self.ci_present["num"].setText(str(c["present"]))
+        self.ci_absent["num"].setText(str(c["absent"]))
+        self.ci_late["num"].setText(str(c["late_days"]))
+        self.card_info.setVisible(True)
 
     def _load_stations(self):
         self.station.clear()
@@ -1513,15 +1545,27 @@ class AttendanceKioskPage(QWidget):
             if not is_open:
                 self.result.setText(f"🔒 {known['name']} — {known['code']}\n{msg}")
                 self.result.setStyleSheet("font-size:13pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEF3C7;color:#92400E")
+                self._show_info(known)
                 self.swipe.clear(); self.swipe.setFocus(); return
         emp = hr.swipe_card(code, self.station.currentData(), self.kind.currentText())
         if emp:
-            self.result.setText(f'✅ {emp["name"]} — {emp["code"]}\n{emp["dept"]} / {emp["sub"]}')
+            self.result.setText(f'✅ تم تسجيل {self.kind.currentText()} — {emp["name"]}')
             self.result.setStyleSheet("font-size:14pt;font-weight:bold;border-radius:8px;padding:10px;background:#DCFCE7;color:#166534")
+            self._show_info(emp)
         else:
             self.result.setText(f"⚠ كارت غير معروف: {code}")
             self.result.setStyleSheet("font-size:14pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEE2E2;color:#991B1B")
+            self.card_info.setVisible(False)
         self.swipe.clear(); self.swipe.setFocus(); self.reload()
+
+    def showEvent(self, e):
+        super().showEvent(e); self.swipe.setFocus()
+
+    def focusInEvent(self, e):
+        super().focusInEvent(e); self.swipe.setFocus()
+
+    def mousePressEvent(self, e):
+        super().mousePressEvent(e); self.swipe.setFocus()
 
     def reload(self):
         rows = hr.recent_swipes(50)
@@ -2433,14 +2477,14 @@ class AlertsPage(QWidget):
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
         # تبويب لكل نوع تنبيه
         self.t_pension = self._tab("قرب سن المعاش", ["كود", "الاسم", "القسم", "المصنع", "السن الحالي", "سن المعاش", "تاريخ المعاش", "الحالة"],
-                                   (90, 190, 140, 100, 90, 90, 120, 110), "معاش")
+                                   (85, 300, 150, 100, 85, 85, 110, 110), "معاش")
         self.t_missing = self._tab("بيانات ناقصة", ["كود", "الاسم", "القسم", "المصنع", "الناقص"],
-                                   (90, 220, 170, 120, 220), "بيانات_ناقصة")
+                                   (85, 300, 180, 120, 200), "بيانات_ناقصة")
         self.t_contract = self._tab("عقود قربت تنتهي", ["كود", "الاسم", "القسم", "المصنع", "تاريخ الانتهاء", "باقي (يوم)", "الحالة"],
-                                    (90, 200, 150, 110, 120, 100, 110), "عقود")
-        self.t_cards = self._tab("كروت ناقصة", ["كود", "الاسم", "القسم", "المصنع"], (90, 240, 180, 130), "كروت_ناقصة")
+                                    (85, 300, 150, 110, 120, 95, 100), "عقود")
+        self.t_cards = self._tab("كروت ناقصة", ["كود", "الاسم", "القسم", "المصنع"], (85, 320, 200, 140), "كروت_ناقصة")
         self.t_absence = self._tab("غياب أكثر من 5 أيام", ["كود", "الاسم", "القسم", "المصنع", "الموبايل", "أيام الغياب"],
-                                   (90, 200, 150, 110, 120, 100), "غياب")
+                                   (85, 300, 150, 110, 120, 95), "غياب")
         self.reload()
 
     def _tab(self, title, headers, widths, export_name):
