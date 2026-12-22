@@ -2843,6 +2843,69 @@ class WarningsPage(QWidget):
         self.reload()
 
 
+class ExportCarsPage(QWidget):
+    TITLE = "سيارات التصدير بالدول (خروج)"
+    SUB = "متابعة سيارات ومنصرف مبيعات التصدير بالدول — عدد السيارات الخارجة من بوابة الأمن وإجمالي الأمتار والكراتين لكل دولة."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("مكتب الأمن والبوابة — سيارات التصدير بالدول", self.SUB, color="#DC2626"))
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("حركة اليوم:"))
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day.dateChanged.connect(self.reload); bar.addWidget(self.day)
+        self.alldates = QCheckBox("كل التواريخ"); self.alldates.stateChanged.connect(self.reload); bar.addWidget(self.alldates)
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالسيارة / السائق / العميل / الدولة…"); self.q.textChanged.connect(self._fill)
+        bar.addWidget(self.q, 1)
+        bar.addWidget(theme.btn("🔎 بحث", "primary", self.reload))
+        bar.addWidget(theme.btn("🖨 طباعة البيان A4", "", self.print_report))
+        v.addLayout(bar)
+        self.k = cw.Kpis(5); v.addWidget(self.k)
+        self.t = cw.table(["الدولة", "عدد السيارات", "تصاريح خروج", "خرجت من البوابة", "داخل المصنع (انتظار)",
+                           "إجمالي الأمتار (م²)", "إجمالي الكراتين"],
+                          (180, 110, 110, 150, 160, 160, 140), multi=False)
+        v.addWidget(self.t, 1)
+        self.reload()
+
+    def reload(self):
+        d = None if self.alldates.isChecked() else self.day.date().toPython()
+        self.data = sec.export_cars_by_country(d)
+        self.k.set([("دول التصدير", self.data["n_countries"], "#0E7490"),
+                    ("إجمالي السيارات", self.data["total_cars"], "#2563EB"),
+                    ("خرجت من البوابة", self.data["total_out"], theme.GREEN),
+                    ("داخل المصنع (انتظار)", self.data["total_in"], "#B45309"),
+                    ("إجمالي الأمتار / الكراتين", f"{self.data['total_m']:,.0f} / {self.data['total_c']:,.0f}", "#DC2626")])
+        self._fill()
+
+    def _fill(self):
+        term = self.q.text().strip()
+        self.t.setRowCount(0)
+        for c in self.data["countries"]:
+            if term and term not in c["country"]:
+                continue
+            i = self.t.rowCount(); self.t.insertRow(i)
+            vals = [c["country"], c["cars"], c["permits"], c["out"], c["inside"],
+                    f"{c['meters']:,.2f}", f"{c['cartons']:,.0f}"]
+            for ci, val in enumerate(vals):
+                it = _cell(str(val))
+                if ci == 0:
+                    f = it.font(); f.setBold(True); it.setFont(f)
+                if ci == 4 and c["inside"]:
+                    it.setForeground(QColor("#B45309"))
+                self.t.setItem(i, ci, it)
+
+    def print_report(self):
+        head = ["الدولة", "عدد السيارات", "تصاريح خروج", "خرجت", "داخل المصنع", "إجمالي الأمتار", "إجمالي الكراتين"]
+        rows = [[c["country"], c["cars"], c["permits"], c["out"], c["inside"], f"{c['meters']:,.2f}", f"{c['cartons']:,.0f}"]
+                for c in self.data["countries"]]
+        d = "كل التواريخ" if self.alldates.isChecked() else self.day.date().toString("yyyy-MM-dd")
+        tt.print_html(self, "سيارات التصدير بالدول", tt.table_html("سيارات التصدير بالدول (خروج)", head, rows, f"حركة {d}"), landscape=True)
+
+    def refresh(self):
+        self.reload()
+
+
 class SecurityDispatchPage(QWidget):
     TITLE = "بيان منصرف مكتب أمن البوابة"
     SUB = "بيان كميات المنصرف الخارج من بوابة الأمن (شامل محلي + تصدير + دعاية) بالمقاس والسعة والدرجات — بالمتر والكرتونة."
