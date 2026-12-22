@@ -617,10 +617,7 @@ class EmployeeEffectsPage(QWidget):
         theme.info(self, "استخدم عمود «الحركة المطلوبة» في الجدول لتسجيل مؤثرات، أو شاشة «تسجيل المؤثرات والجزاءات» لفترة كاملة.", "إضافة مؤثرات")
 
     def guide(self):
-        rows = "".join(f"<tr><td style='padding:4px 10px'>{e}</td><td style='padding:4px 10px'>{_effect_desc(e)}</td></tr>" for e in hr.EFFECTS)
-        html = f"<h3>دليل الحركات والمؤثرات</h3><table border='1' cellspacing='0' style='border-collapse:collapse'>" \
-               f"<tr style='background:#7A1026;color:white'><th style='padding:6px'>المؤثر</th><th style='padding:6px'>المعنى</th></tr>{rows}</table>"
-        tt.print_html(self, "دليل الحركات", html, landscape=False)
+        EffectsLegendDialog(self).exec()
 
     def review(self):
         if not self.emp_id:
@@ -753,6 +750,42 @@ class AbsenceAlertDialog(QDialog):
                     if c in (0, 6):
                         f = it.font(); f.setBold(True); it.setFont(f)
                 self.t.setItem(i, c, it)
+
+
+class EffectsLegendDialog(QDialog):
+    """دليل كل المؤثرات وألوانها + معناها — مرجع سريع للمستخدم."""
+    def __init__(self, parent=None):
+        super().__init__(parent); self.setWindowTitle("📖 دليل الحركات والألوان")
+        self.resize(640, 680); self.setLayoutDirection(Qt.RightToLeft)
+        v = QVBoxLayout(self)
+        v.addWidget(theme.h2("دليل الحركات والمؤثرات — وألوانها"))
+        v.addWidget(theme.hint("ده كل المؤثرات المتاحة. تقدر تبحث عن موظف وتغيّر حركته في أي يوم (مثلاً كان «غياب» وهو جه → غيّرها «حضور» أو «مأمورية»)."))
+        self.t = cw.table(["المؤثر", "المعنى", "بيخصم رصيد؟"], (180, 300, 120), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t))
+        self.t.setAlternatingRowColors(False)
+        v.addWidget(self.t, 1)
+        show = [e for e in hr.EFFECTS if e != "لا تغيير"]
+        for e in show:
+            i = self.t.rowCount(); self.t.insertRow(i)
+            self.t.setItem(i, 0, _paint_effect(_cell(e), e))
+            self.t.setItem(i, 1, _cell(_effect_desc(e)))
+            bal = "سنوي" if e in hr.ANNUAL_EFFECTS else ("عارضة" if e in hr.CASUAL_EFFECTS else "—")
+            self.t.setItem(i, 2, _cell(bal))
+        b = QHBoxLayout()
+        b.addWidget(theme.btn("🖨 طباعة", "", self._print)); b.addStretch()
+        b.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(b)
+
+    def _print(self):
+        rows = "".join(
+            f"<tr><td style='padding:5px 10px;background:{EFFECT_BG.get(e,'#fff')};"
+            f"color:{EFFECT_COLOR.get(e,'#334155')};font-weight:bold'>{e}</td>"
+            f"<td style='padding:5px 10px'>{_effect_desc(e)}</td></tr>"
+            for e in hr.EFFECTS if e != "لا تغيير")
+        html = ("<h3>دليل الحركات والمؤثرات وألوانها</h3>"
+                "<table border='1' cellspacing='0' style='border-collapse:collapse'>"
+                "<tr style='background:#7A1026;color:white'><th style='padding:6px'>المؤثر</th>"
+                f"<th style='padding:6px'>المعنى</th></tr>{rows}</table>")
+        tt.print_html(self, "دليل الحركات", html, landscape=False)
 
 
 class BalanceDialog(QDialog):
