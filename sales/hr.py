@@ -324,7 +324,7 @@ def get_salary(emp_id):
         if not sal:
             return None
         return {"shamel": sal.shamel, "adaa": sal.adaa, "arbah": sal.arbah, "tamayoz": sal.tamayoz,
-                "shahri": sal.shahri, "total": sal.total, "locked": sal.locked,
+                "taqyeem": sal.taqyeem, "shahri": sal.shahri, "total": sal.total, "locked": sal.locked,
                 "tamayoz1": sal.tamayoz1, "tamayoz2": sal.tamayoz2, "tamayoz3": sal.tamayoz3, "tamayoz20": sal.tamayoz20}
 
 
@@ -349,7 +349,7 @@ def save_salary(emp_id, vals, user="", is_admin=False, first_time=False):
                 return False, "المرتب متقفل — محتاج تصريح من المدير (قسم الاستحقاقات)."
             permit.status = "used"
         # سجّل التغييرات للتنبيه
-        FIELDS = ["shamel", "adaa", "arbah", "tamayoz", "shahri", "tamayoz1", "tamayoz2", "tamayoz3", "tamayoz20"]
+        FIELDS = ["shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri", "tamayoz1", "tamayoz2", "tamayoz3", "tamayoz20"]
         for f in FIELDS:
             if f in vals:
                 old = getattr(sal, f) or 0

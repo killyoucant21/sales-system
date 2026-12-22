@@ -339,11 +339,11 @@ class EmployeeDialog(QDialog):
 
         # ---- تبويب المرتب (سرّي)
         w2 = QWidget(); sf = QFormLayout(w2)
-        note = QLabel("المرتب سرّي ويظهر في قسم الاستحقاقات فقط. الإجمالي = الشامل + الأداء + الأرباح + التميز. الشهري منفصل.")
+        note = QLabel("المرتب سرّي ويظهر في قسم الاستحقاقات فقط. الإجمالي = الشامل + الأداء + الأرباح + التميز + التقييم. الشهري منفصل (مش داخل الإجمالي).")
         note.setWordWrap(True); note.setStyleSheet("color:#92400E;background:#FEF3C7;border-radius:6px;padding:8px")
         sf.addRow(note)
         self.sal = {}
-        for key, lbl in (("shamel", "الشامل"), ("adaa", "الأداء"), ("arbah", "الأرباح"), ("tamayoz", "التميز")):
+        for key, lbl in (("shamel", "الشامل"), ("adaa", "الأداء"), ("arbah", "الأرباح"), ("tamayoz", "التميز"), ("taqyeem", "التقييم")):
             sp = QDoubleSpinBox(); sp.setRange(0, 1e7); sp.setGroupSeparatorShown(True); sp.valueChanged.connect(self._recalc)
             self.sal[key] = sp; sf.addRow(lbl, sp)
         self.total_lbl = QLabel("0.00"); self.total_lbl.setStyleSheet(f"color:{COLOR};font-weight:bold;font-size:14pt")
@@ -371,7 +371,7 @@ class EmployeeDialog(QDialog):
             self.pic.setPixmap(QPixmap(p).scaled(150, 170, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def _recalc(self):
-        t = sum(self.sal[k].value() for k in ("shamel", "adaa", "arbah", "tamayoz"))
+        t = sum(self.sal[k].value() for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem"))
         self.total_lbl.setText(f"{t:,.2f}")
 
     def _load(self):
@@ -400,8 +400,8 @@ class EmployeeDialog(QDialog):
         # المرتب
         sal = hr.get_salary(self.emp_id)
         if sal:
-            for k in ("shamel", "adaa", "arbah", "tamayoz", "shahri"):
-                self.sal[k].setValue(sal[k])
+            for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri"):
+                self.sal[k].setValue(sal.get(k, 0))
             self._recalc()
             if sal["locked"] and not self.is_admin:
                 for sp in self.sal.values():
@@ -445,7 +445,7 @@ class EmployeeDialog(QDialog):
             self.emp_id = hr.save_employee(data, self.emp_id)
             # المرتب
             uname = getattr(self.user, "username", "")
-            vals = {k: self.sal[k].value() for k in ("shamel", "adaa", "arbah", "tamayoz", "shahri")}
+            vals = {k: self.sal[k].value() for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri")}
             if any(vals.values()):
                 ok, msg = hr.save_salary(self.emp_id, vals, user=uname, is_admin=self.is_admin)
                 if not ok:
@@ -1702,7 +1702,7 @@ class EntitlementsPage(QWidget):
         super().__init__(); self.user = user
         self.is_admin = bool(getattr(user, "is_admin", False))
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
-        v.addWidget(cw.banner("الاستحقاقات (سرّي)", "إجمالي مرتبات واستحقاقات العاملين — الإجمالي = الشامل + الأداء + الأرباح + التميز",
+        v.addWidget(cw.banner("الاستحقاقات (سرّي)", "إجمالي مرتبات واستحقاقات العاملين — الإجمالي = الشامل + الأداء + الأرباح + التميز + التقييم",
                               [theme.btn("⤓ استيراد إجمالي الدخل (Excel)", "", self.import_income),
                                theme.btn("⤓ استيراد التميز (Excel)", "", self.import_tamayoz)], color="#7A1026"))
         # تنبيهات تعديل المرتب

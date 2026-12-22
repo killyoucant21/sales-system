@@ -586,6 +586,7 @@ class Employee(Base):
     status_note: Mapped[str] = mapped_column(String(200), default="")               # سبب الإيقاف/الاستقالة
     photo: Mapped[str] = mapped_column(String(250), default="")                     # مسار الصورة
     managers_gate: Mapped[bool] = mapped_column(Boolean, default=False)            # مسجّل كمدير ببوابة المديرين
+    leave_blocked: Mapped[bool] = mapped_column(Boolean, default=False)            # موقوف صرف إجازات (استنفد رصيده)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 
 
@@ -626,6 +627,7 @@ class EmployeeSalary(Base):
     adaa: Mapped[float] = mapped_column(Float, default=0)          # الأداء
     arbah: Mapped[float] = mapped_column(Float, default=0)         # الأرباح
     tamayoz: Mapped[float] = mapped_column(Float, default=0)       # التميز
+    taqyeem: Mapped[float] = mapped_column(Float, default=0)       # التقييم
     shahri: Mapped[float] = mapped_column(Float, default=0)        # الشهري (منفصل)
     tamayoz1: Mapped[float] = mapped_column(Float, default=0)
     tamayoz2: Mapped[float] = mapped_column(Float, default=0)
@@ -637,7 +639,7 @@ class EmployeeSalary(Base):
 
     @property
     def total(self) -> float:
-        return (self.shamel or 0) + (self.adaa or 0) + (self.arbah or 0) + (self.tamayoz or 0)
+        return (self.shamel or 0) + (self.adaa or 0) + (self.arbah or 0) + (self.tamayoz or 0) + (self.taqyeem or 0)
 
 
 class SalaryEditLog(Base):
