@@ -18,6 +18,7 @@
     <input name="password" type="password" required>
     <button class="btn" type="submit">دخول</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    <a href="{{ url_for('recover') }}" style="display:block;margin-top:14px;color:#0E7490;font-size:13px;text-decoration:none">نسيت الباسورد؟ (مفتاح الطوارئ)</a>
   </form>
 </div>
 </body>

@@ -74,6 +74,33 @@ def login():
     return render_template("login.html")
 
 
+@app.route("/recover", methods=["GET", "POST"])
+def recover():
+    from sales import recovery
+    if request.method == "POST":
+        try:
+            recovery.reset_admin_password(request.form.get("key", ""), request.form.get("username", ""),
+                                          request.form.get("new_password", ""))
+            return render_template("recover.html", ok="تم تغيير الباسورد — تقدر تدخل بيه دلوقتي.")
+        except Exception as e:
+            return render_template("recover.html", error=str(e)[:160])
+    return render_template("recover.html")
+
+
+@app.route("/p/admin_users/recovery_key", methods=["POST"])
+def admin_recovery_key():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import recovery
+    try:
+        key = recovery.create(u)
+        session["_last_key"] = key
+        return redirect(url_for("page", key="admin_users", saved="key"))
+    except Exception as e:
+        return redirect(url_for("page", key="admin_users", saved="err", msg=str(e)[:100]))
+
+
 @app.route("/logout")
 def logout():
     session.clear()
@@ -583,12 +610,23 @@ def p_admin_users(args):
     msg = "تم إنشاء المستخدم وحفظه." if args.get("saved") == "ok" else None
     note = ("⚠ اسم المستخدم موجود بالفعل." if args.get("saved") == "dup"
             else ("⚠ " + args.get("msg", "تعذّر الحفظ.")) if args.get("saved") == "err" else None)
+    from sales import recovery
+    key_shown = None
+    if args.get("saved") == "key":
+        key_shown = session.pop("_last_key", None)
+    rinfo = recovery.info()
+    key_note = ("🔑 مفتاح الطوارئ الجديد: " + key_shown + " — اكتبه على ورقة واحفظه في مكان أمين. مش هيظهر تاني."
+                ) if key_shown else ("مفتاح طوارئ متفعّل (اتعمل " + rinfo.get("at", "") + ")" if rinfo.get("exists") else
+                                     "⚠ مفيش مفتاح طوارئ — اعمل واحد عشان متتقفلش لو نسيت الباسورد.")
     return dict(heading="المستخدمين والصلاحيات", subtitle="مستخدمي النظام.", saved=msg, note=note,
                 form=dict(title="➕ إضافة مستخدم", action=url_for("admin_user_new"), submit="إنشاء المستخدم",
                           fields=[dict(name="username", label="اسم المستخدم", required=True, w=150),
                                   dict(name="full_name", label="الاسم الكامل", w=180),
                                   dict(name="password", label="كلمة المرور", type="password", required=True, w=150),
                                   dict(name="role", label="الصلاحية", type="select", options=["مستخدم", "مدير"], required=True)]),
+                form2=dict(title="🔑 مفتاح الطوارئ (لو نسيت الباسورد)", action=url_for("admin_recovery_key"),
+                           submit="إنشاء/تجديد مفتاح طوارئ", btn="", fields=[]),
+                caption=key_note,
                 headers=["#", "اسم المستخدم", "الاسم", "الصلاحية", "الحالة"], rows=rows)
 
 
