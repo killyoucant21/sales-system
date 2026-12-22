@@ -24,7 +24,7 @@ from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKi
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
                        ExitReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
                        ITCustodyPage, ClinicPage, EntitlementsPage, MovementAbsencePage,
-                       LivePresencePage, AuditLogPage, LeaveSheetPage, TasqeenDashboardPage)
+                       LivePresencePage, AuditLogPage, LeaveSheetPage, TasqeenDashboardPage, AlertsPage)
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -295,7 +295,7 @@ NAV = [
                                    ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")]),
     ("الضرائب", [("الفواتير الإلكترونية", "send"), ("حسابات الضرائب", "tax")]),
     ("الإدارة", [("لوحة المدير", "report"), ("الرسائل والمحادثات", "bell"), ("الملف الشخصي", "user"), ("التقارير", "report"), ("المستخدمين والصلاحيات", "user"), ("سجل الحركات", "archive"), ("الإعدادات", "settings")]),
-    ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("تحليل التسكين (داش بورد)", "report"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
+    ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("لوحة التنبيهات", "report"), ("تحليل التسكين (داش بورد)", "report"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
                         ("من بالداخل الآن", "users2"), ("مراسلات الموظفين (QR)", "send"), ("التقرير الشامل", "report"),
                         ("مؤثرات الموظفين", "report"), ("تسجيل المؤثرات والجزاءات", "edit"), ("إحصائيات المؤثرات", "report"),
                         ("حركة الموظفين والغياب", "users2"), ("تسجيل التأخيرات", "hourglass"), ("استعلام المؤثرات", "eye"),
@@ -389,7 +389,7 @@ class MainWindow(QMainWindow):
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
-                   "تحليل التسكين (داش بورد)": c("hr", "reports", "settings"),
+                   "تحليل التسكين (داش بورد)": c("hr", "reports", "settings"), "لوحة التنبيهات": c("hr", "reports", "settings"),
                    "تسجيل كروت الموظفين": c("hr", "settings"), "محطة الحضور (الكارت)": c("hr", "security_gate", "settings"),
                    "من بالداخل الآن": c("hr", "security_gate", "reports", "settings"), "سجل التدقيق": c("hr", "reports", "settings"),
                    "مؤثرات الموظفين": c("hr", "reports", "settings"), "تسجيل المؤثرات والجزاءات": c("hr", "settings"),
@@ -418,7 +418,7 @@ class MainWindow(QMainWindow):
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
-                   "دليل شؤون الموظفين": EmployeeDirectoryPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
+                   "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
                    "تسجيل كروت الموظفين": CardRegistrationPage,
                    "محطة الحضور (الكارت)": AttendanceKioskPage, "من بالداخل الآن": LivePresencePage,
                    "سجل التدقيق": AuditLogPage, "مؤثرات الموظفين": EmployeeEffectsPage,

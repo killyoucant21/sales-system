@@ -306,6 +306,9 @@ class EmployeeDialog(QDialog):
         self.hire = QDateEdit(QDate.currentDate()); self.hire.setCalendarPopup(True); self.hire.setDisplayFormat("yyyy-MM-dd"); f.addRow("تاريخ التعيين", self.hire)
         self.shift = QComboBox(); self.shift.addItems(list(hr.SHIFTS.keys())); f.addRow("الوردية", self.shift)
         self.contract = QComboBox(); self.contract.addItems(["عقد", "بدون"]); f.addRow("عقد / بدون", self.contract)
+        self.contract_end = QDateEdit(); self.contract_end.setCalendarPopup(True); self.contract_end.setDisplayFormat("yyyy-MM-dd")
+        self.contract_end.setMinimumDate(QDate(2000, 1, 1)); self.contract_end.setSpecialValueText("— بدون تاريخ —")
+        self.contract_end.setDate(self.contract_end.minimumDate()); f.addRow("تاريخ انتهاء العقد", self.contract_end)
         self.nat = QLineEdit(); f.addRow("الرقم القومي", self.nat)
         self.ins = QLineEdit(); f.addRow("الرقم التأميني", self.ins)
         self.insjob = QLineEdit(); f.addRow("الوظيفة بالتأمينات", self.insjob)
@@ -382,6 +385,10 @@ class EmployeeDialog(QDialog):
             self.hire.setDate(QDate(e["hire_date"].year, e["hire_date"].month, e["hire_date"].day))
         self.shift.setCurrentText(e["shift"] or "الوردية الأولى")
         self.contract.setCurrentText(e["contract"] or "عقد")
+        if e.get("contract_end"):
+            self.contract_end.setDate(QDate(e["contract_end"].year, e["contract_end"].month, e["contract_end"].day))
+        else:
+            self.contract_end.setDate(self.contract_end.minimumDate())
         self.nat.setText(e["national_id"]); self.ins.setText(e["insurance_no"]); self.insjob.setText(e["insurance_job"])
         self.edu.setText(e["education"]); self.specialty.setText(e.get("specialty", "")); self.marital.setCurrentText(e["marital"] or "")
         self.gov.setCurrentText(""); self.addr.setText(e["address"]); self.box_no.setText(e["box_no"]); self.phone.setText(e["phone"])
@@ -415,7 +422,10 @@ class EmployeeDialog(QDialog):
                         factory=self.factory.currentText().strip(), form_emp=self.form.text().strip(),
                         sub_form_emp=self.sub.text().strip(), job=self.job.text().strip(),
                         hire_date=self.hire.date().toString("yyyy-MM-dd"), shift=self.shift.currentText(),
-                        contract=self.contract.currentText(), national_id=self.nat.text().strip(),
+                        contract=self.contract.currentText(),
+                        contract_end=("" if self.contract_end.date() == self.contract_end.minimumDate()
+                                      else self.contract_end.date().toString("yyyy-MM-dd")),
+                        national_id=self.nat.text().strip(),
                         insurance_no=self.ins.text().strip(), insurance_job=self.insjob.text().strip(),
                         education=self.edu.text().strip(), marital=self.marital.currentText(),
                         address=self.addr.text().strip(), box_no=self.box_no.text().strip(), phone=self.phone.text().strip(),
@@ -2387,6 +2397,82 @@ class MovementAbsencePage(QWidget):
 
 
 # ====================================================================== الحضور اللحظي (من بالداخل الآن)
+class AlertsPage(QWidget):
+    TITLE = "لوحة التنبيهات"
+    SUB = "كل اللي محتاج متابعة في مكان واحد: قرب سن المعاش، بيانات ناقصة، عقود قربت تنتهي، كروت ناقصة، غياب كتير."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("لوحة تنبيهات الشؤون الإدارية", self.SUB, color=COLOR))
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("المصنع:"))
+        self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload)
+        bar.addWidget(self.fac)
+        bar.addWidget(theme.btn("🔄 تحديث", "primary", self.reload)); bar.addStretch()
+        v.addLayout(bar)
+        self.k = cw.Kpis(5); v.addWidget(self.k)
+        self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
+        # تبويب لكل نوع تنبيه
+        self.t_pension = self._tab("قرب سن المعاش (60)", ["كود", "الاسم", "القسم", "المصنع", "السن", "تاريخ المعاش", "الحالة"],
+                                   (90, 200, 150, 110, 70, 120, 110), "معاش")
+        self.t_missing = self._tab("بيانات ناقصة", ["كود", "الاسم", "القسم", "المصنع", "الناقص"],
+                                   (90, 220, 170, 120, 220), "بيانات_ناقصة")
+        self.t_contract = self._tab("عقود قربت تنتهي", ["كود", "الاسم", "القسم", "المصنع", "تاريخ الانتهاء", "باقي (يوم)", "الحالة"],
+                                    (90, 200, 150, 110, 120, 100, 110), "عقود")
+        self.t_cards = self._tab("كروت ناقصة", ["كود", "الاسم", "القسم", "المصنع"], (90, 240, 180, 130), "كروت_ناقصة")
+        self.t_absence = self._tab("غياب أكثر من 5 أيام", ["كود", "الاسم", "القسم", "المصنع", "الموبايل", "أيام الغياب"],
+                                   (90, 200, 150, 110, 120, 100), "غياب")
+        self.reload()
+
+    def _tab(self, title, headers, widths, export_name):
+        w = QWidget(); lv = QVBoxLayout(w)
+        t = cw.table(headers, widths, multi=False); t.setItemDelegate(BgCellDelegate(t)); t.setAlternatingRowColors(False)
+        lv.addWidget(t, 1)
+        b = QHBoxLayout(); b.addStretch()
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, t, export_name)))
+        b.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, t, title))); lv.addLayout(b)
+        self.tabs.addTab(w, title)
+        return t
+
+    def reload(self):
+        fac = None if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
+        al = hr.hr_alerts(fac)
+        c = al["counts"]
+        self.k.set([("قرب المعاش", c["pension"], "#B45309"), ("بيانات ناقصة", c["missing_data"], "#DC2626"),
+                    ("عقود قربت تنتهي", c["contracts"], "#CA8A04"), ("كروت ناقصة", c["missing_cards"], "#7C3AED"),
+                    ("غياب >5", c["absence"], "#B91C1C")])
+        # عدّل عنوان كل تبويب بالعدد
+        titles = [("قرب سن المعاش (60)", c["pension"]), ("بيانات ناقصة", c["missing_data"]),
+                  ("عقود قربت تنتهي", c["contracts"]), ("كروت ناقصة", c["missing_cards"]), ("غياب أكثر من 5 أيام", c["absence"])]
+        for i, (ttl, n) in enumerate(titles):
+            self.tabs.setTabText(i, f"{ttl}  ({n})")
+        self._fill(self.t_pension, [[r["code"], r["name"], r["dept"], r["factory"], r["age"], r["retire_on"],
+                                     "⚠ تعدّى المعاش" if r.get("overdue") else "قرب"] for r in al["pension"]],
+                   red=lambda r: r[6].startswith("⚠"))
+        self._fill(self.t_missing, [[r["code"], r["name"], r["dept"], r["factory"], r["gaps"]] for r in al["missing_data"]], red=lambda r: True)
+        self._fill(self.t_contract, [[r["code"], r["name"], r["dept"], r["factory"], r["end"], r["days_left"],
+                                      "⚠ انتهى" if r.get("expired") else "قرب"] for r in al["contracts"]],
+                   red=lambda r: r[6].startswith("⚠"))
+        self._fill(self.t_cards, [[r["code"], r["name"], r["dept"], r["factory"]] for r in al["missing_cards"]])
+        self._fill(self.t_absence, [[r["code"], r["name"], r["dept"], r["factory"], r["mobile"], r["absences"]] for r in al["absence"]],
+                   red=lambda r: True)
+
+    def _fill(self, t, rows, red=None):
+        t.setRowCount(0)
+        for r in rows:
+            i = t.rowCount(); t.insertRow(i)
+            hot = red(r) if red else False
+            for ci, val in enumerate(r):
+                it = _cell(str(val))
+                if hot:
+                    it.setForeground(QColor("#B91C1C")); it.setBackground(QColor("#FEE2E2"))
+                t.setItem(i, ci, it)
+
+    def refresh(self):
+        self.reload()
+
+
 class LivePresencePage(QWidget):
     TITLE = "من بالداخل الآن"
     SUB = "متابعة لحظية: مين حضر النهاردة وماسجّلش خروج — مجمّع لكل مصنع. يتحدّث مع كل ضربة كارت."

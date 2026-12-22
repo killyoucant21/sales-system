@@ -580,6 +580,7 @@ class Employee(Base):
     specialty: Mapped[str] = mapped_column(String(120), default="")                 # التخصص / الشعبة
     card_code: Mapped[str] = mapped_column(String(30), default="", index=True)      # كود الكارت (ZKTeco)
     contract: Mapped[str] = mapped_column(String(10), default="عقد")                # عقد / بدون
+    contract_end: Mapped[dt.date | None] = mapped_column(Date, nullable=True)        # تاريخ انتهاء العقد
     shift: Mapped[str] = mapped_column(String(30), default="الوردية الأولى")        # الوردية الحالية
     status: Mapped[str] = mapped_column(String(14), default="active", index=True)   # active / suspended_temp / suspended_final
     status_note: Mapped[str] = mapped_column(String(200), default="")               # سبب الإيقاف/الاستقالة

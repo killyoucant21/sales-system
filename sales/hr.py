@@ -876,7 +876,7 @@ def get_employee(emp_id):
             return None
         return {c: getattr(e, c) for c in ("id", "code", "name", "factory", "form_emp", "sub_form_emp", "job",
                 "hire_date", "hire_date_old", "national_id", "insurance_no", "insurance_job", "education", "specialty",
-                "marital", "address", "box_no", "phone", "mobile", "card_code", "contract", "shift", "status", "status_note", "photo", "managers_gate")}
+                "marital", "address", "box_no", "phone", "mobile", "card_code", "contract", "contract_end", "shift", "status", "status_note", "photo", "managers_gate")}
 
 
 def save_employee(data, emp_id=None):
@@ -901,6 +901,8 @@ def save_employee(data, emp_id=None):
             e.code = _s(data["code"])
         if "hire_date" in data:
             e.hire_date = _d(data["hire_date"])
+        if "contract_end" in data:
+            e.contract_end = _d(data["contract_end"])
         if "managers_gate" in data:
             e.managers_gate = bool(data["managers_gate"])
         if not e.factory and e.form_emp:
@@ -961,7 +963,8 @@ IMPORT_SCHEMAS = {
             ("المصنع", "factory", False), ("الإدارة / القسم", "form_emp", False),
             ("القسم الفرعي", "sub_form_emp", False), ("المسمى الوظيفي", "job", False),
             ("تاريخ التعيين", "hire_date", False), ("الوردية", "shift", False),
-            ("عقد / بدون", "contract", False), ("الرقم القومي", "national_id", False),
+            ("عقد / بدون", "contract", False), ("تاريخ انتهاء العقد", "contract_end", False),
+            ("الرقم القومي", "national_id", False),
             ("الرقم التأميني", "insurance_no", False), ("الوظيفة بالتأمينات", "insurance_job", False),
             ("المؤهل", "education", False), ("التخصص", "specialty", False),
             ("الحالة الاجتماعية", "marital", False), ("العنوان", "address", False),
@@ -969,7 +972,7 @@ IMPORT_SCHEMAS = {
         ],
         "validations": {"الوردية": _shift_names(), "عقد / بدون": CONTRACT_OPTS, "الحالة الاجتماعية": AR_MARITAL},
         "example": ["100099", "محمد أحمد علي", "فينيسيا 1", "الإنتاج", "خط 1", "عامل",
-                    "2020-01-15", "الوردية الأولى", "عقد", "29001010100010", "1234567",
+                    "2020-01-15", "الوردية الأولى", "عقد", "2027-01-15", "29001010100010", "1234567",
                     "عامل", "دبلوم صنايع", "كهرباء", "متزوج", "القاهرة", "12", "01000000000"],
     },
     "effects": {
@@ -1250,6 +1253,55 @@ def absence_report(year, month, min_days=5, factory=None):
         r["over"] = r["absences"] > min_days
         r["days_text"] = "، ".join(sorted(r["days"]))
     return rows
+
+
+PENSION_AGE = 60      # سن المعاش في مصر
+
+
+def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5):
+    """لوحة تنبيهات موحّدة: معاش قريب، بيانات ناقصة، كروت ناقصة، عقود قربت تنتهي، غياب كتير."""
+    today = dt.date.today()
+    with db.session() as s:
+        q = select(Employee).where(Employee.status == "active")
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        emps = s.scalars(q).all()
+    pension, missing, contracts = [], [], []
+    for e in emps:
+        base = {"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp, "factory": e.factory}
+        age = age_from_nid(e.national_id)
+        # نافذة المعاش: من (60 - سنة) لحد 70؛ فوق كده غالباً رقم قومي غلط
+        if age is not None and (PENSION_AGE - pension_within) <= age <= 70:
+            b = nid_birthdate(e.national_id)
+            ret = dt.date(b.year + PENSION_AGE, b.month, min(b.day, 28)) if b else None
+            pension.append({**base, "age": age, "retire_on": ret.strftime("%Y-%m-%d") if ret else "",
+                            "overdue": bool(ret and ret < today)})
+        gaps = []
+        if _mobile_quality(e.mobile) != "سليم":
+            gaps.append("الموبايل")
+        if not _s(e.national_id) or len(_s(e.national_id)) != 14:
+            gaps.append("الرقم القومي")
+        if not _s(e.insurance_no):
+            gaps.append("الرقم التأميني")
+        if gaps:
+            missing.append({**base, "gaps": "، ".join(gaps)})
+        if e.contract == "عقد" and e.contract_end:
+            left = (e.contract_end - today).days
+            if left <= contract_within:
+                contracts.append({**base, "end": e.contract_end.strftime("%Y-%m-%d"),
+                                  "days_left": left, "expired": left < 0})
+    pension.sort(key=lambda r: -r["age"])
+    contracts.sort(key=lambda r: r["days_left"])
+    cards = missing_cards(only_active=True)
+    if factory and factory != "all":
+        cards = [c for c in cards if c["factory"] == factory]
+    absence = [r for r in absence_report(today.year, today.month, absence_min, factory) if r["over"]]
+    return {
+        "pension": pension, "missing_data": missing, "contracts": contracts,
+        "missing_cards": cards, "absence": absence,
+        "counts": {"pension": len(pension), "missing_data": len(missing), "contracts": len(contracts),
+                   "missing_cards": len(cards), "absence": len(absence)},
+    }
 
 
 # ====== مراسلات البريد (QR) ======
