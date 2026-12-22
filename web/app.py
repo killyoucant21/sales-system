@@ -1042,6 +1042,7 @@ def p_fin_checks(a):
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الشيك وحفظه.")
     ctx["form"] = dict(title="➕ تسجيل شيك وارد", action=url_for("check_new"), submit="حفظ الشيك",
                        fields=[dict(name="code", label="كود العميل", required=True, w=120),
+                               dict(name="cheque_no", label="رقم الشيك", required=True, w=130),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
                                dict(name="bank", label="البنك", w=150),
                                dict(name="due_date", label="تاريخ الاستحقاق", type="date", w=150)])
@@ -1062,7 +1063,8 @@ def check_new():
     try:
         due = dt.datetime.strptime(_dd, "%Y-%m-%d").date() if _dd else None
         col.add_payment(cid, float(request.form.get("amount") or 0), user_name=_uname(u),
-                        method="شيك", bank=request.form.get("bank", ""), due_date=due)
+                        method="شيك", ref=(request.form.get("cheque_no") or "").strip(),
+                        bank=request.form.get("bank", ""), due_date=due)
     except Exception as e:
         return redirect(url_for("page", key="fin_checks", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fin_checks", saved="ok"))
