@@ -56,10 +56,40 @@ def main():
         except Exception:
             pass
 
+    url = os.environ["VENEZIA_DB"]
+    intended_mssql = url.strip().lower().startswith("mssql")
+
+    # نفتح القاعدة ونتأكد من الاتصال قبل ما السيرفر يشتغل — فشل SQL Server = وقوف، مش SQLite
+    from sales import db
+    try:
+        db.init(url)
+    except Exception as e:
+        print("=" * 56)
+        if intended_mssql:
+            print("⛔ فشل الاتصال بـ SQL Server — الويب مش هيشتغل.")
+            print("   البرنامج مش هيتحوّل لقاعدة محلية عشان متدخّلش بيانات وتفتكرها")
+            print("   اتحفظت على السيرفر وهي محلية. صحّح web_config.txt وجرّب تاني.")
+        else:
+            print("⛔ فشل فتح قاعدة البيانات — الويب مش هيشتغل.")
+        print("   التفاصيل:", str(e)[:400])
+        print("=" * 56)
+        try:
+            input("اضغط Enter عشان تقفل... ")
+        except Exception:
+            pass
+        return
+
     import app as webapp  # web/app.py
+    webapp._DB_READY = True  # القاعدة اتفتحت واتأكدنا منها فوق
+
     print("=" * 56)
     print("   سيراميكا فينيسيا — نسخة الويب")
-    print(f"   قاعدة البيانات: {os.environ['VENEZIA_DB'][:60]}")
+    if intended_mssql:
+        print("   ✅ متوصّل بـ SQL Server (السيرفر الرئيسي)")
+    else:
+        print("   ⚠⚠ تنبيه: شغّال على قاعدة محلية SQLite (وضع تجربة فقط)")
+        print("   ⚠⚠ مش متوصّل بالسيرفر الرئيسي — البيانات بتتحفظ على الجهاز ده بس.")
+        print("   عشان السيرفر الرئيسي: اكتب سطر SQL Server في web_config.txt.")
     print(f"   افتح المتصفح على:   http://127.0.0.1:{port}")
     print(f"   أو من الشبكة على:   http://آي-بي-الجهاز:{port}")
     print("   (سيب الشاشة دي مفتوحة طول ما الويب شغّال)")

@@ -43,7 +43,28 @@ def init(url=None):
         kw.update(pool_pre_ping=True)
     elif url.startswith("sqlite"):
         kw.update(connect_args={"check_same_thread": False, "timeout": 30})   # وسيط التوقيع بيشتغل في thread تاني
-    _engine = create_engine(url, **kw)
+    _want_mssql = url.startswith("mssql")
+    try:
+        _engine = create_engine(url, **kw)
+        if _want_mssql:
+            # اختبار الاتصال فورًا قبل أي استخدام
+            with _engine.connect() as _c:
+                _c.exec_driver_sql("SELECT 1")
+    except Exception as e:
+        try:
+            if _engine is not None:
+                _engine.dispose()
+        except Exception:
+            pass
+        _engine = None
+        if _want_mssql:
+            # فشل SQL Server (درايفر ناقص أو بيانات/سيرفر غلط): نوقف — وممنوع الرجوع لـ SQLite
+            raise RuntimeError(
+                "⛔ مش قادر أتوصّل بـ SQL Server.\n"
+                "البرنامج هيقف — ومش هيتحوّل لقاعدة محلية (SQLite) عشان البيانات ماتتحفظش في مكان غلط.\n"
+                "راجع بيانات الاتصال (السيرفر/اليوزر/الباسورد/اسم القاعدة)، وإن SQL Server شغّال وإن ODBC Driver 17 متسطّب، وجرّب تاني.\n"
+                "التفاصيل الفنية: " + str(e)[:300]) from e
+        raise
     if _engine.url.get_backend_name() == "sqlite":
         from sqlalchemy import event
         @event.listens_for(_engine, "connect")
