@@ -912,10 +912,46 @@ def p_fin_statement(a):
                                dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
                                dict(name="ref", label="رقم الشيك/المرجع", w=150),
                                dict(name="bank", label="البنك", w=140)] + _cf_fields("payment"))
+    ctx["form2"] = dict(title="🖨 طباعة كشف حساب عميل", action=url_for("print_customer_statement"), submit="عرض/طباعة الكشف", btn="",
+                        fields=[dict(name="customer", label="كود العميل أو اسمه", required=True, w=180),
+                                dict(name="d1", label="من تاريخ", type="date", w=150),
+                                dict(name="d2", label="إلى تاريخ", type="date", w=150)],
+                        hint="سيبه فاضي للسنة الحالية. بيطلع كشف بالفواتير والمرتجعات والتحصيلات والرصيد.")
     rcpt = (a.get("receipt") or "").strip()
     if rcpt:
         ctx["extra_note"] = dict(url=url_for("print_receipt", number=rcpt), text=f"🖨 اطبع إيصال رقم {rcpt}")
     return ctx
+
+
+@app.route("/p/fin_statement/print", methods=["POST"])
+def print_customer_statement():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    import datetime as _dt
+    code = (request.form.get("customer") or "").strip()
+    code = re.split(r"\s+[—-]\s+", code)[0].strip() or code
+    if not code:
+        return redirect(url_for("page", key="fin_statement", saved="err", msg="اكتب كود العميل أو اسمه."))
+
+    def _pd(v, default):
+        v = (v or "").strip()
+        if not v:
+            return default
+        try:
+            return _dt.datetime.strptime(v, "%Y-%m-%d").date()
+        except ValueError:
+            return default
+    d1 = _pd(request.form.get("d1"), _dt.date(_dt.date.today().year, 1, 1))
+    d2 = _pd(request.form.get("d2"), _dt.date.today())
+    try:
+        head, rows, tot = sv.report("كشف حساب عميل", d1, d2, item_code=code)
+    except Exception as e:
+        return redirect(url_for("page", key="fin_statement", saved="err", msg=str(e)[:140]))
+    if tot:
+        rows = list(rows) + [tot]
+    return render_template("print_table.html", title="كشف حساب عميل",
+                           subtitle=f"من {d1} إلى {d2}", headers=head, rows=rows, today=str(_dt.date.today()))
 
 
 @app.route("/p/fin_statement/new", methods=["POST"])
@@ -2824,11 +2860,42 @@ def hr_card_new():
 
 
 def p_fx_rate(a):
-    ctx = PF.fx_rate(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تحديث سعر صرف الدولار وحفظه.")
-    ctx["form"] = dict(title="➕ تحديث سعر الصرف", action=url_for("fx_set"), submit="حفظ السعر",
-                       fields=[dict(name="rate", label="سعر الدولار (ج.م)", type="number", required=True, w=150),
-                               dict(name="month", label="الشهر (يسري منه)", type="date", w=160)])
+    from sales import export_sales as xp
+    u = _user()
+    can_edit = bool(u) and sv.can(u, "exchange_rate")
+    cur = xp.current_rate()
+    mkt = xp.market_rate()
+    hist = xp.rate_history()
+    mon = xp.month_label(cur.get("month")) if cur.get("month") else ""
+    kpis = [(f"{cur.get('rate', 0):,.2f}", (f"سعر فواتير {mon}".strip() or "سعر الفواتير"), "#059669")]
+    if mkt:
+        kpis.append((f"{mkt['rate']:,.2f}", "سعر السوق (للعلم بس)", "#0891B2"))
+    rows = []
+    for r in hist:
+        ch = r.get("change")
+        ch_txt = "—" if ch is None else (f"▲ {ch:+.2f}" if ch > 0 else (f"▼ {ch:+.2f}" if ch < 0 else "ثابت"))
+        rows.append(_tbl([r.get("month"), f"{r.get('rate', 0):,.2f}", ch_txt, r.get("by", ""), str(r.get("at") or "")[:16]]))
+    ctx = dict(heading="سعر صرف العملة (الدولار)",
+               subtitle="سعر الفواتير بيتسجل يدوي مرة في الشهر — وسعر السوق من الإنترنت للعلم بس (مش بيدخل الفواتير).",
+               headers=["الشهر", "السعر (ج/دولار)", "التغيّر", "سجّله", "وقت التسجيل"], rows=rows, kpis=kpis)
+    saved, fmsg = _flash(a, "تم حفظ سعر الدولار.")
+    ctx["saved"] = saved
+    # تنبيه لو الشهر لسه مالوش سعر مسجّل (زي البرنامج)
+    if not cur.get("month_ok"):
+        ctx["note"] = f"⚠ شهر {mon} لسه مالوش سعر مسجّل — السعر المعروض ({cur.get('rate', 0):,.2f}) من شهر سابق. سجّل سعر الشهر."
+    elif fmsg:
+        ctx["note"] = fmsg
+    if can_edit:
+        ctx["form"] = dict(title="➕ تسجيل سعر الدولار للشهر", action=url_for("fx_set"), submit="حفظ السعر",
+                           fields=[dict(name="rate", label="سعر الدولار (ج.م)", type="number", required=True, w=150),
+                                   dict(name="month", label="الشهر (يسري منه) — سيبه فاضي للشهر الحالي", type="date", w=220)])
+        mkt_meta = (f"آخر جلب: {str(mkt['at'])[:16]}" if mkt and mkt.get("at") else "اضغط للجلب لو فيه إنترنت")
+        ctx["form2"] = dict(title=f"↻ جلب سعر السوق من الإنترنت — {mkt_meta}", action=url_for("fx_fetch_market"),
+                            submit="جلب سعر السوق الآن", btn="", fields=[],
+                            hint="للعلم بس — سعر الفواتير بيفضل زي ما انت كاتبه.")
+    else:
+        extra = "مالكش صلاحية «سعر الدولار الشهري» — بتشوف السجل بس."
+        ctx["note"] = (ctx.get("note", "") + "  " + extra).strip() if ctx.get("note") else extra
     return ctx
 
 
@@ -2837,6 +2904,8 @@ def fx_set():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    if not sv.can(u, "exchange_rate"):
+        return redirect(url_for("page", key="fx_rate", saved="err", msg="مالكش صلاحية تسجيل سعر الدولار."))
     from sales import export_sales as xp
     import datetime as _dt
     _d = None
@@ -2851,6 +2920,22 @@ def fx_set():
     except Exception as e:
         return redirect(url_for("page", key="fx_rate", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fx_rate", saved="ok"))
+
+
+@app.route("/p/fx_rate/fetch", methods=["POST"])
+def fx_fetch_market():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not sv.can(u, "exchange_rate"):
+        return redirect(url_for("page", key="fx_rate", saved="err", msg="مالكش صلاحية."))
+    from sales import export_sales as xp
+    try:
+        r = xp.fetch_rate_online()
+        xp.set_rate(r, None, _uname(u), xp.MARKET)
+    except Exception as e:
+        return redirect(url_for("page", key="fx_rate", saved="err", msg=str(e)[:140]))
+    return redirect(url_for("page", key="fx_rate", saved="ok", msg=f"سعر السوق دلوقتي {r:,.2f} ج.م للدولار — للعلم بس، الفواتير زي ما هي."))
 
 
 def p_fin_checks(a):
