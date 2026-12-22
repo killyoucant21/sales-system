@@ -1139,7 +1139,8 @@ class ShiftAssignDialog(QDialog):
         sc = QHBoxLayout()
         self.scope = cw.combo([], first=None)
         self.scope.addItem("موظفين محددين", "employees"); self.scope.addItem("قسم كامل", "dept")
-        self.scope.addItem("مصنع كامل", "factory"); self.scope.addItem("قسم فرعي", "sub"); self.scope.addItem("كل الموظفين", "all")
+        self.scope.addItem("مصنع كامل", "factory"); self.scope.addItem("قسم فرعي", "sub")
+        self.scope.addItem("كود موظف", "code"); self.scope.addItem("كل الموظفين", "all")
         self.scope.currentIndexChanged.connect(self._scope_changed)
         sc.addWidget(QLabel("النطاق:")); sc.addWidget(self.scope, 1); v.addLayout(sc)
         self.picker = EmployeePicker(on_pick=self._add_emp, placeholder="ابحث وأضف موظف…"); v.addWidget(self.picker)
@@ -1148,7 +1149,8 @@ class ShiftAssignDialog(QDialog):
         self.scope_dept = QComboBox(); self.scope_dept.setEditable(True); self.scope_dept.addItems([""] + hr.departments())
         self.scope_fac = cw.combo(hr.factories(), first=None)
         self.scope_sub = QLineEdit(); self.scope_sub.setPlaceholderText("اسم القسم الفرعي")
-        for wdg in (self.scope_dept, self.scope_fac, self.scope_sub):
+        self.scope_code = QLineEdit(); self.scope_code.setPlaceholderText("كود الموظف")
+        for wdg in (self.scope_dept, self.scope_fac, self.scope_sub, self.scope_code):
             wdg.setVisible(False); v.addWidget(wdg)
         f = QFormLayout()
         today = dt.date.today()
@@ -1163,7 +1165,8 @@ class ShiftAssignDialog(QDialog):
     def _scope_changed(self):
         sc = self.scope.currentData()
         self.picker.setVisible(sc == "employees"); self.chosen.setVisible(sc == "employees")
-        self.scope_dept.setVisible(sc == "dept"); self.scope_fac.setVisible(sc == "factory"); self.scope_sub.setVisible(sc == "sub")
+        self.scope_dept.setVisible(sc == "dept"); self.scope_fac.setVisible(sc == "factory")
+        self.scope_sub.setVisible(sc == "sub"); self.scope_code.setVisible(sc == "code")
 
     def _add_emp(self, eid):
         if eid not in self.emp_ids:
@@ -1182,9 +1185,11 @@ class ShiftAssignDialog(QDialog):
             n = hr.assign_shift_range(self.emp_ids, d1, d2, self.shift.currentText(), uname); cnt = len(self.emp_ids)
         else:
             val = {"dept": self.scope_dept.currentText(), "factory": self.scope_fac.currentText(),
-                   "sub": self.scope_sub.text().strip(), "all": ""}.get(sc, "")
+                   "sub": self.scope_sub.text().strip(), "code": self.scope_code.text().strip(), "all": ""}.get(sc, "")
             if sc in ("dept", "sub") and not val:
                 theme.info(self, "حدّد القسم الأول."); return
+            if sc == "code" and not val:
+                theme.info(self, "اكتب كود الموظف."); return
             n, cnt = hr.assign_shift_scope(sc, val, d1, d2, self.shift.currentText(), uname)
             if not cnt:
                 theme.info(self, "مفيش موظفين في النطاق ده."); return
