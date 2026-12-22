@@ -1389,6 +1389,66 @@ def print_certificate(cid):
     return _wrap_print(html)
 
 
+def _fmt_cell(v):
+    if v is None:
+        return ""
+    if isinstance(v, float):
+        return f"{v:,.2f}" if v % 1 else f"{int(v):,}"
+    return str(v)
+
+
+@app.route("/print/table/<kind>")
+def print_table(kind):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales import hr, cycle
+    title, subtitle, headers, rows = kind, "", [], []
+    try:
+        if kind == "gate_entry":
+            data = hr.gate_attendance(dt.date.today()) if hasattr(hr, "gate_attendance") else []
+            if isinstance(data, dict):
+                data = data.get("rows", [])
+            title = "بيان دخول الموظفين (الحضور)"; subtitle = "حضور اليوم"
+            headers = ["#", "الكود", "الاسم", "القسم", "الوردية", "وقت الدخول", "التأخير"]
+            rows = [[n, r.get("code", ""), r.get("name", ""), r.get("dept", ""), r.get("shift", ""),
+                     r.get("log_in", r.get("in", "")), r.get("late_tier", r.get("late", ""))] for n, r in enumerate(data, 1)]
+        elif kind == "dispatch":
+            d = cycle.daily_dispatch(dt.date.today()) if hasattr(cycle, "daily_dispatch") else []
+            rows_src = d.get("rows", d) if isinstance(d, dict) else d
+            title = "بيان المنصرف اليومي"; subtitle = "منصرف اليوم"
+            headers = ["#", "المقاس", "الفرز", "الكراتين", "الأمتار"]
+            rows = [[n, r.get("size", ""), r.get("sorting", ""), _fmt_cell(r.get("boxes")), _fmt_cell(r.get("meters"))]
+                    for n, r in enumerate(rows_src, 1)]
+        elif kind == "leave_sheet":
+            data = hr.leave_balances() if hasattr(hr, "leave_balances") else []
+            title = "صحيفة الإجازات ومطابقة الرصيد"; subtitle = str(dt.date.today().year)
+            headers = ["#", "الكود", "الاسم", "سنوي كلي", "سنوي متبقي", "عارضة كلي", "عارضة متبقي"]
+            rows = [[n, r.get("code", ""), r.get("name", ""), _fmt_cell(r.get("annual_total")),
+                     _fmt_cell(r.get("annual_left")), _fmt_cell(r.get("casual_total")), _fmt_cell(r.get("casual_left"))]
+                    for n, r in enumerate((data or [])[:400], 1)]
+        elif kind == "comprehensive":
+            data = hr.comprehensive(dt.date.today()) if hasattr(hr, "comprehensive") else []
+            data = data if isinstance(data, list) else []
+            title = "التقرير الشامل"; subtitle = str(dt.date.today())
+            if data and isinstance(data[0], dict):
+                keys = [k for k in data[0].keys()][:8]
+                headers = [PF.LBL.get(k, k) for k in keys]
+                rows = [[_fmt_cell(r.get(k)) for k in keys] for r in data[:500]]
+        elif kind == "cps":
+            data = cycle.cps_list() if hasattr(cycle, "cps_list") else []
+            title = "إذون مخزن التصدير (CPS)"; subtitle = ""
+            if data and isinstance(data[0], dict):
+                keys = [k for k in data[0].keys() if k not in ("id",)][:8]
+                headers = [PF.LBL.get(k, k) for k in keys]
+                rows = [[_fmt_cell(r.get(k)) for k in keys] for r in data]
+        else:
+            return redirect(url_for("page", key="hr_directory"))
+    except Exception as e:
+        subtitle = "تعذّر تحميل بعض البيانات: " + str(e)[:80]
+    return render_template("print_table.html", title=title, subtitle=subtitle, headers=headers,
+                           rows=rows, today=str(dt.date.today()))
+
+
 @app.route("/template/<kind>")
 def download_template(kind):
     if not _user():
@@ -1591,6 +1651,8 @@ def p_hr_leave_sheet(a):
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="year", label="السنة", type="number", w=110),
                                dict(name="note", label="ملاحظة", w=200)])
+    ctx["print_url"] = url_for("print_table", kind="leave_sheet")
+    ctx["print_label"] = "🖨 طباعة صحيفة الإجازات"
     return ctx
 
 
@@ -2187,8 +2249,25 @@ def dict_page(**ctx):
     return render_template("table.html", **full)
 
 
+def _with_print(pf_fn, print_kind, label="🖨 طباعة"):
+    def loader(a):
+        ctx = pf_fn(a)
+        ctx["print_url"] = url_for("print_table", kind=print_kind)
+        ctx["print_label"] = label
+        return ctx
+    return loader
+
+
 PAGES["custom_fields"] = p_custom_fields
 PAGES["invoices_local"] = p_invoices_local
+_orig_gate_att = PAGES.get("gate_attendance")
+_orig_gate_disp = PAGES.get("gate_dispatch")
+if _orig_gate_att:
+    PAGES["gate_attendance"] = _with_print(_orig_gate_att, "gate_entry", "🖨 طباعة بيان الدخول")
+if _orig_gate_disp:
+    PAGES["gate_dispatch"] = _with_print(_orig_gate_disp, "dispatch", "🖨 طباعة البيان")
+PAGES["cps"] = _with_print(PF.cps, "cps", "🖨 طباعة CPS")
+PAGES["hr_comprehensive"] = _with_print(PF.comprehensive, "comprehensive", "🖨 طباعة التقرير الشامل")
 PAGES["hr_exits"] = p_hr_exits
 PAGES["hr_certificates"] = p_hr_certificates
 PAGES["hr_clinic"] = p_hr_clinic

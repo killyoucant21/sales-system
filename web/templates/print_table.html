@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} — سيراميكا فينيسيا</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:#eef2f6;padding:20px;color:#1f2937}
+  .bar{max-width:1000px;margin:0 auto 14px;display:flex;gap:10px}
+  .btn{background:#7A1026;color:#fff;border:none;padding:10px 22px;border-radius:7px;font-size:15px;cursor:pointer;text-decoration:none;font-weight:bold}
+  .btn.g{background:#6b7280}
+  .sheet{background:#fff;max-width:1000px;margin:0 auto;padding:26px 30px;box-shadow:0 2px 14px rgba(0,0,0,.12);border-radius:6px}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #7A1026;padding-bottom:12px;margin-bottom:14px}
+  .co{font-size:19px;font-weight:bold;color:#7A1026}
+  .co span{display:block;font-size:11px;color:#6b7280;font-weight:normal}
+  h2{color:#7A1026;font-size:17px}
+  .meta{font-size:12px;color:#6b7280;text-align:left}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{background:#7A1026;color:#fff;padding:7px 6px;text-align:center}
+  td{border:1px solid #e5e7eb;padding:6px;text-align:center}
+  tbody tr:nth-child(even){background:#faf7f8}
+  .empty{text-align:center;color:#9ca3af;padding:30px}
+  @media print{body{background:#fff;padding:0}.sheet{box-shadow:none;max-width:100%}.bar{display:none}}
+</style></head>
+<body>
+<div class="bar"><button class="btn" onclick="window.print()">🖨 طباعة / PDF</button><a class="btn g" href="javascript:history.back()">رجوع</a></div>
+<div class="sheet">
+  <div class="top">
+    <div class="co">سيراميكا فينيسيا<span>نظام إدارة الموارد — ERP</span></div>
+    <div><h2>{{ title }}</h2><div class="meta">{{ subtitle }}</div><div class="meta">التاريخ: {{ today }}</div></div>
+  </div>
+  {% if rows %}
+  <table>
+    <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in rows %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}
+    </tbody>
+  </table>
+  {% if totals %}<div style="margin-top:12px;font-weight:bold;text-align:left">{{ totals }}</div>{% endif %}
+  {% else %}<div class="empty">لا توجد بيانات للطباعة</div>{% endif %}
+</div>
+</body>
+</html>
