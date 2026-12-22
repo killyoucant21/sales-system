@@ -407,7 +407,7 @@ def permit_action(list_key):
     do = request.form.get("do") or ""
     uname = getattr(u, "full_name", "") or getattr(u, "username", "")
     pid = None
-    for r in cycle.permits_list():
+    for r in cycle.permits_list(channel=None):
         if str(r.get("number")).strip() == num:
             pid = r["id"]; break
     if not pid:
@@ -628,7 +628,7 @@ def delivery_new():
     from sales import cycle
     num = (request.form.get("number") or "").strip()
     pid = None
-    for r in cycle.permits_list():
+    for r in cycle.permits_list(channel=None):
         if str(r.get("number")).strip() == num:
             pid = r["id"]; break
     if not pid:
@@ -892,7 +892,7 @@ def security_exit_do():
     from sales import cycle
     num = (request.form.get("number") or "").strip()
     did = None
-    for r in cycle.deliveries_list():
+    for r in cycle.deliveries_list(channel=None):
         if str(r.get("number")).strip() == num:
             did = r["id"]; break
     if not did:
@@ -1330,14 +1330,22 @@ def invoice_issue(list_key):
         return redirect(url_for("login"))
     from sales import cycle
     num = (request.form.get("number") or "").strip()
-    did = None
-    for r in cycle.deliveries_list():
+    did = status = None
+    for r in cycle.deliveries_list(channel=None):
         if str(r.get("number")).strip() == num:
-            did = r["id"]; break
+            did = r["id"]; status = r.get("status"); break
     if not did:
         return redirect(url_for("page", key=list_key, saved="err", msg="لم يتم العثور على الإذن."))
     try:
-        cycle.issue_invoices([did], user_name=_uname(u))
+        # الدورة الجديدة: إذن لسه «بانتظار إذن التسليم والفاتورة» → نطلّع الإذن والفاتورة (مسودة) ويروح للأمن.
+        # إذن قديم «معتمد للفوترة» → فاتورة نهائية مباشرة (الدورة القديمة).
+        if status == cycle.D_APPROVED:
+            cycle.issue_invoices([did], user_name=_uname(u))
+        else:
+            r = cycle.sales_issue([did], user_name=_uname(u))
+            if not r and status not in (cycle.D_ISSUED, cycle.D_FIX):
+                return redirect(url_for("page", key=list_key, saved="err",
+                                        msg=f"الإذن حالته «{status}» — مش جاهز لإصدار الفاتورة."))
     except Exception as e:
         return redirect(url_for("page", key=list_key, saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key=list_key, saved="ok"))
@@ -1615,7 +1623,7 @@ def do_import(kind):
 
 def _delivery_id(num):
     from sales import cycle
-    for r in cycle.deliveries_list():
+    for r in cycle.deliveries_list(channel=None):
         if str(r.get("number")).strip() == num:
             return r["id"]
     return None
@@ -1623,7 +1631,7 @@ def _delivery_id(num):
 
 def _permit_id(num):
     from sales import cycle
-    for r in cycle.permits_list():
+    for r in cycle.permits_list(channel=None):
         if str(r.get("number")).strip() == num:
             return r["id"]
     return None
