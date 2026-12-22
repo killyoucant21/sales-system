@@ -695,30 +695,46 @@ def calendar_bounds(year, month):
     return dt.date(year, month, 1), dt.date(year, month, last)
 
 
-def third_shift_report(year, month):
-    """تقرير الوردية الثالثة (الليلية) = إضافي: ساعة واحدة لكل ليلة.
-    بالدورة التقويمية (1 → 30/31) لأنه إضافي، مش دورة المؤثرات."""
+def third_shift_report(year, month, d1=None, d2=None, exclude_fridays=False,
+                       exclude_dates=None, emp_id=None, factory=None, detail=False):
+    """تقرير الوردية الثالثة (الليلية) = إضافي: ساعة واحدة لكل ليلة. دورة تقويمية (1→30/31).
+    فلاتر: مدى تواريخ، استبعاد الجُمَع، استبعاد تواريخ محددة، موظف، مصنع. detail=أسلوب تفصيلي يوم بيوم."""
     start, end = calendar_bounds(year, month)
+    if d1:
+        start = d1
+    if d2:
+        end = d2
+    excl = set(exclude_dates or [])
     with db.session() as s:
-        logs = s.scalars(select(EmployeeEffect).where(
-            EmployeeEffect.shift == "الوردية الثالثة",
-            EmployeeEffect.effect == "حضور",
-            EmployeeEffect.date >= start, EmployeeEffect.date <= end)).all()
-        by_emp = {}
-        for l in logs:
-            by_emp.setdefault(l.employee_id, 0)
-            by_emp[l.employee_id] += 1
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.shift == "الوردية الثالثة", EmployeeEffect.effect == "حضور",
+            EmployeeEffect.date >= start, EmployeeEffect.date <= end)
+        if emp_id:
+            q = q.where(EmployeeEffect.employee_id == emp_id)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        by_emp = {}; detail_rows = []; excluded = 0
+        for l, e in s.execute(q.order_by(Employee.code, EmployeeEffect.date)).all():
+            if (exclude_fridays and l.date.weekday() == 4) or (l.date in excl):
+                excluded += 1
+                continue
+            d = by_emp.setdefault(l.employee_id, {"code": e.code, "name": e.name, "factory": e.factory,
+                                                  "nights": 0, "first": l.date, "last": l.date})
+            d["nights"] += 1; d["last"] = l.date
+            if detail:
+                detail_rows.append({"code": e.code, "name": e.name, "factory": e.factory,
+                                    "date": l.date, "day": AR_DAYS[l.date.weekday()], "hours": NIGHT_HOURS_PER_SHIFT})
         rows = []
-        for eid, nights in by_emp.items():
-            e = s.get(Employee, eid)
-            if e:
-                rows.append({"code": e.code, "name": e.name, "factory": e.factory,
-                             "nights": nights, "hours": nights * NIGHT_HOURS_PER_SHIFT})
+        for v in by_emp.values():
+            v["hours"] = v["nights"] * NIGHT_HOURS_PER_SHIFT
+            v["first_night"] = v["first"]; v["last_night"] = v["last"]
+            rows.append(v)
         rows.sort(key=lambda r: -r["hours"])
-        total_hours = sum(r["hours"] for r in rows)
-        return {"rows": rows, "total_nights": sum(r["nights"] for r in rows),
-                "total_hours": total_hours, "employees": len(rows),
-                "avg": round(sum(r["nights"] for r in rows) / len(rows), 1) if rows else 0}
+        tot_nights = sum(r["nights"] for r in rows)
+        return {"rows": rows, "detail_rows": detail_rows, "total_nights": tot_nights,
+                "total_hours": tot_nights * NIGHT_HOURS_PER_SHIFT, "employees": len(rows),
+                "excluded": excluded,
+                "avg": round(tot_nights / len(rows), 1) if rows else 0}
 
 
 # ====== التأخيرات ======
@@ -1162,27 +1178,128 @@ def assign_shift_range(emp_ids, d1, d2, shift, user=""):
     return n
 
 
-def import_shifts(path):
-    """استيراد ورديات: كود + تاريخ + الوردية."""
+SHIFT_ALIASES = {
+    "1": "الوردية الأولى", "اولى": "الوردية الأولى", "الأولى": "الوردية الأولى", "الاولى": "الوردية الأولى",
+    "ص": "الوردية الأولى", "صباحية": "الوردية الأولى", "صباحي": "الوردية الأولى",
+    "2": "الوردية الثانية", "ثانية": "الوردية الثانية", "الثانية": "الوردية الثانية",
+    "م": "الوردية الثانية", "مسائية": "الوردية الثانية", "مسائي": "الوردية الثانية",
+    "3": "الوردية الثالثة", "ثالثة": "الوردية الثالثة", "الثالثة": "الوردية الثالثة",
+    "ل": "الوردية الثالثة", "ليلية": "الوردية الثالثة", "ليلي": "الوردية الثالثة",
+    "ر": "راحة", "راحة": "راحة", "off": "راحة", "o": "راحة",
+}
+
+
+def _norm_shift(v):
+    t = _s(v).strip()
+    if not t:
+        return ""
+    if t in SHIFTS or t == "راحة":
+        return t
+    return SHIFT_ALIASES.get(_norm(t), SHIFT_ALIASES.get(t, ""))
+
+
+def _is_matrix(rows):
+    """اكتشاف تلقائي: لو فيه أعمدة أرقام أيام (1..31) يبقى مصفوفة شهرية."""
+    if not rows:
+        return False
+    keys = [str(k).strip() for k in rows[0].keys()]
+    day_cols = [k for k in keys if k.isdigit() and 1 <= int(k) <= 31]
+    return len(day_cols) >= 10
+
+
+def import_shifts(path, mode="replace", year=None, month=None, fmt="auto"):
+    """استيراد ورديات. fmt: auto/list/matrix. mode: replace (تحديث) / append (إضافة فقط).
+    - list: أعمدة كود + تاريخ + الوردية.
+    - matrix: عمود كود + أعمدة أيام 1..31 (قيمة الخلية = الوردية/1/2/3/ر)، مع السنة والشهر."""
+    from .models import EmployeeShiftDay
     rows = _rows_of(path)
+    if fmt == "auto":
+        fmt = "matrix" if _is_matrix(rows) else "list"
     n = 0
     with db.session() as s:
-        for d in rows:
-            code = _s(_pick(d, "الكود", "كود"))
-            day = _d(_pick(d, "التاريخ", "تاريخ"))
-            shift = _s(_pick(d, "الوردية", "وردية"))
-            if not code or day is None or not shift:
-                continue
-            e = s.scalar(select(Employee).where(Employee.code == code))
-            if not e:
-                continue
-            from .models import EmployeeShiftDay
-            sd = s.scalar(select(EmployeeShiftDay).where(EmployeeShiftDay.employee_id == e.id, EmployeeShiftDay.date == day))
+        def _upsert(eid, day, shift):
+            nonlocal n
+            sd = s.scalar(select(EmployeeShiftDay).where(EmployeeShiftDay.employee_id == eid, EmployeeShiftDay.date == day))
+            if sd and mode == "append":
+                return
             if not sd:
-                sd = EmployeeShiftDay(employee_id=e.id, date=day); s.add(sd)
-            sd.shift = shift if shift in SHIFTS else "الوردية الأولى"; n += 1
+                sd = EmployeeShiftDay(employee_id=eid, date=day); s.add(sd)
+            sd.shift = shift; n += 1
+
+        if fmt == "matrix":
+            y = year or dt.date.today().year
+            m = month or dt.date.today().month
+            for d in rows:
+                code = _s(_pick(d, "الكود", "كود", "كود الموظف"))
+                if not code:
+                    continue
+                e = s.scalar(select(Employee).where(Employee.code == code))
+                if not e:
+                    continue
+                for k, val in d.items():
+                    kk = str(k).strip()
+                    if not kk.isdigit():
+                        continue
+                    day_n = int(kk)
+                    if not (1 <= day_n <= 31):
+                        continue
+                    sh = _norm_shift(val)
+                    if not sh:
+                        continue
+                    try:
+                        day = dt.date(y, m, day_n)
+                    except ValueError:
+                        continue
+                    _upsert(e.id, day, sh)
+        else:
+            for d in rows:
+                code = _s(_pick(d, "الكود", "كود", "كود الموظف"))
+                day = _d(_pick(d, "التاريخ", "تاريخ"))
+                sh = _norm_shift(_pick(d, "الوردية", "وردية"))
+                if not code or day is None or not sh:
+                    continue
+                e = s.scalar(select(Employee).where(Employee.code == code))
+                if not e:
+                    continue
+                _upsert(e.id, day, sh)
         s.commit()
+    log_action("استيراد ورديات", f"{fmt} — {mode}", f"{n} سجل")
     return n
+
+
+def shift_stats():
+    """إحصائيات الورديات: الإجمالي + الشهر الحالي + أحدث تاريخ."""
+    from .models import EmployeeShiftDay
+    today = dt.date.today()
+    m1, m2 = calendar_bounds(today.year, today.month)
+    with db.session() as s:
+        total = s.scalar(select(func.count(EmployeeShiftDay.id))) or 0
+        cur = s.scalar(select(func.count(EmployeeShiftDay.id)).where(
+            EmployeeShiftDay.date >= m1, EmployeeShiftDay.date <= m2)) or 0
+        latest = s.scalar(select(func.max(EmployeeShiftDay.date)))
+        return {"total": total, "current_month": cur, "latest": latest}
+
+
+def shifts_matching(d1, d2, shift=None, factory=None, sub=None, emp_id=None, limit=1000):
+    """قائمة الورديات المطابقة لمعايير الحذف (للمعاينة) + عدّاد لكل نوع."""
+    from .models import EmployeeShiftDay
+    with db.session() as s:
+        q = select(EmployeeShiftDay, Employee).join(Employee, Employee.id == EmployeeShiftDay.employee_id).where(
+            EmployeeShiftDay.date >= d1, EmployeeShiftDay.date <= d2)
+        if shift and shift != "all":
+            q = q.where(EmployeeShiftDay.shift == shift)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        if sub:
+            q = q.where(Employee.sub_form_emp.like(f"%{sub}%"))
+        if emp_id:
+            q = q.where(EmployeeShiftDay.employee_id == emp_id)
+        rows, counts = [], {}
+        for sd, e in s.execute(q.order_by(EmployeeShiftDay.date.desc()).limit(limit)).all():
+            rows.append({"code": e.code, "name": e.name, "dept": e.form_emp, "sub": e.sub_form_emp,
+                         "date": sd.date, "day": AR_DAYS[sd.date.weekday()], "shift": sd.shift})
+            counts[sd.shift] = counts.get(sd.shift, 0) + 1
+        return {"rows": rows, "counts": counts}
 
 
 def bulk_delete_shifts(d1, d2, shift=None, factory=None, sub=None, emp_id=None):
@@ -1204,7 +1321,8 @@ def bulk_delete_shifts(d1, d2, shift=None, factory=None, sub=None, emp_id=None):
         for sd in rows:
             s.delete(sd)
         s.commit()
-        return n
+    log_action("حذف ورديات", f"من {d1} إلى {d2}", f"{n} وردية — {shift or 'الكل'}")
+    return n
 
 
 def count_shift_days(d1, d2, shift=None, factory=None, sub=None, emp_id=None):

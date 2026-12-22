@@ -83,3 +83,27 @@ def test_card_swipe(freshdb):
     emp = hr.swipe_card(cc, "ST-1", "حضور")
     assert emp and emp["code"] == "T003"
     assert len(hr.recent_swipes()) >= 1
+
+
+def test_shift_matrix_import_and_report(freshdb, tmp_path):
+    import openpyxl
+    from sqlalchemy import select as _sel
+    from sales.models import Employee
+    with db.session() as s:
+        s.add(Employee(code="700", name="عامل ليلي", factory="فينيسيا 1")); s.commit()
+    # مصفوفة شهرية: كود + أيام (3,3,ر,1 = أربع خلايا صالحة)
+    p = tmp_path / "m.xlsx"; wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["كود الموظف"] + [str(i) for i in range(1, 32)])
+    ws.append(["700"] + ["3", "3", "ر", "1"] + [""] * 27)
+    wb.save(p)
+    n = hr.import_shifts(str(p), mode="replace", fmt="auto", year=2026, month=12)
+    assert n == 4
+    st = hr.shift_stats()
+    assert st["total"] == 4
+    # replace مايكررش
+    hr.import_shifts(str(p), mode="replace", fmt="matrix", year=2026, month=12)
+    assert hr.shift_stats()["total"] == 4
+    # معاينة الحذف بتجمّع الأنواع
+    import datetime as dt2
+    mm = hr.shifts_matching(dt2.date(2026, 12, 1), dt2.date(2026, 12, 31))
+    assert sum(mm["counts"].values()) == len(mm["rows"])

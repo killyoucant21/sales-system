@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox,
                                QTableWidgetItem, QFileDialog, QDialog, QFormLayout, QDoubleSpinBox,
                                QDateEdit, QSpinBox, QTabWidget, QGroupBox, QTextEdit, QCompleter,
-                               QAbstractItemView, QFrame, QTimeEdit, QGridLayout)
+                               QAbstractItemView, QFrame, QTimeEdit, QGridLayout, QCheckBox)
 from . import theme
 from . import cycle_widgets as cw
 from . import table_tools as tt
@@ -914,30 +914,56 @@ class ShiftsPage(QWidget):
 
         # ---- تبويب 2: استيراد الورديات
         w2 = QWidget(); v2 = QVBoxLayout(w2)
-        v2.addWidget(theme.h2("استيراد ورديات الموظفين (Excel)"))
-        v2.addWidget(theme.hint("الملف لازم يكون فيه: كود الموظف • التاريخ • الوردية. كل صف = وردية موظف في يوم."))
-        ib = QHBoxLayout(); ib.addWidget(theme.btn("⤓ اختر ملف الورديات واستورد", "primary", self.import_file))
-        ib.addWidget(theme.btn("📄 تنزيل نموذج فارغ", "", self.template)); ib.addStretch(); v2.addLayout(ib)
+        v2.addWidget(theme.h2("استيراد ورديات الموظفين من Excel"))
+        self.imp_k = cw.Kpis(3); v2.addWidget(self.imp_k)
+        # القوالب
+        tb = QHBoxLayout()
+        tb.addWidget(theme.btn("📄 قالب القائمة (كود/تاريخ/وردية)", "", self.template))
+        tb.addWidget(theme.btn("📅 قالب المصفوفة الشهرية (1..31)", "", self.template_matrix)); tb.addStretch(); v2.addLayout(tb)
+        # نمط الملف + المعالجة
+        opt = QFormLayout()
+        self.imp_fmt = cw.combo([], first=None)
+        self.imp_fmt.addItem("اكتشاف تلقائي ذكي", "auto"); self.imp_fmt.addItem("نمط القائمة (أعمدة كود/تاريخ/وردية)", "list")
+        self.imp_fmt.addItem("المصفوفة الشهرية (أعمدة الأيام 1..31)", "matrix")
+        self.imp_mode = cw.combo([], first=None)
+        self.imp_mode.addItem("استبدال وتحديث ورديات الفترة (موصى به)", "replace")
+        self.imp_mode.addItem("إضافة فقط بدون حذف (Append)", "append")
+        self.imp_m = QComboBox(); [self.imp_m.addItem(AR_MONTHS[m], m) for m in range(1, 13)]; self.imp_m.setCurrentIndex(today.month - 1)
+        self.imp_y = QComboBox(); [self.imp_y.addItem(str(y), y) for y in range(today.year - 1, today.year + 2)]; self.imp_y.setCurrentText(str(today.year))
+        opt.addRow("نمط وهيكل الملف:", self.imp_fmt)
+        opt.addRow("معالجة التكرار:", self.imp_mode)
+        mrow = QHBoxLayout(); mrow.addWidget(QLabel("الشهر:")); mrow.addWidget(self.imp_m); mrow.addWidget(QLabel("السنة:")); mrow.addWidget(self.imp_y); mrow.addStretch()
+        opt.addRow("للمصفوفة الشهرية:", self._wrap(mrow))
+        v2.addLayout(opt)
+        v2.addWidget(theme.hint("المصفوفة الشهرية: عمود كود + أعمدة أيام 1..31، قيمة الخلية = الوردية (الأولى/الثانية/الثالثة أو 1/2/3/ر). حدّد الشهر والسنة."))
+        ib = QHBoxLayout(); ib.addWidget(theme.btn("⤓ فحص واستيراد ملف Excel", "primary", self.import_file)); ib.addStretch(); v2.addLayout(ib)
         v2.addStretch()
         tabs.addTab(w2, "استيراد الورديات (Excel)")
 
         # ---- تبويب 3: حذف الورديات المجمّع
         w3 = QWidget(); v3 = QVBoxLayout(w3)
         v3.addWidget(theme.h2("حذف ورديات الموظفين المجمّع"))
-        v3.addWidget(theme.hint("⚠ يحذف كل الورديات المسجّلة ضمن المعايير المحددة. راجع المعاينة قبل الحذف."))
+        v3.addWidget(theme.hint("⚠ يحذف كل الورديات المسجّلة ضمن المعايير. راجع المعاينة واكتب «تأكيد الحذف» قبل التنفيذ. (الحذف يُسجّل في سجل التدقيق)"))
         gf = QFormLayout()
         self.dd1 = QDateEdit(QDate(today.year, today.month, 1)); self.dd1.setCalendarPopup(True); self.dd1.setDisplayFormat("yyyy-MM-dd")
         self.dd2 = QDateEdit(QDate.currentDate()); self.dd2.setCalendarPopup(True); self.dd2.setDisplayFormat("yyyy-MM-dd")
-        self.del_shift = cw.combo(["كل أنواع الورديات"] + list(hr.SHIFTS.keys()), first=None)
+        self.del_shift = cw.combo(["كل أنواع الورديات"] + list(hr.SHIFTS.keys()) + ["راحة"], first=None)
         self.del_fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
         self.del_sub = QLineEdit(); self.del_sub.setPlaceholderText("قسم فرعي (اختياري)")
         gf.addRow("من تاريخ *", self.dd1); gf.addRow("إلى تاريخ *", self.dd2)
         gf.addRow("نوع الوردية", self.del_shift); gf.addRow("المصنع", self.del_fac); gf.addRow("القسم الفرعي", self.del_sub)
         v3.addLayout(gf)
-        db_ = QHBoxLayout(); db_.addWidget(theme.btn("👁 معاينة السجلات المراد حذفها", "", self.preview_delete))
-        db_.addWidget(theme.btn("🗑 حذف نهائي", "", self.do_delete)); db_.addStretch(); v3.addLayout(db_)
+        db_ = QHBoxLayout(); db_.addWidget(theme.btn("👁 معاينة السجلات المراد حذفها", "primary", self.preview_delete)); db_.addStretch(); v3.addLayout(db_)
         self.del_info = QLabel(""); self.del_info.setStyleSheet("font-weight:bold;color:#991B1B"); v3.addWidget(self.del_info)
-        v3.addStretch()
+        self.del_t = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "القسم الفرعي", "التاريخ", "اليوم", "الوردية"],
+                              (44, 110, 190, 140, 150, 110, 90, 120), multi=False)
+        v3.addWidget(self.del_t, 1)
+        cf = QHBoxLayout()
+        cf.addWidget(QLabel("اكتب «تأكيد الحذف» للتفعيل:"))
+        self.del_confirm = QLineEdit(); self.del_confirm.setPlaceholderText("تأكيد الحذف"); self.del_confirm.setMaximumWidth(200)
+        self.del_confirm.textChanged.connect(self._check_confirm)
+        self.del_btn = theme.btn("🗑 تنفيذ الحذف النهائي الآن", "", self.do_delete); self.del_btn.setEnabled(False)
+        cf.addWidget(self.del_confirm); cf.addWidget(self.del_btn); cf.addStretch(); v3.addLayout(cf)
         tabs.addTab(w3, "حذف الورديات المجمّع")
 
         # ---- تبويب 4: تقرير الوردية الثالثة (إضافي — تقويمي)
@@ -947,17 +973,30 @@ class ShiftsPage(QWidget):
         self.month.setCurrentIndex(today.month - 1)
         self.year = QComboBox(); [self.year.addItem(str(y), y) for y in range(today.year - 1, today.year + 2)]; self.year.setCurrentText(str(today.year))
         cyc.addWidget(QLabel("الشهر (تقويمي 1→30/31):")); cyc.addWidget(self.month); cyc.addWidget(QLabel("السنة:")); cyc.addWidget(self.year)
-        cyc.addWidget(theme.btn("🌙 عرض التقرير", "primary", self.reload_night)); cyc.addStretch()
-        cyc.addWidget(theme.btn("🖨 طباعة", "", lambda: tt.print_view(self, self.nt, "تقرير الوردية الثالثة")))
-        cyc.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.nt, "الوردية_الثالثة")))
+        self.night_fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
+        cyc.addWidget(QLabel("المصنع:")); cyc.addWidget(self.night_fac)
+        cyc.addStretch()
         v4.addLayout(cyc)
-        v4.addWidget(theme.hint("الوردية الثالثة = إضافي: ساعة واحدة لكل ليلة، بالدورة التقويمية (1 → 30/31) لأنها إضافي منفصل عن المؤثرات."))
+        cyc2 = QHBoxLayout()
+        self.night_style = cw.combo([], first=None)
+        self.night_style.addItem("إجمالي عدد السهرات لكل موظف", "total"); self.night_style.addItem("تفصيلي الحركات يومًا بيوم", "detail")
+        cyc2.addWidget(QLabel("أسلوب التقرير:")); cyc2.addWidget(self.night_style)
+        self.night_nofri = QCheckBox("استبعاد كل أيام الجُمَع في الفترة"); cyc2.addWidget(self.night_nofri)
+        cyc2.addWidget(theme.btn("🌙 عرض التقرير", "primary", self.reload_night))
+        cyc2.addStretch()
+        cyc2.addWidget(theme.btn("🖨 طباعة", "", lambda: tt.print_view(self, self.nt, "تقرير الوردية الثالثة")))
+        cyc2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.nt, "الوردية_الثالثة")))
+        v4.addLayout(cyc2)
+        v4.addWidget(theme.hint("الوردية الثالثة = إضافي: ساعة واحدة لكل ليلة، بالدورة التقويمية (1 → 30/31)، منفصلة عن دورة المؤثرات."))
         self.nk = cw.Kpis(4); v4.addWidget(self.nk)
-        self.nt = cw.table(["كود الموظف", "اسم الموظف", "المصنع", "عدد الليالي", "الساعات المستحقة (إضافي)"],
-                           (115, 240, 120, 120, 170), multi=False)
+        self.nt = cw.table(["كود الموظف", "اسم الموظف", "المصنع", "أول سهرة", "آخر سهرة", "عدد الليالي", "الساعات المستحقة (إضافي)"],
+                           (110, 220, 110, 110, 110, 100, 160), multi=False)
         v4.addWidget(self.nt, 1)
         tabs.addTab(w4, "تقرير الوردية الثالثة (إضافي)")
-        self.reload(); self.reload_night()
+        self.reload(); self.reload_night(); self._refresh_imp_stats()
+
+    def _wrap(self, layout):
+        w = QWidget(); w.setLayout(layout); return w
 
     def _dates(self):
         return self.d1.date().toPython(), self.d2.date().toPython()
@@ -986,50 +1025,88 @@ class ShiftsPage(QWidget):
         if d.exec():
             self.reload()
 
+    def _refresh_imp_stats(self):
+        st = hr.shift_stats()
+        latest = st["latest"].strftime("%Y-%m-%d") if st["latest"] else "—"
+        self.imp_k.set([("إجمالي الورديات المسجلة", f"{st['total']:,}", "#0F172A"),
+                        ("ورديات الشهر الحالي", f"{st['current_month']:,}", "#0E7490"),
+                        ("أحدث تاريخ وردية", latest, theme.GREEN)])
+
     def import_file(self):
         p, _ = QFileDialog.getOpenFileName(self, "ملف الورديات", "", "Excel (*.xlsx *.xlsm)")
-        if p:
-            try:
-                n = hr.import_shifts(p); self.reload(); theme.info(self, f"اتستورد {n} وردية.", "تم")
-            except Exception as e:
-                theme.info(self, f"تعذّر الاستيراد: {e}", "خطأ")
+        if not p:
+            return
+        try:
+            n = hr.import_shifts(p, mode=self.imp_mode.currentData(), fmt=self.imp_fmt.currentData(),
+                                 year=self.imp_y.currentData(), month=self.imp_m.currentData())
+            self.reload(); self._refresh_imp_stats()
+            theme.info(self, f"اتستورد/اتحدّث {n} وردية.", "تم")
+        except Exception as e:
+            theme.info(self, f"تعذّر الاستيراد: {e}", "خطأ")
 
     def template(self):
-        from PySide6.QtWidgets import QFileDialog as FD
-        p, _ = FD.getSaveFileName(self, "نموذج الورديات", "نموذج_الورديات.xlsx", "Excel (*.xlsx)")
+        p, _ = QFileDialog.getSaveFileName(self, "قالب القائمة", "قالب_الورديات_قائمة.xlsx", "Excel (*.xlsx)")
         if p:
-            tt.write_xlsx(p, "نموذج الورديات", ["كود الموظف", "التاريخ", "الوردية"],
-                          [["100005", "2026-12-21", "الوردية الأولى"]])
-            theme.info(self, "اتحفظ النموذج.", "تم")
+            tt.write_xlsx(p, "قالب القائمة", ["كود الموظف", "التاريخ", "الوردية"],
+                          [["100005", "2026-12-21", "الوردية الأولى"], ["100008", "2026-12-21", "الوردية الثالثة"]])
+            theme.info(self, "اتحفظ قالب القائمة.", "تم")
+
+    def template_matrix(self):
+        p, _ = QFileDialog.getSaveFileName(self, "قالب المصفوفة الشهرية", "قالب_الورديات_مصفوفة.xlsx", "Excel (*.xlsx)")
+        if p:
+            days = [str(i) for i in range(1, 32)]
+            tt.write_xlsx(p, "مصفوفة شهرية", ["كود الموظف"] + days,
+                          [["100005", "1", "1", "ر", "2", "2"] + [""] * 26,
+                           ["100008", "3", "3", "ر", "1", "1"] + [""] * 26])
+            theme.info(self, "اتحفظ قالب المصفوفة (الخلية = 1/2/3 أو ر للراحة). حدّد الشهر والسنة عند الاستيراد.", "تم")
+
+    def _del_params(self):
+        return (self.dd1.date().toPython(), self.dd2.date().toPython(),
+                "all" if self.del_shift.currentText() == "كل أنواع الورديات" else self.del_shift.currentText(),
+                "all" if self.del_fac.currentText() == "كل المصانع" else self.del_fac.currentText(),
+                self.del_sub.text().strip() or None)
 
     def preview_delete(self):
-        n = hr.count_shift_days(self.dd1.date().toPython(), self.dd2.date().toPython(),
-                                "all" if self.del_shift.currentText() == "كل أنواع الورديات" else self.del_shift.currentText(),
-                                "all" if self.del_fac.currentText() == "كل المصانع" else self.del_fac.currentText(),
-                                self.del_sub.text().strip() or None)
-        self.del_info.setText(f"⚠ عدد الورديات اللي هتتحذف ضمن المعايير: {n}")
+        d1, d2, sh, fac, sub = self._del_params()
+        data = hr.shifts_matching(d1, d2, sh, fac, sub)
+        rows = data["rows"]
+        parts = "  •  ".join(f"{k}: {v}" for k, v in data["counts"].items()) or "لا يوجد"
+        self.del_info.setText(f"⚠ عدد الورديات المطابقة: {len(rows)}   ({parts})")
+        cw.fill(self.del_t, [dict(p=n, **r) for n, r in enumerate(rows, 1)],
+                [("p", ""), ("code", ""), ("name", "r"), ("dept", ""), ("sub", ""), ("date", "d"), ("day", ""), ("shift", "b")])
+        self.del_confirm.clear(); self.del_btn.setEnabled(False)
+        self._pending_delete = (d1, d2, sh, fac, sub)
+
+    def _check_confirm(self, txt):
+        self.del_btn.setEnabled(txt.strip() == "تأكيد الحذف" and bool(getattr(self, "_pending_delete", None)))
 
     def do_delete(self):
-        if not theme.ask(self, "متأكد تحذف الورديات دي نهائيًا؟"):
+        if self.del_confirm.text().strip() != "تأكيد الحذف" or not getattr(self, "_pending_delete", None):
             return
-        n = hr.bulk_delete_shifts(self.dd1.date().toPython(), self.dd2.date().toPython(),
-                                  "all" if self.del_shift.currentText() == "كل أنواع الورديات" else self.del_shift.currentText(),
-                                  "all" if self.del_fac.currentText() == "كل المصانع" else self.del_fac.currentText(),
-                                  self.del_sub.text().strip() or None)
-        self.del_info.setText(f"🗑 اتحذف {n} وردية."); self.reload()
+        d1, d2, sh, fac, sub = self._pending_delete
+        n = hr.bulk_delete_shifts(d1, d2, sh, fac, sub)
+        self.del_info.setText(f"🗑 اتحذف {n} وردية (اتسجّل في سجل التدقيق).")
+        self.del_t.setRowCount(0); self.del_confirm.clear(); self.del_btn.setEnabled(False)
+        self._pending_delete = None; self.reload()
 
     def reload_night(self):
         y = self.year.currentData(); m = self.month.currentData()
-        d = hr.third_shift_report(y, m)
-        self.nk.set([("إجمالي الموظفين", d["employees"], "#7C3AED"), ("إجمالي الليالي", d["total_nights"], "#D97706"),
-                     ("متوسط الليالي/موظف", d["avg"], theme.GREEN), ("إجمالي الساعات المستحقة", d["total_hours"], "#0891B2")])
-        self.nt.setRowCount(0)
-        for r in d["rows"]:
-            i = self.nt.rowCount(); self.nt.insertRow(i)
-            for c, val in enumerate([r["code"], r["name"], r["factory"], r["nights"], r["hours"]]):
-                self.nt.setItem(i, c, _cell(val))
+        fac = "all" if self.night_fac.currentText() == "كل المصانع" else self.night_fac.currentText()
+        detail = self.night_style.currentData() == "detail"
+        d = hr.third_shift_report(y, m, exclude_fridays=self.night_nofri.isChecked(), factory=fac, detail=detail)
+        self.nk.set([("إجمالي الموظفين", d["employees"], "#7C3AED"), ("إجمالي سهرات الوردية الثالثة", d["total_nights"], "#D97706"),
+                     ("متوسط السهرات/موظف", d["avg"], theme.GREEN), ("الأيام المستبعدة", d["excluded"], "#64748B")])
+        if detail:
+            self.nt.setColumnCount(5)
+            self.nt.setHorizontalHeaderLabels(["كود الموظف", "اسم الموظف", "المصنع", "التاريخ", "اليوم"])
+            cw.fill(self.nt, d["detail_rows"], [("code", ""), ("name", "r"), ("factory", ""), ("date", "d"), ("day", "")])
+        else:
+            self.nt.setColumnCount(7)
+            self.nt.setHorizontalHeaderLabels(["كود الموظف", "اسم الموظف", "المصنع", "أول سهرة", "آخر سهرة", "عدد الليالي", "الساعات المستحقة (إضافي)"])
+            cw.fill(self.nt, d["rows"], [("code", ""), ("name", "r"), ("factory", ""), ("first_night", "d"),
+                                        ("last_night", "d"), ("nights", ""), ("hours", "")])
 
-    def refresh(self): self.reload()
+    def refresh(self): self.reload(); self._refresh_imp_stats()
 
 
 class ShiftAssignDialog(QDialog):
