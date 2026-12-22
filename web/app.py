@@ -198,7 +198,7 @@ def page(key):
     if session.get("import_errors") and session.get("import_errors_page") == key and not ctx.get("extra_note"):
         ctx["extra_note"] = dict(url=url_for("import_errors_xlsx"),
                                  text=f"⬇ تصدير أخطاء/تحذيرات آخر استيراد ({len(session['import_errors'])}) Excel")
-    return render_template("table.html", **ctx)
+    return render_template(ctx.get("_template", "table.html"), **ctx)
 
 
 # ---------- شاشات مكتب الأمن ----------
@@ -1107,6 +1107,45 @@ def gate_grace_set():
     return redirect(url_for("page", key="gate_machine", saved="ok"))
 
 
+def p_chat(a):
+    u = _user()
+    from sales import chat as _chat
+    peers = _chat.users(exclude_id=u.id)
+    unread = _chat.unread_by_peer(u.id) if hasattr(_chat, "unread_by_peer") else {}
+    for p in peers:
+        p["unread"] = (unread or {}).get(p["id"], 0)
+    peer_id = None
+    try:
+        peer_id = int(a.get("peer")) if a.get("peer") else None
+    except (TypeError, ValueError):
+        peer_id = None
+    messages = []
+    peer_name = ""
+    if peer_id:
+        _chat.mark_read(u.id, peer_id)
+        messages = _chat.conversation(u.id, peer_id)
+        peer_name = next((p["name"] for p in peers if p["id"] == peer_id), "")
+    saved = "تم إرسال الرسالة." if a.get("sent") == "ok" else None
+    return dict(_template="chat.html", heading="الرسائل والمحادثات", hdr_class="",
+                subtitle="رسائل داخلية بين مستخدمي النظام.", peers=peers, peer_id=peer_id,
+                peer_name=peer_name, messages=messages, saved=saved)
+
+
+@app.route("/p/chat/send", methods=["POST"])
+def chat_send():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import chat as _chat
+    try:
+        pid = int(request.form.get("peer") or 0)
+        _chat.send(u.id, pid, request.form.get("body", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="chat", peer=request.form.get("peer"), saved="err", msg=str(e)[:80]))
+    return redirect(url_for("page", key="chat", peer=request.form.get("peer"), sent="ok"))
+
+
+PAGES["chat"] = p_chat
 PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement

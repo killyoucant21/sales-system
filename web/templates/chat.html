@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr {{ hdr_class }}">
+  <h1>{{ heading }}</h1>
+  <div class="sub">{{ subtitle }}</div>
+</div>
+{% if saved %}<div class="card" style="background:#DCFCE7;border-color:#86EFAC;color:#166534;padding:10px 14px">✓ {{ saved }}</div>{% endif %}
+<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
+  <div class="card" style="flex:0 0 240px;max-height:600px;overflow:auto">
+    <h2 style="margin-top:0">المستخدمون</h2>
+    {% for p in peers %}
+      <a href="{{ url_for('page', key='chat', peer=p.id) }}"
+         style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:8px;text-decoration:none;color:#0F172A;margin-bottom:4px;{% if peer_id == p.id %}background:#7A1026;color:#fff{% else %}background:#F1F5F9{% endif %}">
+        <span>{{ p.name }}{% if p.is_admin %} <small>(مدير)</small>{% endif %}</span>
+        {% if p.unread %}<span style="background:#EF4444;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px">{{ p.unread }}</span>{% endif %}
+      </a>
+    {% endfor %}
+    {% if not peers %}<div class="muted">مفيش مستخدمين تانيين.</div>{% endif %}
+  </div>
+  <div class="card" style="flex:1 1 420px;min-width:320px">
+    {% if peer_id %}
+      <h2 style="margin-top:0">محادثة مع {{ peer_name }}</h2>
+      <div style="max-height:460px;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:6px 0">
+        {% for m in messages %}
+          <div style="max-width:78%;padding:8px 12px;border-radius:12px;{% if m.mine %}align-self:flex-start;background:#DCFCE7{% else %}align-self:flex-end;background:#EFF6FF{% endif %}">
+            <div>{{ m.body }}</div>
+            <div class="muted" style="font-size:11px;margin-top:3px">{{ m.at.strftime('%Y-%m-%d %H:%M') if m.at else '' }}{% if m.mine and m.read %} · تمت القراءة{% endif %}</div>
+          </div>
+        {% endfor %}
+        {% if not messages %}<div class="muted">مفيش رسائل لسه — ابدأ المحادثة.</div>{% endif %}
+      </div>
+      <form method="post" action="{{ url_for('chat_send') }}" class="toolbar" style="margin-top:10px">
+        <input type="hidden" name="peer" value="{{ peer_id }}">
+        <input type="text" name="body" placeholder="اكتب رسالتك…" required style="flex:1;min-width:200px">
+        <button class="btn green" type="submit">إرسال</button>
+      </form>
+    {% else %}
+      <div class="muted">اختر مستخدمًا من على الشمال عشان تبدأ المحادثة.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
