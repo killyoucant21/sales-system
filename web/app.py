@@ -580,8 +580,9 @@ def p_admin_users(args):
         us = s.scalars(select(User)).all()
         rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
                       {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]) for n, u in enumerate(us, 1)]
-    msg = {"ok": "تم إنشاء المستخدم وحفظه.", "dup": None}.get(args.get("saved"))
-    note = "⚠ اسم المستخدم موجود بالفعل." if args.get("saved") == "dup" else None
+    msg = "تم إنشاء المستخدم وحفظه." if args.get("saved") == "ok" else None
+    note = ("⚠ اسم المستخدم موجود بالفعل." if args.get("saved") == "dup"
+            else ("⚠ " + args.get("msg", "تعذّر الحفظ.")) if args.get("saved") == "err" else None)
     return dict(heading="المستخدمين والصلاحيات", subtitle="مستخدمي النظام.", saved=msg, note=note,
                 form=dict(title="➕ إضافة مستخدم", action=url_for("admin_user_new"), submit="إنشاء المستخدم",
                           fields=[dict(name="username", label="اسم المستخدم", required=True, w=150),
@@ -598,11 +599,17 @@ def admin_user_new():
         return redirect(url_for("login"))
     from sales.models import User
     username = (request.form.get("username") or "").strip()
-    with db.session() as s:
-        if s.scalar(select(User).where(User.username == username)):
-            return redirect(url_for("page", key="admin_users", saved="dup"))
-    sv.create_user(username, request.form.get("password") or "", full_name=request.form.get("full_name") or "",
-                   is_admin=(request.form.get("role") == "مدير"))
+    password = request.form.get("password") or ""
+    if not username or not password:
+        return redirect(url_for("page", key="admin_users", saved="err", msg="اكتب اسم المستخدم وكلمة المرور."))
+    try:
+        with db.session() as s:
+            if s.scalar(select(User).where(User.username == username)):
+                return redirect(url_for("page", key="admin_users", saved="dup"))
+        sv.create_user(username, password, full_name=request.form.get("full_name") or "",
+                       is_admin=(request.form.get("role") == "مدير"))
+    except Exception as e:
+        return redirect(url_for("page", key="admin_users", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="admin_users", saved="ok"))
 
 
