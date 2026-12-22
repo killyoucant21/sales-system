@@ -682,9 +682,40 @@ def p_stock(args):
     rows = [_tbl([n, g(r, 1, "code"), g(r, 2, "name"), g(r, 3, "size"), g(r, 4, "sorting"),
                   f"{(g(r,6,'qty') or 0):,.2f}", f"{(g(r,7,'boxes') or 0):,.0f}"])
             for n, r in enumerate(rows_src, 1)]
+    msg, note = _flash(args, "تم تسجيل حركة المخزون.")
     return dict(heading="أرصدة المخزون", subtitle="أرصدة الأصناف الحالية بالمخزن.",
-                kpis=[(len(rows_src), "عدد الأصناف", "#B45309")],
+                kpis=[(len(rows_src), "عدد الأصناف", "#B45309")], saved=msg, note=note,
+                form=dict(title="➕ إضافة رصيد / وارد / تسوية", action=url_for("stock_adjust"), submit="تسجيل الحركة",
+                          fields=[dict(name="code", label="كود الصنف", required=True, w=140),
+                                  dict(name="qty", label="الكمية (م²)", type="number", required=True, w=130),
+                                  dict(name="boxes", label="عدد الكراتين", type="number", w=120),
+                                  dict(name="kind", label="نوع الحركة", type="select", options=["وارد", "تسوية", "منصرف"]),
+                                  dict(name="notes", label="البيان / السبب", w=200)]),
                 headers=["#", "كود الصنف", "الصنف", "المقاس", "الفرز", "الرصيد (م²)", "الكراتين"], rows=rows)
+
+
+@app.route("/p/stock/adjust", methods=["POST"])
+def stock_adjust():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Item, Warehouse
+    code = (request.form.get("code") or "").strip()
+    try:
+        with db.session() as s:
+            it = s.query(Item).filter_by(code=code).first()
+            if not it:
+                return redirect(url_for("page", key="stock", saved="err", msg=f"الصنف «{code}» مش موجود."))
+            wh = s.query(Warehouse).first()
+            wid = wh.id if wh else 1
+            iid = it.id
+        sv.add_stock_move(iid, wid, float(request.form.get("qty") or 0),
+                          boxes=float(request.form.get("boxes") or 0),
+                          kind=request.form.get("kind", "وارد"),
+                          notes=request.form.get("notes", ""), user_name=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="stock", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="stock", saved="ok"))
 
 
 def p_dashboard(args):
@@ -1154,6 +1185,47 @@ def chat_send():
     return redirect(url_for("page", key="chat", peer=request.form.get("peer"), sent="ok"))
 
 
+def p_approve_local(a):
+    ctx = PF.approve_local(a)
+    ctx.pop("note", None)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تنفيذ الإجراء على التصريح.")
+    ctx["form"] = dict(title="⚙ اعتماد / رفض تصريح", action=url_for("permit_action", list_key="approve_local"),
+                       submit="تنفيذ", btn="green",
+                       fields=[dict(name="number", label="رقم التصريح", required=True, w=150),
+                               dict(name="do", label="الإجراء", type="select", options=["اعتماد", "رفض"]),
+                               dict(name="reason", label="سبب الرفض (لو رفض)", w=200)])
+    return ctx
+
+
+def p_export_prices(a):
+    ctx = PF.export_prices(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تحديث سعر تصدير الصنف.")
+    ctx["form"] = dict(title="➕ تعديل سعر تصدير صنف ($)", action=url_for("export_price_set"), submit="حفظ السعر",
+                       fields=[dict(name="code", label="كود الصنف", required=True, w=150),
+                               dict(name="price_usd", label="سعر التصدير للمتر ($)", type="number", required=True, w=170)])
+    return ctx
+
+
+@app.route("/p/export_prices/set", methods=["POST"])
+def export_price_set():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Item
+    code = (request.form.get("code") or "").strip()
+    try:
+        with db.session() as s:
+            it = s.query(Item).filter_by(code=code).first()
+            if not it:
+                return redirect(url_for("page", key="export_prices", saved="err", msg=f"الصنف «{code}» مش موجود."))
+            it.price_usd = float(request.form.get("price_usd") or 0); s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="export_prices", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="export_prices", saved="ok"))
+
+
+PAGES["export_prices"] = p_export_prices
+PAGES["approve_local"] = p_approve_local
 PAGES["chat"] = p_chat
 PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["fin_cash_in"] = p_fin_cash_in
@@ -2242,7 +2314,7 @@ def _eta_companies():
 def p_eta(a):
     base = globals().get("_p_eta_orig")
     ctx = base(a) if base else PF.page("الفواتير الإلكترونية", "الفواتير الإلكترونية (ETA).", [])
-    msgs = {"queued": "تم وضع الفاتورة في طابور الإرسال.", "sent": "تم توقيع وإرسال الفواتير للضرائب.",
+    msgs = {"queued": "تم وضع الفاتورة في طابور الإرسال.", "dequeued": "تم شيل الفاتورة من الطابور.", "sent": "تم توقيع وإرسال الفواتير للضرائب.",
             "token_ok": None}
     ctx["saved"] = msgs.get(a.get("saved"))
     ctx["note"] = ("⚠ " + a.get("msg", "تعذّر التنفيذ.")) if a.get("saved") == "err" else \
@@ -2259,9 +2331,33 @@ def p_eta(a):
                         fields=[comp_field,
                                 dict(name="env", label="البيئة", type="select", options=["تجريبي", "فعلي"], required=True),
                                 dict(name="pin", label="PIN التوكن", type="password", required=True, w=150)])
+    ctx["form3"] = dict(title="✕ شيل فاتورة من الانتظار", action=url_for("eta_dequeue"),
+                        submit="شيل من الطابور", btn="danger",
+                        fields=[dict(name="number", label="رقم الفاتورة", required=True, w=160)])
     if not comps:
         ctx["note"] = (ctx.get("note") or "") + " (ملاحظة: مفيش حسابات ETA محفوظة على السيرفر ده — هتظهر لما تشغّل على الجهاز اللي فيه إعدادات الحسابات والتوكن)."
     return ctx
+
+
+@app.route("/p/eta/dequeue", methods=["POST"])
+def eta_dequeue():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Invoice
+    num = (request.form.get("number") or "").strip()
+    try:
+        with db.session() as s:
+            inv = s.query(Invoice).filter_by(number=num).first()
+            if not inv:
+                return redirect(url_for("page", key="eta", saved="err", msg=f"الفاتورة «{num}» مش موجودة."))
+            if str(inv.eta_status) not in ("في الانتظار", "", None):
+                return redirect(url_for("page", key="eta", saved="err",
+                                        msg=f"مش ينفع تشيلها — حالتها «{inv.eta_status}»."))
+            inv.eta_status = ""; s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="eta", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="eta", saved="dequeued"))
 
 
 @app.route("/p/eta/send_signed", methods=["POST"])
@@ -2583,7 +2679,8 @@ def p_fx_rate(a):
     ctx = PF.fx_rate(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم تحديث سعر صرف الدولار وحفظه.")
     ctx["form"] = dict(title="➕ تحديث سعر الصرف", action=url_for("fx_set"), submit="حفظ السعر",
-                       fields=[dict(name="rate", label="سعر الدولار (ج.م)", type="number", required=True, w=150)])
+                       fields=[dict(name="rate", label="سعر الدولار (ج.م)", type="number", required=True, w=150),
+                               dict(name="month", label="الشهر (يسري منه)", type="date", w=160)])
     return ctx
 
 
@@ -2593,8 +2690,16 @@ def fx_set():
     if not u:
         return redirect(url_for("login"))
     from sales import export_sales as xp
+    import datetime as _dt
+    _d = None
+    _m = (request.form.get("month") or "").strip()
+    if _m:
+        try:
+            _d = _dt.datetime.strptime(_m, "%Y-%m-%d").date().replace(day=1)
+        except ValueError:
+            _d = None
     try:
-        xp.set_rate(float(request.form.get("rate") or 0), user=_uname(u))
+        xp.set_rate(float(request.form.get("rate") or 0), date=_d, user=_uname(u))
     except Exception as e:
         return redirect(url_for("page", key="fx_rate", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fx_rate", saved="ok"))
