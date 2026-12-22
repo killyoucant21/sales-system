@@ -24,6 +24,11 @@ class CustomerDialog(QDialog):
         f.addRow("حد الائتمان", self.limit)
         self.since = QLineEdit(); self.since.setPlaceholderText("مثلاً 2023"); f.addRow("عميل منذ سنة", self.since)
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
+        # الحقول الإضافية اللي عرّفها المستخدم
+        from .. import custom_fields as _cf
+        self._cf = {}
+        for _lbl in _cf.get_defs("customer"):
+            _w = QLineEdit(); self._cf[_lbl] = _w; f.addRow(_lbl, _w)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
         f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
         if cid:
@@ -33,6 +38,10 @@ class CustomerDialog(QDialog):
                 self.phone.setText(c.phone); self.notes.setText(c.notes); self.active.setChecked(c.active)
                 self.type.setCurrentIndex(max(0, self.type.findData(c.receiver_type)))
                 self.limit.setValue(c.credit_limit or 0); self.since.setText(c.since or ""); self.nick.setText(c.nickname or "")
+                from .. import custom_fields as _cf
+                _ex = _cf.read(c)
+                for _lbl, _w in self._cf.items():
+                    _w.setText(str(_ex.get(_lbl, "")))
 
     def save(self):
         if not self.name.text().strip(): self.err.setText("الاسم مطلوب"); return
@@ -42,7 +51,10 @@ class CustomerDialog(QDialog):
             c.name = self.name.text().strip(); c.tax_id = self.tax.text().strip(); c.receiver_type = self.type.currentData()
             c.governorate = self.gov.text().strip(); c.address = self.addr.text().strip(); c.phone = self.phone.text().strip()
             c.notes = self.notes.text().strip(); c.active = self.active.isChecked()
-            c.credit_limit = self.limit.value(); c.since = self.since.text().strip(); c.nickname = self.nick.text().strip(); s.commit()
+            c.credit_limit = self.limit.value(); c.since = self.since.text().strip(); c.nickname = self.nick.text().strip()
+            from .. import custom_fields as _cf
+            c.extra = _cf.dump({_lbl: _w.text().strip() for _lbl, _w in self._cf.items()})
+            s.commit()
         self.accept()
 
 
