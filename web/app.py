@@ -315,22 +315,34 @@ def p_hr_directory(args):
 
 def p_hr_warnings(args):
     from sales.models import Warning as _Wrn
+    can_ed = _may_edit()
     ws = hr.warnings_list()
     _defs, _cv = _cf_bulk("warning", _Wrn, [r.get("id") for r in ws])
     rows = [_tbl([n, r["code"], r["name"], r["dept"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"],
-                  {"text": "🖨 خطاب", "href": url_for("print_warning", wid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs)))
+                  {"text": "🖨 خطاب", "href": url_for("print_warning", wid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs))
+                 + ([_edit_cell("hr_warnings", r["id"])] if can_ed else []))
             for n, r in enumerate(ws, 1)]
-    msg = {"ok": "تم تسجيل الإنذار وحفظه في قاعدة البيانات.",
+    msg = {"ok": "تم حفظ الإنذار.",
            "nocode": "لم يتم العثور على موظف بهذا الكود."}.get(args.get("saved"))
+    from sales import custom_fields as _cfm
+    edit_id = _edit_param(args); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        with db.session() as s:
+            w = s.get(_Wrn, int(edit_id))
+            if w:
+                edit_rec = dict(code=w.emp_code or "", kind=w.kind or "", reason=w.reason or "", penalty=w.penalty or "")
+                edit_rec.update(_cfm.read(w))
+    _act = url_for("hr_warnings_new", edit=edit_id) if edit_rec else url_for("hr_warnings_new")
     return dict(heading="سجل الإنذارات والجزاءات", subtitle="الإنذارات الصادرة للموظفين.",
                 saved=msg if args.get("saved") == "ok" else None,
                 note=("⚠ " + msg) if args.get("saved") == "nocode" else None,
-                form=dict(title="➕ إصدار إنذار جديد", action=url_for("hr_warnings_new"), submit="حفظ الإنذار",
+                form=_prefill(dict(title="➕ إصدار إنذار جديد", action=_act, submit="حفظ الإنذار",
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="kind", label="الدرجة", type="select", options=hr.WARNING_KINDS, required=True),
                                   dict(name="reason", label="السبب", required=True, w=240),
                                   dict(name="penalty", label="الجزاء (اختياري)", w=160)] + _cf_fields("warning")),
-                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ", "خطاب"] + _defs, rows=rows)
+                          "hr_warnings", edit_id, edit_rec),
+                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ", "خطاب"] + _defs + (["تعديل"] if can_ed else []), rows=rows)
 
 
 @app.route("/p/hr_warnings/new", methods=["POST"])
@@ -338,15 +350,20 @@ def hr_warnings_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("hr_warnings")
+    if blk:
+        return blk
     code = (request.form.get("code") or "").strip()
     emp_id = hr._emp_by_code(code)
     if not emp_id:
         return redirect(url_for("page", key="hr_warnings", saved="nocode"))
-    hr.save_warning(emp_id, request.form.get("kind") or hr.WARNING_KINDS[0],
+    _eid = request.args.get("edit")
+    wid = int(_eid) if _eid and str(_eid).isdigit() else None
+    new_id = hr.save_warning(emp_id, request.form.get("kind") or hr.WARNING_KINDS[0],
                     request.form.get("reason") or "", penalty=request.form.get("penalty") or "",
-                    user=u.get("name") if isinstance(u, dict) else getattr(u, "name", ""))
+                    user=u.get("name") if isinstance(u, dict) else getattr(u, "name", ""), wid=wid)
     from sales.models import Warning as _Wrn
-    _apply_cf("warning", _Wrn, match={"employee_id": emp_id})
+    _apply_cf("warning", _Wrn, match={"id": new_id})
     return redirect(url_for("page", key="hr_warnings", saved="ok"))
 
 
@@ -2907,13 +2924,26 @@ def _uname(u):
 
 
 def p_hr_exits(a):
+    from sales.models import EmployeeExit as _EEx
+    from sales import custom_fields as _cfm
     ctx = PF.exits(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل إذن الخروج والعودة وحفظه.")
-    ctx["form"] = dict(title="➕ إذن خروج وعودة", action=url_for("hr_exit_new"), submit="حفظ الإذن",
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ إذن الخروج والعودة.")
+    _add_edit_column(ctx, "hr_exits", hr.exits_list())
+    edit_id = _edit_param(a); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        with db.session() as s:
+            x = s.get(_EEx, int(edit_id))
+            if x:
+                edit_rec = dict(code=_emp_code_of(x.employee_id), kind=x.kind or "", out_time=x.out_time or "",
+                                back_time=x.back_time or "", reason=x.reason or "")
+                edit_rec.update(_cfm.read(x))
+    _act = url_for("hr_exit_new", edit=edit_id) if edit_rec else url_for("hr_exit_new")
+    ctx["form"] = _prefill(dict(title="➕ إذن خروج وعودة", action=_act, submit="حفظ الإذن",
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="kind", label="النوع", type="select", options=["مهمة عمل", "إذن شخصي", "خروج مبكر"]),
                                dict(name="out_time", label="وقت الخروج", w=110), dict(name="back_time", label="وقت العودة", w=110),
-                               dict(name="reason", label="السبب", required=True, w=200)] + _cf_fields("exit"))
+                               dict(name="reason", label="السبب", required=True, w=200)] + _cf_fields("exit")),
+                       "hr_exits", edit_id, edit_rec)
     return ctx
 
 
@@ -2922,14 +2952,19 @@ def hr_exit_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("hr_exits")
+    if blk:
+        return blk
     eid = hr._emp_by_code((request.form.get("code") or "").strip())
     if not eid:
         return redirect(url_for("page", key="hr_exits", saved="err", msg="لم يتم العثور على الموظف."))
+    _e = request.args.get("edit")
+    xid = int(_e) if _e and str(_e).isdigit() else None
     try:
         hr.save_exit(eid, request.form.get("reason") or "", out_time=request.form.get("out_time", ""),
-                     back_time=request.form.get("back_time", ""), kind=request.form.get("kind", "مهمة عمل"), user=_uname(u))
+                     back_time=request.form.get("back_time", ""), kind=request.form.get("kind", "مهمة عمل"), user=_uname(u), xid=xid)
         from sales.models import EmployeeExit as _EEx
-        _apply_cf("exit", _EEx, match={"employee_id": eid})
+        _apply_cf("exit", _EEx, match=({"id": xid} if xid else {"employee_id": eid}))
     except Exception as e:
         return redirect(url_for("page", key="hr_exits", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_exits", saved="ok"))
@@ -2937,20 +2972,32 @@ def hr_exit_new():
 
 def p_hr_certificates(a):
     from sales.models import Certificate as _Crt
+    from sales import custom_fields as _cfm
+    can_ed = _may_edit()
     cs = hr.certificates_list() if hasattr(hr, "certificates_list") else []
     _defs, _cv = _cf_bulk("certificate", _Crt, [r.get("id") for r in cs])
     rows = [_tbl([n, r.get("emp_code", r.get("code", "")), r.get("emp_name", r.get("name", "")),
                   r.get("kind", ""), r.get("to_whom", ""), str(r.get("date", "")),
                   {"text": "🖨 طباعة", "href": url_for("print_certificate", cid=r["id"])},
-                  {"text": "⤓ Word", "href": url_for("certificate_docx", cid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs)))
+                  {"text": "⤓ Word", "href": url_for("certificate_docx", cid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs))
+                 + ([_edit_cell("hr_certificates", r["id"])] if can_ed else []))
             for n, r in enumerate(cs, 1)]
-    msg, note = _flash(a, "تم إصدار الشهادة وحفظها.")
+    msg, note = _flash(a, "تم حفظ الشهادة.")
+    edit_id = _edit_param(a); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        with db.session() as s:
+            crt = s.get(_Crt, int(edit_id))
+            if crt:
+                edit_rec = dict(code=crt.emp_code or "", kind=crt.kind or "", to_whom=crt.to_whom or "")
+                edit_rec.update(_cfm.read(crt))
+    _act = url_for("hr_cert_new", edit=edit_id) if edit_rec else url_for("hr_cert_new")
     return dict(heading="الشهادات والمستخرجات", subtitle="الشهادات الصادرة للموظفين.", saved=msg, note=note,
-                form=dict(title="➕ إصدار شهادة", action=url_for("hr_cert_new"), submit="إصدار الشهادة",
+                form=_prefill(dict(title="➕ إصدار شهادة", action=_act, submit="إصدار الشهادة",
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="kind", label="نوع الشهادة", type="select", options=hr.CERT_KINDS, required=True),
                                   dict(name="to_whom", label="إلى جهة", w=200)] + _cf_fields("certificate")),
-                headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة", "Word"] + _defs, rows=rows)
+                          "hr_certificates", edit_id, edit_rec),
+                headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة", "Word"] + _defs + (["تعديل"] if can_ed else []), rows=rows)
 
 
 @app.route("/p/hr_certificates/new", methods=["POST"])
@@ -2958,27 +3005,44 @@ def hr_cert_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("hr_certificates")
+    if blk:
+        return blk
     eid = hr._emp_by_code((request.form.get("code") or "").strip())
     if not eid:
         return redirect(url_for("page", key="hr_certificates", saved="err", msg="لم يتم العثور على الموظف."))
+    _e = request.args.get("edit")
+    cert_id = int(_e) if _e and str(_e).isdigit() else None
     try:
-        hr.save_certificate(eid, request.form.get("kind") or hr.CERT_KINDS[0],
-                            to_whom=request.form.get("to_whom", ""), user=_uname(u))
+        new_id = hr.save_certificate(eid, request.form.get("kind") or hr.CERT_KINDS[0],
+                            to_whom=request.form.get("to_whom", ""), user=_uname(u), cert_id=cert_id)
         from sales.models import Certificate as _Crt
-        _apply_cf("certificate", _Crt, match={"employee_id": eid})
+        _apply_cf("certificate", _Crt, match={"id": new_id})
     except Exception as e:
         return redirect(url_for("page", key="hr_certificates", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_certificates", saved="ok"))
 
 
 def p_hr_clinic(a):
+    from sales.models import ClinicVisit as _CV
+    from sales import custom_fields as _cfm
     ctx = PF.clinic(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل زيارة العيادة وحفظها.")
-    ctx["form"] = dict(title="➕ تسجيل زيارة عيادة", action=url_for("hr_clinic_new"), submit="حفظ الزيارة",
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ زيارة العيادة.")
+    _add_edit_column(ctx, "hr_clinic", hr.clinic_list())
+    edit_id = _edit_param(a); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        with db.session() as s:
+            v = s.get(_CV, int(edit_id))
+            if v:
+                edit_rec = dict(code=_emp_code_of(v.employee_id), complaint=v.complaint or "", diagnosis=v.diagnosis or "", rest_days=v.rest_days or 0)
+                edit_rec.update(_cfm.read(v))
+    _act = url_for("hr_clinic_new", edit=edit_id) if edit_rec else url_for("hr_clinic_new")
+    ctx["form"] = _prefill(dict(title="➕ تسجيل زيارة عيادة", action=_act, submit="حفظ الزيارة",
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="complaint", label="الشكوى", required=True, w=200),
                                dict(name="diagnosis", label="التشخيص", w=180),
-                               dict(name="rest_days", label="أيام الراحة", type="number", w=110)] + _cf_fields("clinic"))
+                               dict(name="rest_days", label="أيام الراحة", type="number", w=110)] + _cf_fields("clinic")),
+                       "hr_clinic", edit_id, edit_rec)
     return ctx
 
 
@@ -2987,27 +3051,51 @@ def hr_clinic_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("hr_clinic")
+    if blk:
+        return blk
     eid = hr._emp_by_code((request.form.get("code") or "").strip())
     if not eid:
         return redirect(url_for("page", key="hr_clinic", saved="err", msg="لم يتم العثور على الموظف."))
+    _e = request.args.get("edit")
+    vid = int(_e) if _e and str(_e).isdigit() else None
     try:
         hr.save_clinic(eid, request.form.get("complaint") or "", diagnosis=request.form.get("diagnosis", ""),
-                       rest_days=int(float(request.form.get("rest_days") or 0)), user=_uname(u))
+                       rest_days=int(float(request.form.get("rest_days") or 0)), user=_uname(u), vid=vid)
         from sales.models import ClinicVisit as _CV
-        _apply_cf("clinic", _CV, match={"employee_id": eid})
+        _apply_cf("clinic", _CV, match=({"id": vid} if vid else {"employee_id": eid}))
     except Exception as e:
         return redirect(url_for("page", key="hr_clinic", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_clinic", saved="ok"))
 
 
+def _emp_code_of(emp_id):
+    from sales.models import Employee as _E
+    with db.session() as s:
+        e = s.get(_E, emp_id)
+        return e.code if e else ""
+
+
 def p_hr_it_custody(a):
+    from sales.models import ITCustody as _ITC
+    from sales import custom_fields as _cfm
     ctx = PF.it_custody(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل العهدة وحفظها.")
-    ctx["form"] = dict(title="➕ تسجيل عهدة", action=url_for("hr_custody_new"), submit="حفظ العهدة",
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ العهدة.")
+    _add_edit_column(ctx, "hr_it_custody", hr.it_custody_list())
+    edit_id = _edit_param(a); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        with db.session() as s:
+            cst = s.get(_ITC, int(edit_id))
+            if cst:
+                edit_rec = dict(code=_emp_code_of(cst.employee_id), item=cst.item or "", serial=cst.serial or "", qty=cst.qty or 1)
+                edit_rec.update(_cfm.read(cst))
+    _act = url_for("hr_custody_new", edit=edit_id) if edit_rec else url_for("hr_custody_new")
+    ctx["form"] = _prefill(dict(title="➕ تسجيل عهدة", action=_act, submit="حفظ العهدة",
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="item", label="الصنف/الجهاز", required=True, w=200),
                                dict(name="serial", label="الرقم المسلسل", w=150),
-                               dict(name="qty", label="الكمية", type="number", w=100)] + _cf_fields("custody"))
+                               dict(name="qty", label="الكمية", type="number", w=100)] + _cf_fields("custody")),
+                       "hr_it_custody", edit_id, edit_rec)
     return ctx
 
 
@@ -3016,14 +3104,19 @@ def hr_custody_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("hr_it_custody")
+    if blk:
+        return blk
     eid = hr._emp_by_code((request.form.get("code") or "").strip())
     if not eid:
         return redirect(url_for("page", key="hr_it_custody", saved="err", msg="لم يتم العثور على الموظف."))
+    _e = request.args.get("edit")
+    cid = int(_e) if _e and str(_e).isdigit() else None
     try:
         hr.save_custody(eid, request.form.get("item") or "", serial=request.form.get("serial", ""),
-                        qty=int(float(request.form.get("qty") or 1)))
+                        qty=int(float(request.form.get("qty") or 1)), cid=cid)
         from sales.models import ITCustody as _ITC
-        _apply_cf("custody", _ITC, match={"employee_id": eid})
+        _apply_cf("custody", _ITC, match=({"id": cid} if cid else {"employee_id": eid}))
     except Exception as e:
         return redirect(url_for("page", key="hr_it_custody", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_it_custody", saved="ok"))

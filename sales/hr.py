@@ -957,11 +957,17 @@ def clinic_list(search=None, limit=300):
                 for v, e in s.execute(q.order_by(ClinicVisit.date.desc()).limit(limit)).all()]
 
 
-def save_clinic(emp_id, complaint, diagnosis="", treatment="", rest_days=0, date=None, user=""):
+def save_clinic(emp_id, complaint, diagnosis="", treatment="", rest_days=0, date=None, user="", vid=None):
     with db.session() as s:
-        s.add(ClinicVisit(employee_id=emp_id, date=date or dt.date.today(), complaint=complaint,
-                          diagnosis=diagnosis, treatment=treatment, rest_days=int(rest_days or 0), by_user=user))
+        v = s.get(ClinicVisit, vid) if vid else None
+        if not v:
+            v = ClinicVisit(employee_id=emp_id, date=date or dt.date.today()); s.add(v)
+        v.employee_id = emp_id; v.complaint = complaint; v.diagnosis = diagnosis
+        v.treatment = treatment; v.rest_days = int(rest_days or 0); v.by_user = user
+        if date:
+            v.date = date
         s.commit()
+        return v.id
 
 
 def employee_brief(emp_id):
@@ -1275,12 +1281,18 @@ def leave_balances(search=None, limit=600):
 
 
 # ====== إذن خروج وعودة ======
-def save_exit(emp_id, reason, out_time="", back_time="", kind="مهمة عمل", date=None, user=""):
+def save_exit(emp_id, reason, out_time="", back_time="", kind="مهمة عمل", date=None, user="", xid=None):
     from .models import EmployeeExit
     with db.session() as s:
-        s.add(EmployeeExit(employee_id=emp_id, date=date or dt.date.today(), reason=reason,
-                           out_time=out_time, back_time=back_time, kind=kind, by_user=user))
+        x = s.get(EmployeeExit, xid) if xid else None
+        if not x:
+            x = EmployeeExit(employee_id=emp_id, date=date or dt.date.today()); s.add(x)
+        x.employee_id = emp_id; x.reason = reason; x.out_time = out_time
+        x.back_time = back_time; x.kind = kind; x.by_user = user
+        if date:
+            x.date = date
         s.commit()
+        return x.id
 
 
 def exits_list(date=None, limit=300):
@@ -1472,19 +1484,24 @@ def next_warning_kind(emp_id):
     return order[min(n, len(order) - 1)]
 
 
-def save_warning(emp_id, kind, reason, date=None, penalty="", user=""):
+def save_warning(emp_id, kind, reason, date=None, penalty="", user="", wid=None):
     with db.session() as s:
         e = s.get(Employee, emp_id)
         if not e:
             raise ValueError("الموظف غير موجود")
-        w = Warning(employee_id=emp_id, emp_code=e.code, emp_name=e.name, dept=e.form_emp,
-                    factory=e.factory, kind=kind, reason=reason, date=date or dt.date.today(),
-                    penalty=penalty, by_user=user)
-        s.add(w); s.commit()
+        w = s.get(Warning, wid) if wid else None
+        if not w:
+            w = Warning(employee_id=emp_id, date=date or dt.date.today()); s.add(w)
+        w.employee_id = emp_id; w.emp_code = e.code; w.emp_name = e.name; w.dept = e.form_emp
+        w.factory = e.factory; w.kind = kind; w.reason = reason; w.penalty = penalty; w.by_user = user
+        if date:
+            w.date = date
+        s.commit()
         try:
-            log_action("إصدار إنذار", f"{e.code} - {e.name}", f"{kind}: {reason}")
+            log_action("تعديل إنذار" if wid else "إصدار إنذار", f"{e.code} - {e.name}", f"{kind}: {reason}")
         except Exception:
             pass
+        return w.id
         return w.id
 
 
@@ -1674,16 +1691,21 @@ def certificate_docx(path, emp_id, kind, to_whom="", date=None):
     return path
 
 
-def save_certificate(emp_id, kind, to_whom="", date=None, user=""):
+def save_certificate(emp_id, kind, to_whom="", date=None, user="", cert_id=None):
     with db.session() as s:
         e = s.get(Employee, emp_id)
         if not e:
             raise ValueError("الموظف غير موجود")
-        c = Certificate(employee_id=emp_id, emp_code=e.code, emp_name=e.name, dept=e.form_emp,
-                        kind=kind, to_whom=to_whom, date=date or dt.date.today(), by_user=user)
-        s.add(c); s.commit()
+        c = s.get(Certificate, cert_id) if cert_id else None
+        if not c:
+            c = Certificate(employee_id=emp_id, date=date or dt.date.today()); s.add(c)
+        c.employee_id = emp_id; c.emp_code = e.code; c.emp_name = e.name; c.dept = e.form_emp
+        c.kind = kind; c.to_whom = to_whom; c.by_user = user
+        if date:
+            c.date = date
+        s.commit()
         try:
-            log_action("إصدار شهادة", f"{e.code} - {e.name}", f"{kind} — إلى: {to_whom}")
+            log_action("تعديل شهادة" if cert_id else "إصدار شهادة", f"{e.code} - {e.name}", f"{kind} — إلى: {to_whom}")
         except Exception:
             pass
         return c.id
