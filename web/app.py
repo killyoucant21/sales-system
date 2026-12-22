@@ -438,6 +438,7 @@ def p_hr_effects(args):
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="date", label="التاريخ", type="date", required=True),
                                   dict(name="effect", label="المؤثر", type="select", options=hr.EFFECTS, required=True)]),
+                import_cfg=_imp("effects", "استيراد مؤثرات Excel"),
                 headers=["#", "كود", "اسم الموظف", "المؤثر", "التاريخ", "الوردية", "تأخير (د)"], rows=rows)
 
 
@@ -687,8 +688,19 @@ for _k, _fn in PF.PAGES_FULL.items():
 
 # ===== أزرار إدخال تفاعلية إضافية (تحفظ فعلياً) =====
 def _flash(a, ok_msg):
-    return (ok_msg if a.get("saved") == "ok" else None,
-            ("⚠ " + a.get("msg", "تعذّر الحفظ.")) if a.get("saved") == "err" else None)
+    saved = a.get("saved")
+    msg = ok_msg if saved == "ok" else (("✓ " + a.get("msg", "تم الاستيراد.")) if saved == "imported" else None)
+    note = ("⚠ " + a.get("msg", "تعذّر الحفظ.")) if saved == "err" else None
+    return (msg, note)
+
+
+def _imp(kind, title, template=None, hint=None):
+    cfg = dict(title=title, action=url_for("do_import", kind=kind))
+    if template:
+        cfg["template"] = template
+    if hint:
+        cfg["hint"] = hint
+    return cfg
 
 
 def p_fin_cash_out(a):
@@ -981,6 +993,7 @@ def p_customers_local(a):
                                dict(name="phone", label="التليفون", w=140),
                                dict(name="governorate", label="المحافظة", w=140),
                                dict(name="credit_limit", label="حد الائتمان", type="number", w=130)])
+    ctx["import_cfg"] = _imp("customers", "استيراد عملاء Excel")
     return ctx
 
 
@@ -1037,6 +1050,7 @@ def p_items(a):
                                dict(name="size", label="المقاس", w=110), dict(name="sorting", label="الفرز", w=100),
                                dict(name="mpb", label="م/كرتونة", type="number", w=110),
                                dict(name="price", label="السعر", type="number", w=110)])
+    ctx["import_cfg"] = _imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر")
     return ctx
 
 
@@ -1069,6 +1083,7 @@ def p_price_edit(a):
     ctx["form"] = dict(title="➕ تعديل سعر صنف", action=url_for("price_set"), submit="حفظ السعر",
                        fields=[dict(name="code", label="كود الصنف", required=True, w=150),
                                dict(name="price", label="السعر الجديد", type="number", required=True, w=140)])
+    ctx["import_cfg"] = _imp("prices", "استيراد أسعار Excel")
     return ctx
 
 
@@ -1097,6 +1112,7 @@ def p_items_gs1(a):
     ctx["form"] = dict(title="➕ تعيين كود GS1", action=url_for("gs1_set"), submit="حفظ GS1",
                        fields=[dict(name="code", label="كود الصنف", required=True, w=150),
                                dict(name="gs1", label="كود GS1", required=True, w=180)])
+    ctx["import_cfg"] = _imp("gs1", "استيراد أكواد GS1 Excel")
     return ctx
 
 
@@ -1128,6 +1144,7 @@ def p_hr_directory_full(a):
                                dict(name="factory", label="المصنع", w=130), dict(name="job", label="الوظيفة", w=140),
                                dict(name="national_id", label="الرقم القومي", w=160),
                                dict(name="mobile", label="الموبايل", w=140)])
+    ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel")
     return ctx
 
 
@@ -1232,6 +1249,60 @@ def setting_set():
     return redirect(url_for("page", key="settings", saved="ok"))
 
 
+import tempfile as _tempfile
+
+
+def _do_import(kind, path, uname):
+    """بيرجّع (عدد، أخطاء)"""
+    from sales import services as sv, cycle, hr, invoice_import
+    if kind == "invoices_local":
+        r = invoice_import.import_invoices(path, apply=True, kind="local"); return r.get("new", r.get("created", 0)) or 0, r.get("errors", [])
+    if kind == "invoices_export":
+        r = invoice_import.import_invoices(path, apply=True, kind="export"); return r.get("new", r.get("created", 0)) or 0, r.get("errors", [])
+    if kind == "items":
+        r = sv.import_items(path, apply=True); return r.get("created", r.get("new", 0)) or 0, r.get("errors", [])
+    if kind == "customers":
+        r = sv.import_customers(path, apply=True); return r.get("created", r.get("new", 0)) or 0, r.get("errors", [])
+    if kind == "prices":
+        r = cycle.import_prices(path, apply=True, user_name=uname); return r.get("applied", r.get("created", 0)) or 0, r.get("errors", [])
+    if kind == "gs1":
+        r = sv.import_gs1(path, apply=True); return r.get("updated", r.get("created", 0)) or 0, r.get("errors", [])
+    if kind == "employees":
+        r = hr.import_tasqeen(path); return (r.get("created", 0) if isinstance(r, dict) else 0), (r.get("errors", []) if isinstance(r, dict) else [])
+    if kind in ("effects", "leaves"):
+        parsed = hr.parse_import(path, kind); n = hr.apply_import(kind, parsed, user=uname); return (n or 0), []
+    raise ValueError("نوع استيراد غير معروف")
+
+
+@app.route("/import/<kind>", methods=["POST"])
+def do_import(kind):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    back = {"invoices_local": "invoices_local", "invoices_export": "export_invoice", "items": "items",
+            "customers": "customers_local", "prices": "price_edit", "gs1": "items_gs1",
+            "employees": "hr_directory", "effects": "hr_effects", "leaves": "hr_leave_balances"}.get(kind, "items")
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return redirect(url_for("page", key=back, saved="err", msg="اختر ملف Excel الأول."))
+    ext = os.path.splitext(f.filename)[1] or ".xlsx"
+    tmp = _tempfile.NamedTemporaryFile(delete=False, suffix=ext)
+    f.save(tmp.name); tmp.close()
+    try:
+        n, errs = _do_import(kind, tmp.name, getattr(u, "full_name", "") or getattr(u, "username", ""))
+        if errs and not n:
+            return redirect(url_for("page", key=back, saved="err", msg=f"فشل الاستيراد: {errs[0][:90]}"))
+        msg = f"تم استيراد {n} سجل" + (f" (مع {len(errs)} تحذير)" if errs else "")
+        return redirect(url_for("page", key=back, saved="imported", msg=msg))
+    except Exception as e:
+        return redirect(url_for("page", key=back, saved="err", msg=str(e)[:120]))
+    finally:
+        try:
+            os.remove(tmp.name)
+        except OSError:
+            pass
+
+
 def _delivery_id(num):
     from sales import cycle
     for r in cycle.deliveries_list():
@@ -1280,6 +1351,7 @@ def p_export_invoice(a):
     ctx["saved"], ctx["note"] = _flash(a, "تم إصدار فاتورة التصدير وحفظها.")
     ctx["form2"] = dict(title="⚙ إصدار فاتورة تصدير", action=url_for("export_issue"), submit="إصدار الفاتورة", btn="",
                         fields=[dict(name="number", label="رقم إذن التسليم", required=True, w=160)])
+    ctx["import_cfg"] = _imp("invoices_export", "استيراد فواتير تصدير Excel")
     return ctx
 
 
@@ -1841,6 +1913,7 @@ def p_hr_leave_balances(a):
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="annual", label="الرصيد السنوي", type="number", w=130),
                                dict(name="casual", label="الرصيد العارضة", type="number", w=130)])
+    ctx["import_cfg"] = _imp("leaves", "استيراد إجازات Excel")
     return ctx
 
 
@@ -1884,6 +1957,15 @@ def hr_shift_assign():
     return redirect(url_for("page", key="hr_shifts", saved="ok"))
 
 
+def p_invoices_local(a):
+    ctx = PF.invoices_local(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم.")
+    ctx["import_cfg"] = _imp("invoices_local", "استيراد فواتير مبيعات محلي Excel",
+                             hint="الفاتورة لازم يكون العميل موجود في دليل العملاء")
+    return ctx
+
+
+PAGES["invoices_local"] = p_invoices_local
 PAGES["hr_exits"] = p_hr_exits
 PAGES["hr_certificates"] = p_hr_certificates
 PAGES["hr_clinic"] = p_hr_clinic

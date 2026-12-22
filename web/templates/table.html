@@ -26,6 +26,17 @@
 {% if note %}<div class="card" style="background:#ECFEFF;border-color:#A5F3FC;color:#0E7490;padding:10px 14px">{{ note }}</div>{% endif %}
 {% if saved %}<div class="card" style="background:#DCFCE7;border-color:#86EFAC;color:#166534;padding:10px 14px">✓ {{ saved }}</div>{% endif %}
 {% if new_url %}<div style="margin:8px 0"><a class="btn green" href="{{ new_url }}" style="font-size:15px;padding:9px 20px">{{ new_label or '➕ جديد' }}</a></div>{% endif %}
+{% if import_cfg %}
+<div class="card">
+  <h2>⬆ {{ import_cfg.title }}</h2>
+  <form method="post" action="{{ import_cfg.action }}" enctype="multipart/form-data" class="toolbar">
+    <input type="file" name="file" accept=".xlsx,.xls,.xlsm,.csv" required>
+    <button class="btn" type="submit">استيراد الملف</button>
+    {% if import_cfg.template %}<a class="btn" href="{{ import_cfg.template }}" style="background:#6b7280">⬇ نموذج Excel فاضي</a>{% endif %}
+  </form>
+  {% if import_cfg.hint %}<div class="muted" style="margin-top:6px">{{ import_cfg.hint }}</div>{% endif %}
+</div>
+{% endif %}
 {% for f in [form, form2] if f %}
 <div class="card">
   <h2>{{ f.title }}</h2>
