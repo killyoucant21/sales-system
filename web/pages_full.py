@@ -92,14 +92,16 @@ def page(title, sub, data, color="", kpis=None, extra_hide=(), note=None):
 # ============ المبيعات المحلية ============
 def items_catalog(a):
     from sales.models import Item
+    from sales import custom_fields as cf
+    defs = cf.get_defs("item")
     with db.session() as s:
         its = s.query(Item).limit(500).all()
         rows = [_tbl([i.code, i.name, i.size, i.sorting, i.color or "", f"{(i.meters_per_box or 0):,.2f}",
-                      f"{(i.price or 0):,.2f}"]) for i in its]
+                      f"{(i.price or 0):,.2f}"] + [cf.read(i).get(d, "") for d in defs]) for i in its]
         n = s.query(Item).count()
     return dict(heading="دليل أصناف المبيعات", subtitle="كتالوج الأصناف وأسعارها.",
                 kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")],
-                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"], rows=rows)
+                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs, rows=rows)
 
 
 def price_edit(a):
@@ -282,7 +284,15 @@ def credit_cash(a):
 
 
 def suppliers_reg(a):
-    return page("سجل الموردين الموحّد", "سجل كل الموردين.", sup.suppliers_list(), "#CA8A04")
+    from sales.models import Supplier
+    from sales import custom_fields as cf
+    defs = cf.get_defs("supplier")
+    with db.session() as s:
+        sups = s.query(Supplier).order_by(Supplier.name).limit(1000).all()
+        rows = [_tbl([su.code or "", su.name, su.category or "", su.phone or "", su.governorate or "",
+                      f"{(su.opening or 0):,.2f}"] + [cf.read(su).get(d, "") for d in defs]) for su in sups]
+    return dict(heading="سجل الموردين الموحّد", subtitle="سجل كل الموردين.",
+                headers=["الكود", "اسم المورد", "التصنيف", "التليفون", "المحافظة", "رصيد افتتاحي"] + defs, rows=rows)
 
 
 def suppliers_acc(a):

@@ -273,7 +273,10 @@ def p_hr_alerts(args):
 
 
 def p_hr_directory(args):
+    from sales import custom_fields as cf
+    defs = cf.get_defs("employee")
     term = (args.get("q") or "").strip()
+    n_all = 0
     with db.session() as s:
         q = select(Employee).where(Employee.status == "active")
         emps = s.scalars(q.order_by(Employee.form_emp, Employee.code).limit(400)).all()
@@ -281,12 +284,13 @@ def p_hr_directory(args):
         for n, e in enumerate(emps, 1):
             if term and term not in (e.code or "") and term not in (e.name or ""):
                 continue
-            rows.append(_tbl([n, e.code, e.name, e.form_emp, e.factory, e.job, hr.norm_mobile(e.mobile)]))
-            n_all = len(emps)
+            rows.append(_tbl([n, e.code, e.name, e.form_emp, e.factory, e.job, hr.norm_mobile(e.mobile)]
+                             + [cf.read(e).get(d, "") for d in defs]))
+        n_all = len(emps)
     return dict(heading="دليل شؤون الموظفين", subtitle="قاعدة بيانات العاملين — نفس بيانات البرنامج.",
                 kpis=[(f"{n_all:,}", "إجمالي العاملين (معروض 400)", "#0E7490")],
                 toolbar=[{"type": "text", "name": "q", "label": "بحث بالكود أو الاسم", "value": term}],
-                headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"], rows=rows)
+                headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"] + defs, rows=rows)
 
 
 def p_hr_warnings(args):
