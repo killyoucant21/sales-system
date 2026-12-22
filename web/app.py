@@ -1341,12 +1341,103 @@ PAGES["fin_bank"] = p_fin_bank
 PAGES["issue_local"] = _mk_issue("issue_local")
 PAGES["issue_cash"] = _mk_issue("issue_cash")
 PAGES["settings"] = p_settings
+def p_export_review(a):
+    ctx = PF.export_review(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تمت مراجعة التصدير المالية وحفظها.")
+    ctx["form2"] = dict(title="⚙ اعتماد مراجعة تصدير", action=url_for("export_review_do"), submit="اعتماد", btn="",
+                        fields=[dict(name="number", label="رقم التصريح", required=True, w=150)])
+    return ctx
+
+
+@app.route("/p/export_review/do", methods=["POST"])
+def export_review_do():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    pid = _permit_id((request.form.get("number") or "").strip())
+    if not pid:
+        return redirect(url_for("page", key="export_review", saved="err", msg="لم يتم العثور على التصريح."))
+    try:
+        cycle.export_post_review([pid], user_name=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="export_review", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="export_review", saved="ok"))
+
+
+def p_returns(a):
+    inv = sv.recent_invoices(100) if hasattr(sv, "recent_invoices") else []
+    hd, rr = PF.auto(inv)
+    msg, note = _flash(a, "تم عمل المرتجع وحفظه.")
+    return dict(heading="المرتجعات", subtitle="مرتجعات المبيعات — بترجع كامل بنود فاتورة نهائية.",
+                saved=msg, note=note,
+                form=dict(title="➕ عمل مرتجع (كامل من فاتورة)", action=url_for("return_new"), submit="حفظ المرتجع",
+                          fields=[dict(name="number", label="رقم الفاتورة", required=True, w=160),
+                                  dict(name="notes", label="ملاحظات", w=220)]),
+                headers=hd or ["رقم الفاتورة"], rows=rr)
+
+
+@app.route("/p/returns/new", methods=["POST"])
+def return_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Invoice
+    num = (request.form.get("number") or "").strip()
+    with db.session() as s:
+        inv = s.scalar(select(Invoice).where(Invoice.number == num))
+        iid = inv.id if inv else None
+    if not iid:
+        return redirect(url_for("page", key="returns", saved="err", msg="لم يتم العثور على الفاتورة."))
+    try:
+        info = sv.returnable_lines(iid)
+        qtys = {l["line_id"]: l["left"] for l in info["lines"] if l["left"] > 0}
+        if not qtys:
+            return redirect(url_for("page", key="returns", saved="err", msg="لا توجد كميات متاحة للمرتجع."))
+        sv.create_return(iid, qtys, user_name=_uname(u), notes=request.form.get("notes", ""), status="نهائية")
+    except Exception as e:
+        return redirect(url_for("page", key="returns", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="returns", saved="ok"))
+
+
+def p_eta(a):
+    base = globals().get("_p_eta_orig")
+    ctx = base(a) if base else PF.page("الفواتير الإلكترونية", "الفواتير الإلكترونية (ETA).", [])
+    ctx["saved"], ctx["note"] = _flash(a, "تم إرسال الفاتورة لمنظومة الضرائب.")
+    ctx["form"] = dict(title="➕ إرسال فاتورة للضرائب (ETA)", action=url_for("eta_send"), submit="إرسال",
+                       fields=[dict(name="number", label="رقم الفاتورة", required=True, w=160)])
+    return ctx
+
+
+@app.route("/p/eta/send", methods=["POST"])
+def eta_send():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Invoice
+    num = (request.form.get("number") or "").strip()
+    with db.session() as s:
+        inv = s.scalar(select(Invoice).where(Invoice.number == num))
+        iid = inv.id if inv else None
+    if not iid:
+        return redirect(url_for("page", key="eta", saved="err", msg="لم يتم العثور على الفاتورة."))
+    try:
+        sv.queue_eta([iid])
+    except Exception as e:
+        return redirect(url_for("page", key="eta", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="eta", saved="ok"))
+
+
+_p_eta_orig = PAGES.get("eta")
 PAGES["review_local"] = _mk_review("review_local", PF.review_deliveries, "تمت مراجعة واعتماد الإذن.")
 PAGES["review_cash"] = _mk_review("review_cash", PF.review_cash, "تمت مراجعة واعتماد النقدي.")
 PAGES["export_invoice"] = p_export_invoice
+PAGES["export_review"] = p_export_review
 PAGES["hr_postal"] = p_hr_postal
 PAGES["hr_kiosk"] = p_hr_kiosk
 PAGES["hr_leave_sheet"] = p_hr_leave_sheet
+PAGES["returns"] = p_returns
+PAGES["eta"] = p_eta
 for _lk, _kd in _PURCH_KIND.items():
     PAGES[_lk] = _mk_purch_page(_lk, _kd)
 
