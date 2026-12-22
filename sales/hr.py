@@ -1455,6 +1455,24 @@ def warning_letter_html(emp_id, kind, reason, date=None, penalty=""):
 </tr></table></body></html>"""
 
 
+def roster(factory=None, dept=None, shift=None, only_active=True):
+    """كشف العاملين لكشوف الطباعة (حضور يومي…)."""
+    with db.session() as s:
+        q = select(Employee)
+        if only_active:
+            q = q.where(Employee.status == "active")
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        if dept:
+            q = q.where(Employee.form_emp == dept)
+        if shift and shift != "all":
+            q = q.where(Employee.shift == shift)
+        return [{"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,
+                 "sub": e.sub_form_emp, "factory": e.factory, "shift": e.shift,
+                 "card_code": e.card_code, "job": e.job}
+                for e in s.scalars(q.order_by(Employee.form_emp, Employee.code)).all()]
+
+
 # ====== الشهادات والمستخرجات ======
 CERT_KINDS = ["شهادة خبرة", "إفادة تأمينية", "بيان حالة وظيفية"]
 
@@ -1471,7 +1489,7 @@ def _cert_body(e, kind, to_whom):
     """نص الشهادة حسب نوعها (متملّى من بيانات الموظف)."""
     name = e.name or ""
     job = e.job or "—"
-    dept = e.form_emp or "—"
+    ins_job = e.insurance_job or e.job or "—"   # الوظيفة التأمينية
     hire = e.hire_date.strftime("%Y-%m-%d") if e.hire_date else "—"
     svc = service_years(e.hire_date)
     svc_t = f"{svc} سنة" if svc else "—"
@@ -1482,7 +1500,7 @@ def _cert_body(e, kind, to_whom):
     jh = to_whom or "لمن يهمه الأمر"
     if kind == "شهادة خبرة":
         return (f"تشهد إدارة الشؤون الإدارية والموارد البشرية بأن السيد / <b>{name}</b> "
-                f"يعمل لدينا منذ <b>{hire}</b> ويشغل وظيفة <b>{job}</b> بقسم <b>{dept}</b>، "
+                f"يعمل لدينا منذ <b>{hire}</b> ويشغل وظيفة <b>{ins_job}</b>، "
                 f"وقد أمضى في خدمة الشركة مدة قدرها <b>{svc_t}</b> حتى تاريخه، وكان خلالها حسن السير والسلوك. "
                 f"وقد أُعطيت له هذه الشهادة بناءً على طلبه لتقديمها إلى <b>{jh}</b> دون أدنى مسؤولية على الشركة.")
     if kind == "إفادة تأمينية":
@@ -1494,8 +1512,7 @@ def _cert_body(e, kind, to_whom):
     return (f"بيان بحالة السيد / <b>{name}</b> الوظيفية لدى الشركة كالتالي:"
             f"<ul style='line-height:2'>"
             f"<li>الكود الوظيفي: <b>{e.code}</b></li>"
-            f"<li>القسم / الإدارة: <b>{dept}</b></li>"
-            f"<li>الوظيفة: <b>{job}</b></li>"
+            f"<li>الوظيفة التأمينية: <b>{ins_job}</b></li>"
             f"<li>تاريخ التعيين: <b>{hire}</b></li>"
             f"<li>مدة الخدمة: <b>{svc_t}</b></li>"
             f"<li>الحالة الوظيفية: <b>{status}</b></li>"

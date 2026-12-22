@@ -2582,6 +2582,104 @@ class WarningDialog(QDialog):
         self.accept()
 
 
+def _badge_html(emp):
+    """كارت تعريف موظف للطباعة — بيانات + QR بكود الموظف."""
+    import html as _h
+    qr = _qr_data_uri(emp.get("card_code") or emp["code"])
+    company = ""
+    try:
+        from .. import services as _sv
+        company = _sv.get_setting("company_name_ar") or ""
+    except Exception:
+        pass
+    img = f'<img src="{qr}" width="130" height="130">' if qr else ""
+    return f"""<div style="width:330px;border:2px solid #0E7490;border-radius:14px;padding:14px;font-family:'Segoe UI',Tahoma">
+<div style="text-align:center;color:#0E7490;font-weight:bold;font-size:13pt;border-bottom:2px solid #0E7490;padding-bottom:6px">{_h.escape(company)}</div>
+<table width="100%" style="margin-top:8px"><tr>
+<td style="font-size:11pt;line-height:2">
+<b style="font-size:13pt;color:#0F172A">{_h.escape(emp['name'])}</b><br>
+الكود: <b>{_h.escape(emp['code'])}</b><br>
+القسم: {_h.escape(emp.get('dept') or '')}<br>
+الوظيفة: {_h.escape(emp.get('job') or '')}</td>
+<td style="text-align:center;width:140px">{img}<br><span style="font-size:8pt;color:#777">امسح للتحقق</span></td>
+</tr></table></div>"""
+
+
+class SheetsBadgesPage(QWidget):
+    TITLE = "كشوف وبطاقات"
+    SUB = "كشف حضور يومي جاهز للتوقيع، وكارت تعريف الموظف بالـ QR — للطباعة."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user; self.emp_id = None
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("كشوف وبطاقات الطباعة", self.SUB, color=COLOR))
+        tabs = QTabWidget(); v.addWidget(tabs, 1)
+
+        # تبويب 1: كشف حضور يومي للتوقيع
+        w1 = QWidget(); l1 = QVBoxLayout(w1)
+        f = QHBoxLayout()
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
+        self.dept = QComboBox(); self.dept.setEditable(True); self.dept.addItems([""] + hr.departments())
+        self.shift = cw.combo(["كل الورديات"] + list(hr.SHIFTS.keys()), first=None)
+        f.addWidget(QLabel("اليوم:")); f.addWidget(self.day)
+        f.addWidget(QLabel("المصنع:")); f.addWidget(self.fac)
+        f.addWidget(QLabel("القسم:")); f.addWidget(self.dept)
+        f.addWidget(QLabel("الوردية:")); f.addWidget(self.shift)
+        f.addWidget(theme.btn("👁 عرض", "primary", self.load_sheet)); f.addStretch()
+        f.addWidget(theme.btn("🖨 طباعة كشف التوقيع", "green", self.print_sheet)); l1.addLayout(f)
+        l1.addWidget(theme.hint("كشف بأسماء العاملين وخانات توقيع الحضور والانصراف — للتوقيع اليدوي أو الطوارئ لو الكارت وقع."))
+        self.t = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "الوردية", "توقيع الحضور", "توقيع الانصراف"],
+                          (44, 110, 240, 180, 110, 150, 150), multi=False)
+        l1.addWidget(self.t, 1)
+        tabs.addTab(w1, "كشف حضور يومي للتوقيع")
+
+        # تبويب 2: كارت موظف QR
+        w2 = QWidget(); l2 = QVBoxLayout(w2)
+        self.picker = EmployeePicker(on_pick=self._pick, placeholder="كود أو اسم الموظف لعرض كارته…"); l2.addWidget(self.picker)
+        self.badge = QTextEdit(); self.badge.setReadOnly(True); self.badge.setMaximumHeight(230); self.badge.setStyleSheet("background:#F8FAFC")
+        l2.addWidget(self.badge)
+        bb = QHBoxLayout(); bb.addWidget(theme.btn("🖨 طباعة الكارت", "green", self.print_badge)); bb.addStretch(); l2.addLayout(bb)
+        l2.addStretch()
+        tabs.addTab(w2, "كارت موظف (QR)")
+        self.load_sheet()
+
+    # ---- كشف يومي
+    def load_sheet(self):
+        fac = None if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
+        sh = None if self.shift.currentText() == "كل الورديات" else self.shift.currentText()
+        self.roster = hr.roster(fac, self.dept.currentText().strip() or None, sh)
+        self.t.setRowCount(0)
+        for n, r in enumerate(self.roster, 1):
+            i = self.t.rowCount(); self.t.insertRow(i)
+            for c, val in enumerate([n, r["code"], r["name"], r["dept"], r["shift"], "", ""]):
+                self.t.setItem(i, c, _cell(str(val)))
+
+    def print_sheet(self):
+        if not self.roster:
+            theme.info(self, "مفيش عاملين في النطاق ده."); return
+        day = self.day.date().toString("yyyy-MM-dd")
+        head = ["#", "كود", "اسم الموظف", "القسم", "الوردية", "توقيع الحضور", "توقيع الانصراف"]
+        rows = [[n, r["code"], r["name"], r["dept"], r["shift"], "", ""] for n, r in enumerate(self.roster, 1)]
+        sub = f"كشف حضور وتوقيع يوم {day}"
+        tt.print_html(self, "كشف الحضور اليومي", tt.table_html("كشف الحضور اليومي للتوقيع", head, rows, sub), landscape=True)
+
+    # ---- كارت QR
+    def _pick(self, eid):
+        self.emp_id = eid
+        r = next((x for x in hr.roster() if x["id"] == eid), None) or hr.employee_brief(eid)
+        self._emp = r
+        self.badge.setHtml(_badge_html(r))
+
+    def print_badge(self):
+        if not self.emp_id:
+            theme.info(self, "اختار موظف الأول."); return
+        tt.print_html(self, "كارت موظف", f'<div style="text-align:center;padding:30px">{_badge_html(self._emp)}</div>', landscape=False)
+
+    def refresh(self):
+        self.load_sheet()
+
+
 class CertificatesPage(QWidget):
     TITLE = "الشهادات والمستخرجات"
     SUB = "إصدار شهادة خبرة / إفادة تأمينية / بيان حالة — متملّاة تلقائيًا من بيانات الموظف، طباعة أو PDF أو Word، مع سجل بكل ما صدر."
