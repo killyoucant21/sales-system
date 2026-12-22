@@ -1839,3 +1839,78 @@ def tasqeen_analysis(factory=None):
         "by_factory": facs, "by_dept": depts, "by_job": jobs, "by_qual": quals, "by_qual_raw": quals_raw,
         "quality": {"الرقم القومي": nid_q, "الموبايل": mob_q, "الرقم التأميني": ins_q},
     }
+
+
+# ====== التغيير بالنطاق + التحريك الجماعي ======
+def employees_in_scope(scope, value="", only_active=True):
+    """قائمة معرّفات الموظفين حسب النطاق:
+    all=الكل • factory=مصنع • dept=قسم • sub=قسم فرعي • code=كود • employee=id موظف."""
+    with db.session() as s:
+        q = select(Employee.id)
+        if only_active:
+            q = q.where(Employee.status == "active")
+        v = _s(value).strip()
+        if scope == "factory" and v and v != "all":
+            q = q.where(Employee.factory == v)
+        elif scope == "dept" and v:
+            q = q.where(Employee.form_emp == v)
+        elif scope == "sub" and v:
+            q = q.where(Employee.sub_form_emp.like(f"%{v}%"))
+        elif scope == "code" and v:
+            q = q.where(Employee.code == v)
+        elif scope == "employee" and v:
+            q = q.where(Employee.id == int(v))
+        return [r[0] for r in s.execute(q).all()]
+
+
+def departments(factory=None):
+    with db.session() as s:
+        q = select(Employee.form_emp).where(Employee.form_emp != "").distinct()
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        return sorted(r[0] for r in s.execute(q).all() if r[0])
+
+
+def preview_bulk_effect(day, scope, value, only_empty=True, only_active=True):
+    """معاينة اللي هتتطبّق عليهم الحركة الجماعية في يوم."""
+    ids = set(employees_in_scope(scope, value, only_active))
+    with db.session() as s:
+        have = {}
+        if ids:
+            for l in s.scalars(select(EmployeeEffect).where(
+                    EmployeeEffect.date == day, EmployeeEffect.employee_id.in_(ids))).all():
+                have[l.employee_id] = l.effect
+        rows = []
+        for e in s.scalars(select(Employee).where(Employee.id.in_(ids)).order_by(Employee.code)).all():
+            cur = have.get(e.id, "")
+            if only_empty and cur:
+                continue
+            rows.append({"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,
+                         "factory": e.factory, "current": cur or "— لا حركة —"})
+        return rows
+
+
+def bulk_set_effect(day, effect, scope, value, only_empty=True, shift="", user=""):
+    """تطبيق حركة جماعية (غير مكلف/راحة/حضور/غياب…) على نطاق في يوم.
+    only_empty=True يتجاهل اللي عندهم حركة (فالحضور بالكارت يفضل زي ما هو)."""
+    rows = preview_bulk_effect(day, scope, value, only_empty)
+    n = 0
+    with db.session() as s:
+        for r in rows:
+            l = s.scalar(select(EmployeeEffect).where(
+                EmployeeEffect.employee_id == r["id"], EmployeeEffect.date == day))
+            if not l:
+                l = EmployeeEffect(employee_id=r["id"], date=day, shift=shift or "الوردية الأولى"); s.add(l)
+            elif only_empty:
+                continue
+            l.effect = effect; l.created_by = user
+            n += 1
+        s.commit()
+    log_action("تحريك جماعي", f"{effect} — {scope}:{value or 'الكل'}", f"{day} — {n} موظف", user=user or None)
+    return n
+
+
+def assign_shift_scope(scope, value, d1, d2, shift, user="", only_active=True):
+    """تعيين وردية لنطاق كامل (قسم/مصنع/قسم فرعي/كود) على فترة."""
+    ids = employees_in_scope(scope, value, only_active)
+    return assign_shift_range(ids, d1, d2, shift, user), len(ids)

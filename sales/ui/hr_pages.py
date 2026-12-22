@@ -1134,10 +1134,22 @@ class ShiftAssignDialog(QDialog):
     def __init__(self, parent=None, user=None):
         super().__init__(parent); self.user = user; self.emp_ids = []
         self.setWindowTitle("تعيين وردية"); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(560)
-        v = QVBoxLayout(self); v.addWidget(theme.h2("تعيين وردية لموظف/مجموعة"))
+        v = QVBoxLayout(self); v.addWidget(theme.h2("تعيين/تغيير وردية بالنطاق"))
+        # اختيار النطاق: موظفين محددين أو قسم/مصنع/قسم فرعي كامل
+        sc = QHBoxLayout()
+        self.scope = cw.combo([], first=None)
+        self.scope.addItem("موظفين محددين", "employees"); self.scope.addItem("قسم كامل", "dept")
+        self.scope.addItem("مصنع كامل", "factory"); self.scope.addItem("قسم فرعي", "sub"); self.scope.addItem("كل الموظفين", "all")
+        self.scope.currentIndexChanged.connect(self._scope_changed)
+        sc.addWidget(QLabel("النطاق:")); sc.addWidget(self.scope, 1); v.addLayout(sc)
         self.picker = EmployeePicker(on_pick=self._add_emp, placeholder="ابحث وأضف موظف…"); v.addWidget(self.picker)
         self.chosen = QLabel("لم يتم اختيار موظفين بعد"); self.chosen.setWordWrap(True)
         self.chosen.setStyleSheet("background:#F1F5F9;border-radius:6px;padding:8px"); v.addWidget(self.chosen)
+        self.scope_dept = QComboBox(); self.scope_dept.setEditable(True); self.scope_dept.addItems([""] + hr.departments())
+        self.scope_fac = cw.combo(hr.factories(), first=None)
+        self.scope_sub = QLineEdit(); self.scope_sub.setPlaceholderText("اسم القسم الفرعي")
+        for wdg in (self.scope_dept, self.scope_fac, self.scope_sub):
+            wdg.setVisible(False); v.addWidget(wdg)
         f = QFormLayout()
         today = dt.date.today()
         self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("yyyy-MM-dd")
@@ -1148,6 +1160,11 @@ class ShiftAssignDialog(QDialog):
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("✔ تعيين", "green", self.apply)); h.addWidget(theme.btn("إلغاء", "", self.reject))
         v.addLayout(h)
 
+    def _scope_changed(self):
+        sc = self.scope.currentData()
+        self.picker.setVisible(sc == "employees"); self.chosen.setVisible(sc == "employees")
+        self.scope_dept.setVisible(sc == "dept"); self.scope_fac.setVisible(sc == "factory"); self.scope_sub.setVisible(sc == "sub")
+
     def _add_emp(self, eid):
         if eid not in self.emp_ids:
             self.emp_ids.append(eid)
@@ -1155,13 +1172,23 @@ class ShiftAssignDialog(QDialog):
         self.chosen.setText("الموظفين: " + "، ".join(names))
 
     def apply(self):
-        if not self.emp_ids:
-            theme.info(self, "اختار موظف واحد على الأقل."); return
         d1 = self.d1.date().toPython(); d2 = self.d2.date().toPython()
         if d2 < d1:
             d1, d2 = d2, d1
-        n = hr.assign_shift_range(self.emp_ids, d1, d2, self.shift.currentText(), getattr(self.user, "username", ""))
-        theme.info(self, f"اتعيّنت الوردية لـ {len(self.emp_ids)} موظف × الأيام = {n} سجل.", "تم")
+        sc = self.scope.currentData(); uname = getattr(self.user, "username", "")
+        if sc == "employees":
+            if not self.emp_ids:
+                theme.info(self, "اختار موظف واحد على الأقل."); return
+            n = hr.assign_shift_range(self.emp_ids, d1, d2, self.shift.currentText(), uname); cnt = len(self.emp_ids)
+        else:
+            val = {"dept": self.scope_dept.currentText(), "factory": self.scope_fac.currentText(),
+                   "sub": self.scope_sub.text().strip(), "all": ""}.get(sc, "")
+            if sc in ("dept", "sub") and not val:
+                theme.info(self, "حدّد القسم الأول."); return
+            n, cnt = hr.assign_shift_scope(sc, val, d1, d2, self.shift.currentText(), uname)
+            if not cnt:
+                theme.info(self, "مفيش موظفين في النطاق ده."); return
+        theme.info(self, f"اتعيّنت الوردية لـ {cnt} موظف × الأيام = {n} سجل.", "تم")
         self.accept()
 
 
@@ -1998,7 +2025,9 @@ class MovementAbsencePage(QWidget):
         super().__init__(); self.user = user
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
         v.addWidget(cw.banner("تغيير حركة الموظفين (غياب ← حضور / راحة / غير مكلف)",
-                              "تحديد الموظفين الغايبين في فترة وتغيير حركتهم دفعة واحدة", color=COLOR))
+                              "تحديد الموظفين الغايبين وتغيير حركتهم، أو تحريك جماعي بالنطاق (مصنع/قسم) ليوم إجازة", color=COLOR))
+        tabs = QTabWidget(); v.addWidget(tabs, 1)
+        w0 = QWidget(); v = QVBoxLayout(w0)
         b = QHBoxLayout()
         self.d1 = QDateEdit(QDate.currentDate()); self.d1.setCalendarPopup(True); self.d1.setDisplayFormat("yyyy-MM-dd")
         self.d2 = QDateEdit(QDate.currentDate()); self.d2.setCalendarPopup(True); self.d2.setDisplayFormat("yyyy-MM-dd")
@@ -2014,7 +2043,75 @@ class MovementAbsencePage(QWidget):
         self.k = cw.Kpis(1); v.addWidget(self.k)
         self.t = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "التاريخ", "الحركة الحالية"],
                           (40, 115, 220, 160, 110, 120), multi=True)
-        v.addWidget(self.t, 1); self.reload()
+        v.addWidget(self.t, 1)
+        tabs.addTab(w0, "تغيير حركة الغائبين")
+
+        # ---- تبويب: تحريك جماعي بالنطاق (يوم إجازة)
+        wb = QWidget(); vb = QVBoxLayout(wb)
+        vb.addWidget(theme.hint("مثال: يوم إجازة رسمي — اللي حضر وضرب كارت يفضل «حضور»، والباقي تحطّه «غير مكلف» دفعة واحدة للمصنع كله. فعّل «اللي ملهمش حركة بس» عشان متلمسش اللي حضروا."))
+        gf = QFormLayout()
+        self.by_day = QDateEdit(QDate.currentDate()); self.by_day.setCalendarPopup(True); self.by_day.setDisplayFormat("yyyy-MM-dd")
+        self.by_scope = cw.combo([], first=None)
+        self.by_scope.addItem("كل الموظفين", "all"); self.by_scope.addItem("مصنع", "factory")
+        self.by_scope.addItem("قسم", "dept"); self.by_scope.addItem("قسم فرعي", "sub")
+        self.by_scope.addItem("كود موظف", "code")
+        self.by_scope.currentIndexChanged.connect(self._scope_changed)
+        self.by_fac = cw.combo(hr.factories(), first=None)
+        self.by_dept = QComboBox(); self.by_dept.setEditable(True); self.by_dept.addItems([""] + hr.departments())
+        self.by_sub = QLineEdit(); self.by_sub.setPlaceholderText("اسم القسم الفرعي")
+        self.by_code = QLineEdit(); self.by_code.setPlaceholderText("كود الموظف")
+        self.by_move = cw.combo(["غير مكلف", "راحة", "حضور", "غياب", "مأمورية"], first=None)
+        self.by_onlyempty = QCheckBox("طبّق على اللي ملهمش حركة في اليوم ده بس (موصى به)"); self.by_onlyempty.setChecked(True)
+        gf.addRow("اليوم", self.by_day); gf.addRow("النطاق", self.by_scope)
+        self.scope_row = QHBoxLayout(); self.scope_row.addWidget(self.by_fac); self.scope_row.addWidget(self.by_dept)
+        self.scope_row.addWidget(self.by_sub); self.scope_row.addWidget(self.by_code)
+        gf.addRow("تحديد النطاق", self._wrap(self.scope_row))
+        gf.addRow("الحركة", self.by_move); gf.addRow("", self.by_onlyempty)
+        vb.addLayout(gf)
+        bb = QHBoxLayout(); bb.addWidget(theme.btn("👁 معاينة المتأثرين", "primary", self.preview_bulk)); bb.addStretch(); vb.addLayout(bb)
+        self.by_info = QLabel(""); self.by_info.setStyleSheet("font-weight:bold;color:#0E7490"); vb.addWidget(self.by_info)
+        self.bt = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "المصنع", "الحركة الحالية"],
+                           (44, 115, 220, 160, 110, 130), multi=False)
+        vb.addWidget(self.bt, 1)
+        ab = QHBoxLayout()
+        self.by_apply = theme.btn("✔ تطبيق الحركة الجماعية الآن", "green", self.apply_bulk); self.by_apply.setEnabled(False)
+        ab.addWidget(self.by_apply); ab.addStretch()
+        ab.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.bt, "تحريك_جماعي"))); vb.addLayout(ab)
+        tabs.addTab(wb, "تحريك جماعي بالنطاق")
+        self._scope_changed(); self.reload()
+
+    def _wrap(self, layout):
+        w = QWidget(); w.setLayout(layout); return w
+
+    def _scope_changed(self):
+        sc = self.by_scope.currentData()
+        self.by_fac.setVisible(sc == "factory"); self.by_dept.setVisible(sc == "dept")
+        self.by_sub.setVisible(sc == "sub"); self.by_code.setVisible(sc == "code")
+
+    def _scope_value(self):
+        sc = self.by_scope.currentData()
+        return sc, {"factory": self.by_fac.currentText(), "dept": self.by_dept.currentText(),
+                    "sub": self.by_sub.text().strip(), "code": self.by_code.text().strip()}.get(sc, "")
+
+    def preview_bulk(self):
+        sc, val = self._scope_value()
+        self._pending = (self.by_day.date().toPython(), sc, val, self.by_onlyempty.isChecked())
+        rows = hr.preview_bulk_effect(self._pending[0], sc, val, self._pending[3])
+        self.by_info.setText(f"عدد اللي هتتطبّق عليهم «{self.by_move.currentText()}»: {len(rows):,} موظف")
+        cw.fill(self.bt, [dict(p=n, **r) for n, r in enumerate(rows, 1)],
+                [("p", ""), ("code", ""), ("name", "r"), ("dept", ""), ("factory", ""), ("current", "")])
+        self.by_apply.setEnabled(bool(rows))
+
+    def apply_bulk(self):
+        if not getattr(self, "_pending", None):
+            return
+        day, sc, val, oe = self._pending
+        eff = self.by_move.currentText()
+        if not theme.ask(self, f"تطبيق «{eff}» على {self.bt.rowCount()} موظف في يوم {day}؟"):
+            return
+        n = hr.bulk_set_effect(day, eff, sc, val, oe, user=getattr(self.user, "username", ""))
+        self.by_info.setText(f"✔ اتطبّقت «{eff}» على {n} موظف (اتسجّل في سجل التدقيق).")
+        self.bt.setRowCount(0); self.by_apply.setEnabled(False); self._pending = None
 
     def reload(self):
         d1 = self.d1.date().toPython(); d2 = self.d2.date().toPython()

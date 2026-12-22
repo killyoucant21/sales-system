@@ -107,3 +107,26 @@ def test_shift_matrix_import_and_report(freshdb, tmp_path):
     import datetime as dt2
     mm = hr.shifts_matching(dt2.date(2026, 12, 1), dt2.date(2026, 12, 31))
     assert sum(mm["counts"].values()) == len(mm["rows"])
+
+
+def test_bulk_effect_scope(freshdb):
+    import datetime as dt2
+    from sales.models import Employee
+    DEPT = "قسم_اختبار_التحريك"
+    with db.session() as s:
+        for i in range(6):
+            s.add(Employee(code=f"BK{i}", name=f"ع{i}", factory="فينيسيا 1", form_emp=DEPT, status="active"))
+        s.commit()
+    ids = hr.employees_in_scope("dept", DEPT)
+    assert len(ids) == 6
+    day = dt2.date(2026, 12, 25)
+    hr.set_effect(ids[0], day, "حضور", user="t")   # واحد حضر
+    prev = hr.preview_bulk_effect(day, "dept", DEPT, only_empty=True)
+    assert len(prev) == 5
+    n = hr.bulk_set_effect(day, "غير مكلف", "dept", DEPT, only_empty=True, user="t")
+    assert n == 5
+    from sqlalchemy import select as _s2
+    from sales.models import EmployeeEffect
+    with db.session() as s:
+        l = s.scalar(_s2(EmployeeEffect).where(EmployeeEffect.employee_id == ids[0], EmployeeEffect.date == day))
+        assert l.effect == "حضور"   # اللي حضر فضل زي ما هو
