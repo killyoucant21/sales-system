@@ -7,7 +7,10 @@ from sales import db, services as sv, hr, gate_office as gate
 from sales.models import Employee
 from sqlalchemy import select, func
 
-app = Flask(__name__)
+_BASE = os.path.join(sys._MEIPASS, "web") if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__,
+            template_folder=os.path.join(_BASE, "templates"),
+            static_folder=os.path.join(_BASE, "static"))
 app.secret_key = os.environ.get("VENEZIA_SECRET", "venezia-dev-secret-change-me")
 
 _DB_READY = False

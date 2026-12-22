@@ -53,6 +53,26 @@ jobs:
           python -m PyInstaller --noconfirm --onefile --console --name VeneziaSigner64
           --paths eta_legacy --hidden-import PyKCS11 --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt eta_legacy\sign_helper.py
 
+      - name: Build Web EXE (نسخة الويب)
+        run: >
+          python -m PyInstaller --noconfirm --clean --onedir --console
+          --name Venezia_Web --icon assets\app.ico
+          --add-data "web\templates;web\templates" --add-data "web\static;web\static" --add-data "assets;assets"
+          --paths web --hidden-import app --hidden-import pages_full
+          --hidden-import pyodbc --hidden-import sqlalchemy.dialects.mssql.pyodbc --hidden-import sqlalchemy.dialects.sqlite.pysqlite
+          --collect-submodules pdfplumber --collect-submodules pdfminer --hidden-import bidi.algorithm
+          --hidden-import xlrd --hidden-import pyxlsb --hidden-import xlwt --hidden-import msoffcrypto --collect-submodules msoffcrypto
+          run_web_exe.py
+
+      - name: Zip Web EXE
+        shell: pwsh
+        run: Compress-Archive -Path dist/Venezia_Web/* -DestinationPath dist/Venezia_Web_${{ steps.ver.outputs.v }}.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Venezia_Web_${{ steps.ver.outputs.v }}
+          path: dist/Venezia_Web_*.zip
+
       - uses: actions/setup-python@v5
         id: py32
         with:
@@ -81,4 +101,6 @@ jobs:
           tag_name: v${{ steps.ver.outputs.v }}
           name: برنامج المبيعات ${{ steps.ver.outputs.v }}
           body_path: CHANGELOG_latest.md
-          files: dist/VeneziaSales_Setup_*.exe
+          files: |
+            dist/VeneziaSales_Setup_*.exe
+            dist/Venezia_Web_*.zip
