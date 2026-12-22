@@ -12,7 +12,7 @@ COLS = [("code", "الكود"), ("gs1", "GS1"), ("name", "الاسم"), ("size",
 
 def load_items(active_only=False):
     with db.session() as s:
-        q = select(Item.id, *[getattr(Item, c) for c, _ in COLS]).order_by(Item.code)
+        q = select(Item.id, *[getattr(Item, c) for c, _ in COLS], Item.extra).order_by(Item.code)
         if active_only: q = q.where(Item.active == True)  # noqa
         return [tuple(r) for r in s.execute(q)]
 
@@ -20,15 +20,30 @@ def load_items(active_only=False):
 class ItemsModel(QAbstractTableModel):
     def __init__(self, rows):
         super().__init__(); self.rows = rows
+        from .. import custom_fields as cf
+        self.cf_defs = cf.get_defs("item")
 
     def rowCount(self, p=QModelIndex()): return 0 if p.isValid() else len(self.rows)
-    def columnCount(self, p=QModelIndex()): return len(COLS)
+    def columnCount(self, p=QModelIndex()): return len(COLS) + len(self.cf_defs)
 
     def headerData(self, i, o, role=Qt.DisplayRole):
-        if o == Qt.Horizontal and role == Qt.DisplayRole: return COLS[i][1]
+        if o == Qt.Horizontal and role == Qt.DisplayRole:
+            return COLS[i][1] if i < len(COLS) else self.cf_defs[i - len(COLS)]
 
     def data(self, idx, role=Qt.DisplayRole):
-        r = self.rows[idx.row()]; v = r[idx.column() + 1]; key = COLS[idx.column()][0]
+        r = self.rows[idx.row()]; col = idx.column()
+        if col >= len(COLS):
+            if role == Qt.DisplayRole:
+                from .. import custom_fields as cf
+                extra = r[len(COLS) + 1] if len(r) > len(COLS) + 1 else ""
+                try:
+                    import json
+                    d = json.loads(extra) if extra else {}
+                except Exception:
+                    d = {}
+                return str(d.get(self.cf_defs[col - len(COLS)], "")) if isinstance(d, dict) else ""
+            return None
+        v = r[col + 1]; key = COLS[col][0]
         if role == Qt.DisplayRole:
             if key == "active": return "نشط" if v else "معطل"
             if key == "price": return f"{v:,.2f}"

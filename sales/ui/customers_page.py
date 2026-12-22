@@ -91,6 +91,8 @@ class CustomersPage(QWidget):
                 it = QTableWidgetItem(v or ""); self.t.setItem(r, i, it)
             self.t.item(r, 0).setData(Qt.UserRole, c.id)
         cw.add_actions(self.t, [c.id for c in rows], lambda cid: [("edit", cw.on_row(self.t, cid, self.edit) if self.can_edit else None)])
+        from . import cf_widgets as _cfw
+        _cfw.fill_grid(self.t, "customer", Customer, [c.id for c in rows], 9)
 
     def new(self):
         if CustomerDialog(self).exec(): self.reload()

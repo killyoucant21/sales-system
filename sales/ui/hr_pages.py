@@ -246,6 +246,9 @@ class EmployeeDirectoryPage(QWidget):
                 hl.addWidget(theme.btn("▶ استعاد", "green", lambda _=0, eid=e.id: self._set_id(eid, "active")))
             hl.addStretch()
             self.t.setCellWidget(i, 8, ops)
+        from . import cf_widgets as _cfw
+        from ..models import Employee as _Emp
+        _cfw.fill_grid(self.t, "employee", _Emp, [getattr(e, "id", None) for e in self.rows], 9)
 
     def _sel(self):
         r = self.t.currentRow()
@@ -1670,6 +1673,9 @@ class ITCustodyPage(QWidget):
             for c, val in enumerate([r["code"], r["name"], r["item"], r["serial"], r["qty"],
                                      r["given"].strftime("%Y-%m-%d") if r["given"] else "", r["status"]]):
                 self.t.setItem(i, c, _cell(val))
+        from . import cf_widgets as _cfw
+        from ..models import ITCustody as _ITC
+        _cfw.fill_grid(self.t, "custody", _ITC, [r.get("id") for r in self.rows], 7)
 
     def refresh(self): self.reload()
 
@@ -1719,6 +1725,9 @@ class ClinicPage(QWidget):
             for c, val in enumerate([r["code"], r["name"], r["date"].strftime("%Y-%m-%d") if r["date"] else "",
                                      r["complaint"], r["diagnosis"], r["treatment"], r["rest"]]):
                 self.t.setItem(i, c, _cell(val))
+        from . import cf_widgets as _cfw
+        from ..models import ClinicVisit as _CV
+        _cfw.fill_grid(self.t, "clinic", _CV, [r.get("id") for r in self.rows], 7)
 
     def refresh(self): self.reload()
 
@@ -1995,6 +2004,9 @@ class ExitReturnPage(QWidget):
             for c, val in enumerate([r["code"], r["name"], r["dept"], r["date"].strftime("%Y-%m-%d") if r["date"] else "",
                                      r["reason"], r["kind"], r["out"], r["back"]]):
                 self.t.setItem(i, c, _cell(val))
+        from . import cf_widgets as _cfw
+        from ..models import EmployeeExit as _EEx
+        _cfw.fill_grid(self.t, "exit", _EEx, [r.get("id") for r in self.rows], 8)
 
     def refresh(self): self.reload()
 
@@ -2833,6 +2845,9 @@ class CertificatesPage(QWidget):
             i = self.t.rowCount(); self.t.insertRow(i)
             for c, val in enumerate([n, r["code"], r["name"], r["dept"], r["kind"], r["to_whom"], r["date"], r["by_user"]]):
                 self.t.setItem(i, c, _cell(str(val)))
+        from . import cf_widgets as _cfw
+        from ..models import Certificate as _Crt
+        _cfw.fill_grid(self.t, "certificate", _Crt, [r.get("id") for r in self.rows], 8)
 
     def delete_sel(self):
         i = self.t.currentRow()

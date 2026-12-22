@@ -42,6 +42,9 @@ class ChecksPage(QWidget):
             return "—" if d is None else ("النهارده" if d == 0 else (f"فات {abs(d)} يوم" if d < 0 else f"باقي {d} يوم"))
         cw.fill(self.t, self.rows, [("number", "b"), ("customer", "r"), ("amount", "m"), ("bank", ""), ("due", "d"),
                                     (days, ""), ("state", "s"), ("date", "d")])
+        from . import cf_widgets as _cfw
+        from ..models import Payment as _Pay
+        _cfw.fill_grid(self.t, "payment", _Pay, [r.get("id") for r in self.rows], 8)
         s = fin.checks_stats()
         self.k.set([("تحت التحصيل (ج.م)", f"{s['due_amount']:,.2f}", PURPLE), ("فات ميعادها", s["overdue"], RED),
                     ("خلال 7 أيام", s["soon"], theme.AMBER)])
@@ -124,6 +127,9 @@ class ExpensesPage(QWidget):
         d1, d2 = self.dr.range(); self.rows = fin.expenses_list(d1, d2, self.q.text(), self.cat.currentData())
         cw.fill(self.t, self.rows, [("number", "b"), ("date", "d"), ("category", "r"), ("amount", "m"), ("method", ""), ("ref", ""),
                                     ("by", ""), ("status", "s"), (lambda r: r["cancel"] or r["notes"], "r")])
+        from . import cf_widgets as _cfw
+        from ..models import Expense as _Exp
+        _cfw.fill_grid(self.t, "expense", _Exp, [r.get("id") for r in self.rows], 9)
         ok = [r for r in self.rows if r["status"] == "مسجل"]
         self.k.set([("إجمالي المعروض", f"{sum(r['amount'] for r in ok):,.2f}", "#B45309"),
                     ("نقدي (من الخزنة)", f"{sum(r['amount'] for r in ok if r['method'] == 'نقدي'):,.2f}", RED),
@@ -209,6 +215,10 @@ class _MoneyView(QWidget):
         d1, d2 = self.dr.range()
         self.rows = type(self).GETTER(d1, d2, self.q.text())
         cw.fill(self.t, [dict(r, _i=i) for i, r in enumerate(self.rows)], [(c[1], c[3]) for c in self.COLS], id_key="_i")
+        if getattr(type(self), "CF_ENTITY", None):
+            from . import cf_widgets as _cfw
+            from ..models import Payment as _Pay
+            _cfw.fill_grid(self.t, type(self).CF_ENTITY, _Pay, [r.get("id") for r in self.rows], len(self.COLS))
         tot = sum(r.get("amount", 0) for r in self.rows)
         self.k.set([("الإجمالي", f"{tot:,.2f}", self.COLOR), ("عدد الحركات", len(self.rows), theme.PRIMARY), ("", "", theme.MUTED)])
         self.sum.setText(f"{len(self.rows)} حركة — {tot:,.2f} ج.م")
@@ -229,14 +239,14 @@ class CashOutPage(_MoneyView):
 
 
 class BankReceiptsPage(_MoneyView):
-    TITLE = "المقبوضات البنكية"; SUB = "تحصيل العملاء بتحويل أو إيداع بنكي (مش بيدخل الخزنة النقدي)"; COLOR = theme.PRIMARY
+    TITLE = "المقبوضات البنكية"; SUB = "تحصيل العملاء بتحويل أو إيداع بنكي (مش بيدخل الخزنة النقدي)"; COLOR = theme.PRIMARY; CF_ENTITY = "payment"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).bank_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 300, "r"),
             ("البنك", "bank", 160, ""), ("مرجع التحويل", "ref", 130, ""), ("المبلغ", "amount", 130, "m")]
 
 
 class CreditCashPage(_MoneyView):
-    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"
+    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).credit_cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 340, "r"),
             ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]

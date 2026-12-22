@@ -134,6 +134,9 @@ class CollectionsPage(QWidget):
                                     ("method", ""), ("ref", ""), ("bank", ""), (lambda r: f"{r['due']:%Y-%m-%d}" if r["due"] else "", ""), ("by", ""),
                                     ("status", "s"), (lambda r: r["cancel"] or r["notes"], "r")])
         cw.add_actions(self.t, self.rows, lambda r: [("print", lambda: print_receipt(self, r["number"]))])
+        from . import cf_widgets as _cfw
+        from ..models import Payment as _Pay
+        _cfw.fill_grid(self.t, "payment", _Pay, [r.get("id") for r in self.rows], 13)
         st = col.stats(); ok = [r for r in self.rows if r["status"] == "مسجل" and r["currency"] == "EGP"]
         self.k.set([("تحصيل النهارده (ج.م)", f"{st['today']:,.2f}", COLOR), ("تحصيل الشهر (ج.م)", f"{st['month']:,.2f}", theme.PRIMARY),
                     ("شيكات لسه مستحقتش", st["checks"], theme.AMBER), ("المعروض (ج.م)", f"{sum(r['amount'] for r in ok):,.2f}", "#0F172A")])

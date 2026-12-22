@@ -32,3 +32,32 @@ def load(widgets, obj):
 def dump(widgets):
     """يرجّع JSON للحفظ في عمود extra."""
     return cf.dump({lbl: w.text().strip() for lbl, w in widgets.items()})
+
+
+def fill_grid(table, entity, model, ids, base_cols):
+    """يمدّد QTableWidget بأعمدة الحقول الإضافية ويملأها.
+    ids: قائمة أكواد السجلات بترتيب صفوف الجدول (None للصف اللي ملوش سجل).
+    base_cols: عدد الأعمدة الأصلية (الأعمدة الإضافية بتتحط بعدها)."""
+    from PySide6.QtWidgets import QTableWidgetItem
+    from .. import db as _db
+    defs = cf.get_defs(entity)
+    if not defs:
+        return
+    # عناوين الأعمدة الأصلية
+    hdrs = []
+    for i in range(base_cols):
+        it = table.horizontalHeaderItem(i)
+        hdrs.append(it.text() if it else "")
+    table.setColumnCount(base_cols + len(defs))
+    table.setHorizontalHeaderLabels(hdrs + defs)
+    # قيم الحقول لكل سجل
+    valid = [i for i in ids if i is not None]
+    vals_by_id = {}
+    if valid:
+        with _db.session() as s:
+            for o in s.query(model).filter(model.id.in_(valid)).all():
+                vals_by_id[o.id] = cf.read(o)
+    for r, rid in enumerate(ids):
+        d = vals_by_id.get(rid, {})
+        for j, lbl in enumerate(defs):
+            table.setItem(r, base_cols + j, QTableWidgetItem(str(d.get(lbl, ""))))

@@ -102,6 +102,9 @@ class SuppliersRegisterPage(QWidget):
                 it = QTableWidgetItem(str(val)); it.setTextAlignment(Qt.AlignCenter)
                 if c == 0: it.setData(Qt.UserRole, r["id"])
                 self.t.setItem(i, c, it)
+        from . import cf_widgets as _cfw
+        from ..models import Supplier as _Sup
+        _cfw.fill_grid(self.t, "supplier", _Sup, [r.get("id") for r in self.rows], 11)
 
     def _sel(self):
         r = self.t.currentRow()
