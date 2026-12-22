@@ -1428,6 +1428,37 @@ def eta_send():
     return redirect(url_for("page", key="eta", saved="ok"))
 
 
+def p_hr_checkout(a):
+    ctx = PF.checkout(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الانصراف وحفظه.")
+    ctx["form"] = dict(title="➕ تسجيل انصراف", action=url_for("hr_checkout_do"), submit="تسجيل الانصراف",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="out_time", label="وقت الانصراف (HH:MM)", required=True, w=150)])
+    return ctx
+
+
+@app.route("/p/hr_checkout/do", methods=["POST"])
+def hr_checkout_do():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import EmployeeEffect
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_checkout", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        with db.session() as s:
+            eff = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == eid,
+                           EmployeeEffect.date == dt.date.today()).order_by(EmployeeEffect.id.desc()))
+            effid = eff.id if eff else None
+        if not effid:
+            return redirect(url_for("page", key="hr_checkout", saved="err", msg="لا يوجد حضور مسجّل اليوم لهذا الموظف."))
+        hr.set_checkout(effid, (request.form.get("out_time") or "").strip())
+    except Exception as e:
+        return redirect(url_for("page", key="hr_checkout", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_checkout", saved="ok"))
+
+
 _p_eta_orig = PAGES.get("eta")
 PAGES["review_local"] = _mk_review("review_local", PF.review_deliveries, "تمت مراجعة واعتماد الإذن.")
 PAGES["review_cash"] = _mk_review("review_cash", PF.review_cash, "تمت مراجعة واعتماد النقدي.")
@@ -1437,6 +1468,7 @@ PAGES["hr_postal"] = p_hr_postal
 PAGES["hr_kiosk"] = p_hr_kiosk
 PAGES["hr_leave_sheet"] = p_hr_leave_sheet
 PAGES["returns"] = p_returns
+PAGES["hr_checkout"] = p_hr_checkout
 PAGES["eta"] = p_eta
 for _lk, _kd in _PURCH_KIND.items():
     PAGES[_lk] = _mk_purch_page(_lk, _kd)
