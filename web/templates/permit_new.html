@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr {{ hdr_class }}">
+  <h1>{{ heading }}</h1>
+  <p>{{ subtitle }}</p>
+</div>
+
+{% if error %}<div class="card" style="background:#FEE2E2;border-color:#FCA5A5;color:#991B1B;padding:10px 14px">⚠ {{ error }}</div>{% endif %}
+
+<form method="post" id="permitForm">
+<div class="card">
+  <div class="toolbar">
+    <label class="muted">التاريخ:</label><input type="date" name="date" value="{{ today }}" required>
+    <label class="muted">العميل:</label>
+    <input list="custlist" name="customer" placeholder="اكتب اسم أو كود العميل" required style="min-width:280px" value="{{ form.customer or '' }}">
+    <datalist id="custlist">
+      {% for c in customers %}<option value="{{ c.id }} — {{ c.name }}">{% endfor %}
+    </datalist>
+    <label class="muted">السداد:</label>
+    <select name="payment"><option>آجل</option><option>نقدي</option></select>
+    <label class="muted">نوع البيع:</label>
+    <select name="sale_type"><option>بيع عادي</option><option>دعاية وإعلان</option></select>
+  </div>
+  <div class="toolbar">
+    <label class="muted">ملاحظات:</label><input type="text" name="notes" placeholder="اختياري" style="min-width:420px">
+    {% if channel=='export' %}<span class="pill warn">تصدير — فرز أول وثاني فقط</span>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>أصناف التصريح</h2>
+  <table id="lines">
+    <thead><tr>
+      <th style="width:40px">#</th><th>كود الصنف</th><th style="width:110px">الكراتين</th>
+      <th style="width:130px">سعر الوحدة<br><span class="muted" style="font-weight:400">(فاضي = سعر الصنف)</span></th>
+      <th style="width:90px">خصم %</th><th style="width:60px"></th>
+    </tr></thead>
+    <tbody id="linesBody"></tbody>
+  </table>
+  <div style="margin-top:10px">
+    <button type="button" class="btn" onclick="addRow()">➕ إضافة صنف</button>
+  </div>
+</div>
+
+<div class="card" style="display:flex;gap:14px;align-items:center;justify-content:flex-end">
+  <a class="btn" href="{{ url_for('page', key=list_key) }}">إلغاء</a>
+  <button type="submit" class="btn green" style="font-size:16px;padding:10px 26px">💾 حفظ التصريح</button>
+</div>
+</form>
+
+<script>
+let n = 0;
+function addRow(code='', boxes='', price='', disc=''){
+  n++;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="rownum">${document.querySelectorAll('#linesBody tr').length+1}</td>
+    <td><input name="code" value="${code}" placeholder="مثال: F6030012S" style="width:95%"></td>
+    <td><input name="boxes" type="number" step="any" value="${boxes}" style="width:90%"></td>
+    <td><input name="unit_price" type="number" step="any" value="${price}" style="width:90%"></td>
+    <td><input name="discount_pct" type="number" step="any" value="${disc}" style="width:85%"></td>
+    <td><button type="button" class="btn" style="background:#FEE2E2;color:#991B1B" onclick="this.closest('tr').remove();renum()">✕</button></td>`;
+  document.getElementById('linesBody').appendChild(tr);
+}
+function renum(){document.querySelectorAll('#linesBody tr').forEach((tr,i)=>tr.querySelector('.rownum').textContent=i+1);}
+// ابدأ بثلاثة صفوف فاضية
+addRow();addRow();addRow();
+</script>
+{% endblock %}

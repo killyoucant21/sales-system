@@ -1,5 +1,5 @@
 """نسخة الويب من برنامج سيراميكا فينيسيا — Flask، نفس قاعدة البيانات ومنطق الشغل."""
-import os, sys, datetime as dt
+import os, sys, re, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from flask import Flask, render_template, request, redirect, url_for, session, abort
@@ -271,6 +271,65 @@ def hr_warnings_new():
     return redirect(url_for("page", key="hr_warnings", saved="ok"))
 
 
+# ---------- إنشاء تصريح / فاتورة (تفاعلي) ----------
+_CH = {"local_permits": ("local", "تصريح مبيعات محلية جديد", "#C62A3E"),
+       "cash_permits": ("cash", "تصريح مبيعات نقدي جديد", "#059669"),
+       "export_permits": ("export", "تصريح مبيعات تصدير جديد", "#0E7490")}
+
+
+def _customers():
+    from sales.models import Customer
+    with db.session() as s:
+        return [type("C", (), {"id": c.id, "name": c.name})
+                for c in s.query(Customer).order_by(Customer.name).all()]
+
+
+@app.route("/new/<list_key>", methods=["GET", "POST"])
+def permit_new(list_key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if list_key not in _CH:
+        return redirect(url_for("page", key=list_key))
+    from sales import cycle
+    channel, title, color = _CH[list_key]
+    ctx = dict(active=list_key, open_group=_KEY_GROUP.get(list_key), heading=title, hdr_class="",
+               subtitle="اختَر العميل وأضف الأصناف بالكراتين ثم احفظ — يُحفظ فعلياً في قاعدة البيانات.",
+               channel=channel, list_key=list_key, customers=_customers(), form={}, **_common())
+    if request.method == "POST":
+        cust_raw = (request.form.get("customer") or "").strip()
+        m = re.match(r"^\s*(\d+)", cust_raw)
+        cust_id = int(m.group(1)) if m else None
+        _d = request.form.get("date") or ""
+        try:
+            pdate = dt.datetime.strptime(_d, "%Y-%m-%d").date() if _d else dt.date.today()
+        except ValueError:
+            pdate = dt.date.today()
+        data = dict(date=pdate, customer_id=cust_id,
+                    payment=request.form.get("payment", "آجل"), sale_type=request.form.get("sale_type", "بيع عادي"),
+                    notes=request.form.get("notes", ""), channel=channel)
+        codes = request.form.getlist("code"); boxes = request.form.getlist("boxes")
+        prices = request.form.getlist("unit_price"); discs = request.form.getlist("discount_pct")
+        lines = []
+        for i, code in enumerate(codes):
+            code = (code or "").strip()
+            bx = (boxes[i] if i < len(boxes) else "").strip()
+            if not code or not bx:
+                continue
+            lines.append(dict(code=code, boxes=bx,
+                              unit_price=(prices[i] if i < len(prices) else "").strip() or None,
+                              discount_pct=(discs[i] if i < len(discs) else "").strip() or 0))
+        try:
+            uname = getattr(u, "full_name", "") or getattr(u, "username", "")
+            p = cycle.save_permit(data, lines, user_name=uname)
+            pid = p.id if hasattr(p, "id") else p
+            return redirect(url_for("page", key=list_key, saved="created"))
+        except Exception as e:
+            ctx["error"] = str(e)
+            ctx["form"] = dict(customer=cust_raw)
+    return render_template("permit_new.html", **ctx)
+
+
 def p_hr_tasqeen(args):
     a = hr.tasqeen_analysis()
     rows = [_tbl([k, f"{v:,}"]) for k, v in [
@@ -286,10 +345,11 @@ _ST_PILL = {"مسودة": "warn", "بانتظار الاعتماد": "warn", "م
             "مرفوض": "bad", "ملغي": "bad", "خرجت": "ok", "بانتظار الخروج": "warn"}
 
 
-def _permits_page(args, channel, title, color):
+def _permits_page(args, channel, title, color, list_key=None):
     from sales import cycle
     rows_src = cycle.permits_list(channel=channel)
     nz = lambda x: x or 0
+    saved = "تم إنشاء التصريح وحفظه في قاعدة البيانات." if args.get("saved") == "created" else None
     rows = []
     for n, r in enumerate(rows_src, 1):
         rows.append(_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("governorate", ""),
@@ -297,6 +357,8 @@ def _permits_page(args, channel, title, color):
                           f"{nz(r['boxes']):,.0f}", f"{nz(r['meters']):,.2f}", f"{nz(r['total']):,.2f}"]))
     total = sum(nz(r["total"]) for r in rows_src)
     return dict(heading=title, hdr_class="", subtitle="تصاريح البيع — نفس بيانات البرنامج.",
+                saved=saved, new_url=url_for("permit_new", list_key=list_key) if list_key else None,
+                new_label="➕ تصريح جديد",
                 kpis=[(len(rows_src), "عدد التصاريح", color),
                       (f"{sum(nz(r['meters']) for r in rows_src):,.0f}", "إجمالي الأمتار", "#0E7490"),
                       (f"{total:,.0f}", "إجمالي القيمة", "#059669")],
@@ -305,15 +367,15 @@ def _permits_page(args, channel, title, color):
 
 
 def p_local_permits(args):
-    return _permits_page(args, "local", "تصاريح المبيعات المحلية", "#C62A3E")
+    return _permits_page(args, "local", "تصاريح المبيعات المحلية", "#C62A3E", "local_permits")
 
 
 def p_cash_permits(args):
-    return _permits_page(args, "cash", "تصاريح المبيعات النقدية", "#059669")
+    return _permits_page(args, "cash", "تصاريح المبيعات النقدية", "#059669", "cash_permits")
 
 
 def p_export_permits(args):
-    return _permits_page(args, "export", "تصاريح مبيعات التصدير", "#0E7490")
+    return _permits_page(args, "export", "تصاريح مبيعات التصدير", "#0E7490", "export_permits")
 
 
 def p_deliveries(args):
