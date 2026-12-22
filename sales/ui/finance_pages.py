@@ -74,6 +74,8 @@ class ExpenseDialog(QDialog):
         self.method = QComboBox(); self.method.addItems(["نقدي", "بنك"]); f.addRow("مصدر الدفع", self.method)
         self.ref = QLineEdit(); f.addRow("مرجع / إيصال", self.ref)
         self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("expense"); _cfw.add_to_form(f, self._cf)
         v.addLayout(f); self.method.currentTextChanged.connect(self._hint)
         self.hint = theme.hint(""); v.addWidget(self.hint); self._hint()
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED}"); v.addWidget(self.err)
@@ -86,6 +88,11 @@ class ExpenseDialog(QDialog):
         try: self.number = fin.add_expense(self.cat.currentText(), self.amount.value(), self.user.username,
                                            self.date.date().toPython(), self.method.currentText(), self.ref.text(), self.notes.text())
         except ValueError as e: self.err.setText(str(e)); return
+        from . import cf_widgets as _cfw
+        from ..models import Expense as _Exp
+        with db.session() as _s:
+            _eo = _s.query(_Exp).order_by(_Exp.id.desc()).first()
+            if _eo: _eo.extra = _cfw.dump(self._cf); _s.commit()
         self.accept()
 
 

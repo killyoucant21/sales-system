@@ -35,12 +35,18 @@ class SupplierDialog(QDialog):
         self.gov = QLineEdit(); f.addRow("المحافظة", self.gov)
         self.opening = QDoubleSpinBox(); self.opening.setRange(-1e9, 1e9); self.opening.setGroupSeparatorShown(True); f.addRow("رصيد افتتاحي (علينا)", self.opening)
         self.active = QCheckBox("مفعّل"); self.active.setChecked(True); f.addRow("", self.active)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("supplier"); _cfw.add_to_form(f, self._cf)
         v.addLayout(f)
         if row:
             self.name.setText(row.get("name", "")); self.tax.setText(row.get("tax_id", "")); self.reg.setText(row.get("reg_no", ""))
             self.cat.setCurrentText(row.get("category") or "خام"); self.act.setText(row.get("activity", "")); self.contact.setText(row.get("contact", ""))
             self.phone.setText(row.get("phone", "")); self.gov.setText(row.get("governorate", "")); self.opening.setValue(row.get("opening") or 0)
             self.active.setChecked(bool(row.get("active", True)))
+            from ..models import Supplier as _Sup
+            with db.session() as _s:
+                _so = _s.get(_Sup, self.sid)
+                if _so: _cfw.load(self._cf, _so)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(self.err)
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("💾 حفظ", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
 
@@ -49,6 +55,11 @@ class SupplierDialog(QDialog):
             sup.save_supplier(dict(name=self.name.text(), tax_id=self.tax.text(), reg_no=self.reg.text(), category=self.cat.currentText(),
                                    activity=self.act.text(), contact=self.contact.text(), phone=self.phone.text(),
                                    governorate=self.gov.text(), opening=self.opening.value(), active=self.active.isChecked()), self.sid)
+            from . import cf_widgets as _cfw
+            from ..models import Supplier as _Sup
+            with db.session() as _s:
+                _so = _s.get(_Sup, self.sid) if self.sid else _s.query(_Sup).filter_by(name=self.name.text().strip()).order_by(_Sup.id.desc()).first()
+                if _so: _so.extra = _cfw.dump(self._cf); _s.commit()
             self.accept()
         except Exception as e:
             self.err.setText(str(e))

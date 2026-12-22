@@ -62,6 +62,8 @@ class ItemDialog(QDialog):
                            ("price_usd", "سعر التصدير للمتر ($)"), ("min_stock", "حد الطلب (م²) — تنبيه لو الرصيد قل عنه")):
             sp = QDoubleSpinBox(); sp.setRange(0, 10_000_000); sp.setDecimals(3 if key not in ("price", "price_usd", "min_stock") else 2); self.w[key] = sp; f.addRow(label, sp)
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("item"); _cfw.add_to_form(f, self._cf)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
         f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
         if item_id:
@@ -70,6 +72,7 @@ class ItemDialog(QDialog):
                 for k, w in self.w.items():
                     v = getattr(it, k); w.setValue(v) if isinstance(w, QDoubleSpinBox) else w.setText(v or "")
                 self.active.setChecked(it.active)
+                _cfw.load(self._cf, it)
 
     def save(self):
         code = self.w["code"].text().strip()
@@ -84,7 +87,9 @@ class ItemDialog(QDialog):
             for k, w in self.w.items():
                 setattr(it, k, w.value() if isinstance(w, QDoubleSpinBox) else w.text().strip())
             it.sorting = sv.canon_sorting(it.sorting)
-            it.active = self.active.isChecked(); s.commit()
+            it.active = self.active.isChecked()
+            from . import cf_widgets as _cfw
+            it.extra = _cfw.dump(self._cf); s.commit()
         self.accept()
 
 

@@ -326,6 +326,8 @@ class EmployeeDialog(QDialog):
         self.nat.textChanged.connect(self._show_derived)
         from PySide6.QtWidgets import QCheckBox
         self.gate = QCheckBox("مسجّل ببوابة المديرين"); f.addRow("", self.gate)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("employee"); _cfw.add_to_form(f, self._cf)
         top.addLayout(f, 1)
 
         # ---- الصورة
@@ -379,6 +381,11 @@ class EmployeeDialog(QDialog):
         e = hr.get_employee(self.emp_id)
         if not e:
             return
+        from . import cf_widgets as _cfw
+        from ..models import Employee as _Emp
+        with db.session() as _s:
+            _eo = _s.get(_Emp, self.emp_id)
+            if _eo: _cfw.load(self._cf, _eo)
         self.code.setText(e["code"]); self.code.setReadOnly(True)
         self.name.setText(e["name"]); self.factory.setCurrentText(e["factory"] or "")
         self.form.setText(e["form_emp"]); self.sub.setText(e["sub_form_emp"]); self.job.setText(e["job"])
@@ -444,6 +451,11 @@ class EmployeeDialog(QDialog):
             if self.photo_path:
                 data["photo"] = save_photo(self.photo_path, data["code"])
             self.emp_id = hr.save_employee(data, self.emp_id)
+            from . import cf_widgets as _cfw
+            from ..models import Employee as _Emp
+            with db.session() as _s:
+                _eo = _s.get(_Emp, self.emp_id)
+                if _eo: _eo.extra = _cfw.dump(self._cf); _s.commit()
             # المرتب
             uname = getattr(self.user, "username", "")
             vals = {k: self.sal[k].value() for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri")}
@@ -2565,6 +2577,8 @@ class WarningDialog(QDialog):
         self.reason = QTextEdit(); self.reason.setPlaceholderText("سبب الإنذار (مثلاً: غياب 7 أيام بدون إذن خلال الدورة)")
         self.reason.setMaximumHeight(90); self.reason.setText(reason); f.addRow("السبب", self.reason)
         self.penalty = QLineEdit(); self.penalty.setPlaceholderText("اختياري: خصم يوم / خصم 3 أيام…"); f.addRow("الجزاء (اختياري)", self.penalty)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("warning"); _cfw.add_to_form(f, self._cf)
         v.addLayout(f)
         self.err = QLabel(""); self.err.setStyleSheet("color:#DC2626"); v.addWidget(self.err)
         b = QHBoxLayout()
@@ -2590,6 +2604,11 @@ class WarningDialog(QDialog):
             self.err.setText("اكتب سبب الإنذار."); return
         kind = self.kind.currentText(); date = self.date.date().toPython(); pen = self.penalty.text().strip()
         hr.save_warning(self.emp_id, kind, reason, date, pen, getattr(self.user, "username", ""))
+        from . import cf_widgets as _cfw
+        from ..models import Warning as _Wrn
+        with db.session() as _s:
+            _wo = _s.query(_Wrn).filter_by(employee_id=self.emp_id).order_by(_Wrn.id.desc()).first()
+            if _wo: _wo.extra = _cfw.dump(self._cf); _s.commit()
         if do_print:
             tt.print_html(self, "خطاب إنذار", hr.warning_letter_html(self.emp_id, kind, reason, date, pen), landscape=False)
         self.accept()
