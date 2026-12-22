@@ -26,9 +26,10 @@
 {% if note %}<div class="card" style="background:#ECFEFF;border-color:#A5F3FC;color:#0E7490;padding:10px 14px">{{ note }}</div>{% endif %}
 {% if saved %}<div class="card" style="background:#DCFCE7;border-color:#86EFAC;color:#166534;padding:10px 14px">✓ {{ saved }}</div>{% endif %}
 {% if extra_note %}<div class="card" style="background:#FEF9C3;border-color:#FDE047;padding:10px 14px"><a href="{{ extra_note.url }}" target="_blank" style="color:#854D0E;font-weight:bold;text-decoration:none">{{ extra_note.text }}</a></div>{% endif %}
-{% if new_url or print_url %}<div style="margin:8px 0;display:flex;gap:8px">
+{% if new_url or print_url or (headers and active and rows is defined) %}<div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap">
   {% if new_url %}<a class="btn green" href="{{ new_url }}" style="font-size:15px;padding:9px 20px">{{ new_label or '➕ جديد' }}</a>{% endif %}
   {% if print_url %}<a class="btn" href="{{ print_url }}" style="font-size:15px;padding:9px 20px;background:#7A1026">{{ print_label or '🖨 طباعة' }}</a>{% endif %}
+  {% if headers and active %}<a class="btn" href="{{ url_for('export_page', key=active) }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}" style="font-size:15px;padding:9px 20px;background:#15803d">⬇ تصدير Excel</a>{% endif %}
 </div>{% endif %}
 {% if import_cfg %}
 <div class="card">

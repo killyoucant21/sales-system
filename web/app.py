@@ -1311,7 +1311,13 @@ def p_hr_directory_full(a):
                                dict(name="name", label="الاسم", required=True, w=200),
                                dict(name="factory", label="المصنع", w=130), dict(name="job", label="الوظيفة", w=140),
                                dict(name="national_id", label="الرقم القومي", w=160),
-                               dict(name="mobile", label="الموبايل", w=140)] + _cf_fields("employee"))
+                               dict(name="mobile", label="الموبايل", w=140),
+                               dict(name="sal_shamel", label="الراتب الشامل", type="number", w=120),
+                               dict(name="sal_adaa", label="الأداء", type="number", w=100),
+                               dict(name="sal_arbah", label="الأرباح", type="number", w=100),
+                               dict(name="sal_tamayoz", label="التميز", type="number", w=100),
+                               dict(name="sal_taqyeem", label="التقييم", type="number", w=100),
+                               dict(name="sal_shahri", label="الشهري", type="number", w=100)] + _cf_fields("employee"))
     ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel", template=url_for("download_template", kind="employees"))
     return ctx
 
@@ -1326,11 +1332,23 @@ def employee_new():
     if not (code and name):
         return redirect(url_for("page", key="hr_directory", saved="err", msg="اكتب الكود والاسم."))
     try:
-        hr.save_employee(dict(code=code, name=name, factory=request.form.get("factory", ""),
-                              job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
-                              mobile=request.form.get("mobile", "")))
+        eid = hr.save_employee(dict(code=code, name=name, factory=request.form.get("factory", ""),
+                                    job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
+                                    mobile=request.form.get("mobile", "")))
         from sales.models import Employee as _Emp
         _apply_cf("employee", _Emp, match={"code": code})
+        # المرتب (أول حفظ حر)
+        def _num(k):
+            try:
+                return float(request.form.get(k) or 0)
+            except ValueError:
+                return 0.0
+        svals = {k: _num("sal_" + k) for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri")}
+        if any(svals.values()) and eid:
+            try:
+                hr.save_salary(eid, svals, user=_uname(u), is_admin=getattr(u, "is_admin", False), first_time=True)
+            except Exception:
+                pass
     except Exception as e:
         return redirect(url_for("page", key="hr_directory", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_directory", saved="ok"))
@@ -1606,6 +1624,44 @@ def download_template(kind):
         return send_file(out, as_attachment=True, download_name=fname)
     except Exception:
         return redirect(url_for("page", key="items"))
+
+
+@app.route("/export/<key>.xlsx")
+def export_page(key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    fn = PAGES.get(key)
+    if not fn:
+        return redirect(url_for("page", key=key))
+    try:
+        data = fn(request.args)
+    except Exception:
+        return redirect(url_for("page", key=key, saved="err", msg="تعذّر تجهيز التصدير."))
+    headers = data.get("headers") or []
+    rows = data.get("rows") or []
+    heading = data.get("heading") or key
+    import openpyxl, io
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.title = (str(heading)[:28] or "تصدير")
+    ws.sheet_view.rightToLeft = True
+    ws.append([str(h) for h in headers])
+    for r in rows:
+        cells = r.get("cells", []) if isinstance(r, dict) else r
+        vals = []
+        for c in cells:
+            if isinstance(c, dict):
+                vals.append(c.get("text", "") if c.get("text") is not None else "")
+            else:
+                vals.append("" if c is None else c)
+        ws.append([str(v) for v in vals])
+    for col in ws.columns:
+        w = max((len(str(c.value)) if c.value else 0) for c in col)
+        ws.column_dimensions[col[0].column_letter].width = min(max(w + 2, 10), 50)
+    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+    fname = (str(heading)[:40] or key).replace("/", "-") + ".xlsx"
+    return send_file(buf, as_attachment=True, download_name=fname,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @app.route("/import/errors.xlsx")
