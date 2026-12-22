@@ -2842,6 +2842,59 @@ class WarningsPage(QWidget):
         self.reload()
 
 
+class GateMachinePage(QWidget):
+    TITLE = "ضبط ماكينة الحضور والانصراف"
+    SUB = "التحكّم المركزي في مواعيد فتح وغلق نوافذ الحضور والانصراف للورديات لكافة البوابات. مفيش بصم بعد غلق النافذة. الصيغة 24 ساعة (HH:MM)."
+    SHIFTS = [("الوردية الأولى", "الوردية الأولى (الصباحية)", "#2563EB"),
+              ("الوردية الثانية", "الوردية الثانية (المسائية)", "#0E7490"),
+              ("الوردية الثالثة", "الوردية الثالثة (الليلية)", "#4338CA")]
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("ضبط ماكينة الحضور والانصراف (بوابة الأمن)", self.SUB, color="#DC2626"))
+        top, tl = theme.card()
+        tl.addWidget(theme.h2("فترة استعلام الحركات والأرصدة (كافة ماكينات وبوابات الشركة)"))
+        tl.addWidget(theme.hint("تحدّد بداية ونهاية الشهر المالي اللي يظهر للموظف حركاته وأرصدته عند تمرير الكارت على أي ماكينة."))
+        qf = QHBoxLayout()
+        self.q_from = QDateEdit(QDate.currentDate().addDays(-30)); self.q_from.setCalendarPopup(True); self.q_from.setDisplayFormat("yyyy-MM-dd")
+        self.q_to = QDateEdit(QDate.currentDate()); self.q_to.setCalendarPopup(True); self.q_to.setDisplayFormat("yyyy-MM-dd")
+        qf.addWidget(QLabel("تاريخ بداية فترة الاستعلام:")); qf.addWidget(self.q_from)
+        qf.addWidget(QLabel("تاريخ نهاية فترة الاستعلام:")); qf.addWidget(self.q_to); qf.addStretch()
+        tl.addLayout(qf); v.addWidget(top)
+        g = QHBoxLayout(); g.setSpacing(12)
+        cur = hr.gate_settings(); self.cards = {}
+        for key, title, col in self.SHIFTS:
+            rec = cur[key]
+            box = QFrame(); box.setStyleSheet(f"QFrame{{background:white;border:1px solid #E2E8F0;border-top:4px solid {col};border-radius:12px}}")
+            bl = QVBoxLayout(box); bl.setContentsMargins(14, 12, 14, 12); bl.setSpacing(8)
+            t = QLabel(title); t.setStyleSheet(f"color:{col};font-weight:bold;font-size:13pt;background:transparent"); bl.addWidget(t)
+            nm = QLabel(f"مسمى الوردية في النظام: <b>{key}</b>"); nm.setStyleSheet("background:transparent;color:#475569"); bl.addWidget(nm)
+            grid = QGridLayout(); grid.setVerticalSpacing(6)
+            grid.addWidget(QLabel("<b style='color:#1D4ED8'>⟐ نافذة الحضور (دخول):</b>"), 0, 0, 1, 2)
+            grid.addWidget(QLabel("يفتح من"), 1, 0); eo = _time_edit(rec["entry_open"]); grid.addWidget(eo, 1, 1)
+            grid.addWidget(QLabel("يقفل عند"), 2, 0); ec = _time_edit(rec["entry_close"]); grid.addWidget(ec, 2, 1)
+            grid.addWidget(QLabel("<b style='color:#7C3AED'>⟐ نافذة الانصراف (خروج):</b>"), 3, 0, 1, 2)
+            grid.addWidget(QLabel("يفتح من"), 4, 0); xo = _time_edit(rec["exit_open"]); grid.addWidget(xo, 4, 1)
+            grid.addWidget(QLabel("يقفل عند"), 5, 0); xc = _time_edit(rec["exit_close"]); grid.addWidget(xc, 5, 1)
+            grid.addWidget(QLabel("<b style='color:#B91C1C'>⏱ يبدأ احتساب التأخير من الساعة:</b>"), 6, 0, 1, 2)
+            lf = _time_edit(rec["late_from"]); grid.addWidget(lf, 7, 0, 1, 2)
+            bl.addLayout(grid)
+            self.cards[key] = {"entry_open": eo, "entry_close": ec, "late_from": lf, "exit_open": xo, "exit_close": xc}
+            g.addWidget(box)
+        v.addLayout(g)
+        hb = QHBoxLayout(); hb.addStretch()
+        hb.addWidget(theme.btn("💾 حفظ وتطبيق الإعدادات الآن", "green", self.save)); v.addLayout(hb)
+        v.addStretch()
+
+    def save(self):
+        mapping = {k: {f: _te_value(te) for f, te in w.items()} for k, w in self.cards.items()}
+        hr.set_gate_settings(mapping)
+        theme.info(self, "اتحفظت مواعيد البوابات وبدء احتساب التأخير، وبتتطبّق على كل الماكينات حالًا.", "تم")
+
+    def refresh(self): pass
+
+
 class GateAttendancePage(QWidget):
     TITLE = "بيان دخول الموظفين (حضور)"
     SUB = "حصر حركة حضور ودخول العاملين الفعليين بالبوابة والورديات بالدقائق واللحظات (حضور فقط) — خاص بمكتب الأمن."
