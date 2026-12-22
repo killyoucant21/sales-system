@@ -14,6 +14,7 @@ from . import theme
 from . import cycle_widgets as cw
 from . import table_tools as tt
 from .. import hr, db
+from .. import gate_office as sec
 
 COLOR = "#0E7490"   # سماوي غامق لقسم الشؤون الإدارية
 
@@ -2837,6 +2838,83 @@ class WarningsPage(QWidget):
             theme.info(self, "اختار إنذار من القائمة الأول."); return
         if theme.ask(self, f"حذف «{r['kind']}» الخاص بـ {r['name']}؟"):
             hr.delete_warning(r["id"]); self.reload()
+
+    def refresh(self):
+        self.reload()
+
+
+class SecurityDispatchPage(QWidget):
+    TITLE = "بيان منصرف مكتب أمن البوابة"
+    SUB = "بيان كميات المنصرف الخارج من بوابة الأمن (شامل محلي + تصدير + دعاية) بالمقاس والسعة والدرجات — بالمتر والكرتونة."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("بيان منصرف مكتب أمن البوابة", self.SUB, color="#DC2626"))
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("تاريخ البيان:"))
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        bar.addWidget(self.day)
+        bar.addWidget(QLabel("نوع المنصرف:"))
+        self.kind = cw.combo(["الكل (شامل محلي + تصدير + دعاية)", "محلي", "تصدير", "دعاية"], first=None)
+        bar.addWidget(self.kind)
+        bar.addWidget(theme.btn("🔎 عرض المنصرف", "primary", self.reload)); bar.addStretch()
+        bar.addWidget(theme.btn("🖨 طباعة البيان (A4)", "", self.print_report))
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "منصرف_البوابة")))
+        v.addLayout(bar)
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        self.lbl = QLabel(""); self.lbl.setStyleSheet("font-weight:bold;color:#0F172A"); v.addWidget(self.lbl)
+        self.t = cw.table(["المقاس", "السعة", "أول", "ثاني", "تجاري", "رابع", "الإجمالي"],
+                          (150, 90, 130, 130, 130, 130, 150), multi=False)
+        v.addWidget(self.t, 1)
+        self.reload()
+
+    def _kind(self):
+        t = self.kind.currentText()
+        return "الكل" if t.startswith("الكل") else t
+
+    def reload(self):
+        d = self.day.date().toPython()
+        self.data = sec.gate_dispatch(d, self._kind())
+        kp = self.data["kpis"]
+        self.k.set([("إجمالي المنصرف العام (متر²)", f"{self.data['grand_m']:,.2f}", "#DC2626"),
+                    ("منصرف محلي (متر² / إذن)", f"{kp['محلي']['m']:,.0f} / {kp['محلي']['n']}", "#2563EB"),
+                    ("منصرف تصدير (متر² / إذن)", f"{kp['تصدير']['m']:,.0f} / {kp['تصدير']['n']}", "#059669"),
+                    ("منصرف دعاية (متر² / إذن)", f"{kp['دعاية']['m']:,.0f} / {kp['دعاية']['n']}", "#B45309")])
+        self.lbl.setText(f"عدد البنود: {self.data['n_items']} مقاس وسعة   —   إجمالي الكراتين: {self.data['grand_c']:,.0f} كرتونة")
+        self.t.setRowCount(0)
+        for r in self.data["rows"]:
+            i = self.t.rowCount(); self.t.insertRow(i)
+            vals = [r["size"], f"{r['cap']:g}", self._m(r["أول"]), self._m(r["ثاني"]),
+                    self._m(r["تجاري"]), self._m(r["رابع"]), self._m(r["total"])]
+            for c, val in enumerate(vals):
+                it = _cell(val)
+                if c == 6:
+                    f = it.font(); f.setBold(True); it.setFont(f); it.setForeground(QColor("#0F172A"))
+                self.t.setItem(i, c, it)
+        # صف الإجماليات
+        tt_ = self.data["totals"]
+        i = self.t.rowCount(); self.t.insertRow(i)
+        totals = ["الإجماليات", "", self._m(tt_["أول"]), self._m(tt_["ثاني"]), self._m(tt_["تجاري"]),
+                  self._m(tt_["رابع"]), self._m(tt_["total"])]
+        for c, val in enumerate(totals):
+            it = _cell(val); it.setBackground(QColor("#1E293B")); it.setForeground(QColor("#FFFFFF"))
+            f = it.font(); f.setBold(True); it.setFont(f); self.t.setItem(i, c, it)
+
+    @staticmethod
+    def _m(x):
+        return f"{x:,.2f}" if x else ""
+
+    def print_report(self):
+        d = self.day.date().toString("yyyy-MM-dd")
+        head = ["المقاس", "السعة", "أول", "ثاني", "تجاري", "رابع", "الإجمالي"]
+        rows = [[r["size"], f"{r['cap']:g}", self._m(r["أول"]), self._m(r["ثاني"]), self._m(r["تجاري"]),
+                 self._m(r["رابع"]), self._m(r["total"])] for r in self.data["rows"]]
+        tt_ = self.data["totals"]
+        rows.append(["الإجماليات (م²)", "", self._m(tt_["أول"]), self._m(tt_["ثاني"]), self._m(tt_["تجاري"]),
+                     self._m(tt_["رابع"]), self._m(tt_["total"])])
+        sub = f"بيان منصرف البوابة ({self.kind.currentText()}) — {d}"
+        tt.print_html(self, "بيان منصرف البوابة", tt.table_html("بيان منصرف مكتب أمن البوابة", head, rows, sub), landscape=True)
 
     def refresh(self):
         self.reload()
