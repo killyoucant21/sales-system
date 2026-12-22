@@ -685,6 +685,23 @@ class LeaveReconcile(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
 
 
+class Warning(Base):
+    """سجل الإنذارات والجزاءات (لفت نظر / إنذار أول/ثانٍ/ثالث/نهائي)."""
+    __tablename__ = "warnings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    emp_code: Mapped[str] = mapped_column(String(20), default="")
+    emp_name: Mapped[str] = mapped_column(String(160), default="")
+    dept: Mapped[str] = mapped_column(String(120), default="")
+    factory: Mapped[str] = mapped_column(String(80), default="")
+    kind: Mapped[str] = mapped_column(String(30), default="إنذار أول", index=True)
+    reason: Mapped[str] = mapped_column(String(400), default="")       # سبب الإنذار
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    penalty: Mapped[str] = mapped_column(String(100), default="")      # الجزاء (خصم يوم… اختياري)
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+
+
 class CardSwipe(Base):
     """ضربة كارت من محطة حضور (USB) — تتسجّل في القاعدة المشتركة."""
     __tablename__ = "card_swipes"

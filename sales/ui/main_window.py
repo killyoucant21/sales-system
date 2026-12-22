@@ -24,7 +24,7 @@ from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKi
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
                        ExitReturnPage, LeaveBalancesPage, ShiftsPage, ComprehensiveReportPage, PostalQRPage,
                        ITCustodyPage, ClinicPage, EntitlementsPage, MovementAbsencePage,
-                       LivePresencePage, AuditLogPage, LeaveSheetPage, TasqeenDashboardPage, AlertsPage)
+                       LivePresencePage, AuditLogPage, LeaveSheetPage, TasqeenDashboardPage, AlertsPage, WarningsPage)
 from .returns_page import ReturnsPage
 from .stock_page import StockPage
 from .reports_page import ReportsPage
@@ -300,7 +300,7 @@ NAV = [
                         ("مؤثرات الموظفين", "report"), ("تسجيل المؤثرات والجزاءات", "edit"), ("إحصائيات المؤثرات", "report"),
                         ("حركة الموظفين والغياب", "users2"), ("تسجيل التأخيرات", "hourglass"), ("استعلام المؤثرات", "eye"),
                         ("تسجيل الانصراف والخروج", "gate"), ("إذن خروج وعودة", "logout"), ("أرصدة إجازات الموظفين", "plane"),
-                        ("صحيفة الإجازات ومطابقة الرصيد", "report"), ("ورديات الموظفين", "settings"),
+                        ("صحيفة الإجازات ومطابقة الرصيد", "report"), ("سجل الإنذارات والجزاءات", "report"), ("ورديات الموظفين", "settings"),
                         ("عهد تكنولوجيا المعلومات", "box"), ("العيادة والخدمات الطبية", "plus"),
                         ("سجل التدقيق", "report"), ("الاستحقاقات", "coins")]),
     ("مكتب الأمن", [("اعتماد خروج الشحنات", "gate")]),
@@ -390,6 +390,7 @@ class MainWindow(QMainWindow):
                    "اعتماد خروج الشحنات": c("security_gate"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "تحليل التسكين (داش بورد)": c("hr", "reports", "settings"), "لوحة التنبيهات": c("hr", "reports", "settings"),
+                   "سجل الإنذارات والجزاءات": c("hr", "settings"),
                    "تسجيل كروت الموظفين": c("hr", "settings"), "محطة الحضور (الكارت)": c("hr", "security_gate", "settings"),
                    "من بالداخل الآن": c("hr", "security_gate", "reports", "settings"), "سجل التدقيق": c("hr", "reports", "settings"),
                    "مؤثرات الموظفين": c("hr", "reports", "settings"), "تسجيل المؤثرات والجزاءات": c("hr", "settings"),
@@ -418,7 +419,7 @@ class MainWindow(QMainWindow):
                    "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
-                   "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
+                   "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "سجل الإنذارات والجزاءات": WarningsPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
                    "تسجيل كروت الموظفين": CardRegistrationPage,
                    "محطة الحضور (الكارت)": AttendanceKioskPage, "من بالداخل الآن": LivePresencePage,
                    "سجل التدقيق": AuditLogPage, "مؤثرات الموظفين": EmployeeEffectsPage,

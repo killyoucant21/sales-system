@@ -304,7 +304,7 @@ def find_employees(q, limit=30):
 # ====== المرتب والاستحقاقات (سرّي — الاستحقاقات فقط) ======
 import random as _rnd
 from .models import (EmployeeSalary, SalaryEditLog, SalaryEditPermit, CardSwipe, Station,
-                     ITCustody, ClinicVisit, PostalLetter)
+                     ITCustody, ClinicVisit, PostalLetter, Warning)
 
 
 def get_salary(emp_id):
@@ -1251,7 +1251,7 @@ def absence_report(year, month, min_days=5, factory=None):
             q = q.where(Employee.factory == factory)
         by_emp = {}
         for l, e in s.execute(q).all():
-            d = by_emp.setdefault(e.id, {"code": e.code, "name": e.name, "dept": e.form_emp,
+            d = by_emp.setdefault(e.id, {"emp_id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp,
                                          "factory": e.factory, "mobile": e.mobile, "absences": 0, "days": []})
             d["absences"] += 1
             d["days"].append(l.date.strftime("%Y-%m-%d"))
@@ -1342,6 +1342,106 @@ def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5)
         "counts": {"pension": len(pension), "missing_data": len(missing), "contracts": len(contracts),
                    "missing_cards": len(cards), "absence": len(absence)},
     }
+
+
+# ====== سجل الإنذارات والجزاءات ======
+WARNING_KINDS = ["لفت نظر", "إنذار أول", "إنذار ثانٍ", "إنذار ثالث", "إنذار نهائي"]
+
+
+def warning_count(emp_id):
+    with db.session() as s:
+        return s.scalar(select(func.count(Warning.id)).where(Warning.employee_id == emp_id)) or 0
+
+
+def next_warning_kind(emp_id):
+    """الدرجة المقترحة للإنذار الجديد حسب عدد الإنذارات السابقة."""
+    n = warning_count(emp_id)
+    order = ["إنذار أول", "إنذار ثانٍ", "إنذار ثالث", "إنذار نهائي"]
+    return order[min(n, len(order) - 1)]
+
+
+def save_warning(emp_id, kind, reason, date=None, penalty="", user=""):
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+        if not e:
+            raise ValueError("الموظف غير موجود")
+        w = Warning(employee_id=emp_id, emp_code=e.code, emp_name=e.name, dept=e.form_emp,
+                    factory=e.factory, kind=kind, reason=reason, date=date or dt.date.today(),
+                    penalty=penalty, by_user=user)
+        s.add(w); s.commit()
+        try:
+            log_action("إصدار إنذار", f"{e.code} - {e.name}", f"{kind}: {reason}")
+        except Exception:
+            pass
+        return w.id
+
+
+def warnings_list(emp_id=None, kind=None, factory=None, limit=500):
+    with db.session() as s:
+        q = select(Warning)
+        if emp_id:
+            q = q.where(Warning.employee_id == emp_id)
+        if kind and kind != "الكل":
+            q = q.where(Warning.kind == kind)
+        if factory and factory != "all":
+            q = q.where(Warning.factory == factory)
+        return [{"id": w.id, "emp_id": w.employee_id, "code": w.emp_code, "name": w.emp_name,
+                 "dept": w.dept, "factory": w.factory, "kind": w.kind, "reason": w.reason,
+                 "date": w.date.strftime("%Y-%m-%d") if w.date else "", "penalty": w.penalty,
+                 "by_user": w.by_user}
+                for w in s.scalars(q.order_by(Warning.date.desc(), Warning.id.desc()).limit(limit)).all()]
+
+
+def delete_warning(wid):
+    with db.session() as s:
+        w = s.get(Warning, wid)
+        if w:
+            s.delete(w); s.commit()
+
+
+def warning_letter_html(emp_id, kind, reason, date=None, penalty=""):
+    """خطاب إنذار جاهز للطباعة — يتملّى من بيانات الموظف وبيانات الشركة."""
+    import html as _h
+    date = date or dt.date.today()
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+    company = ""
+    try:
+        from . import services as _sv
+        company = _sv.get_setting("company_name_ar") or ""
+    except Exception:
+        pass
+    seq = {"إنذار أول": "الأول", "إنذار ثانٍ": "الثاني", "إنذار ثالث": "الثالث", "إنذار نهائي": "النهائي"}.get(kind, "")
+    name = _h.escape(e.name if e else "")
+    code = _h.escape(e.code if e else "")
+    dept = _h.escape((e.form_emp or "") if e else "")
+    job = _h.escape((e.job or "") if e else "")
+    nid = _h.escape((e.national_id or "") if e else "")
+    reason_h = _h.escape(reason or "")
+    pen = f"<p><b>الجزاء المقرّر:</b> {_h.escape(penalty)}</p>" if penalty else ""
+    return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:12pt;line-height:1.9;padding:10px 24px">
+<div style="text-align:center"><b style="font-size:16pt">{_h.escape(company)}</b><br>
+<span style="color:#555">إدارة الشؤون الإدارية والموارد البشرية</span></div>
+<h2 style="text-align:center;color:#7A1026;margin:18px 0;border:2px solid #7A1026;border-radius:8px;padding:8px">
+{_h.escape(kind)}{(' (' + seq + ')') if seq else ''}</h2>
+<p style="text-align:left;color:#555">التاريخ: {date.strftime('%Y-%m-%d')}</p>
+<p>السيد / <b>{name}</b></p>
+<table style="margin:6px 0"><tr><td style="padding:2px 18px">الكود الوظيفي: <b>{code}</b></td>
+<td style="padding:2px 18px">القسم / الإدارة: <b>{dept}</b></td></tr>
+<tr><td style="padding:2px 18px">الوظيفة: <b>{job}</b></td>
+<td style="padding:2px 18px">الرقم القومي: <b>{nid}</b></td></tr></table>
+<p>تحية طيبة وبعد،،،</p>
+<p>نحيطكم علماً بأنه قد صدر بحقكم <b>{_h.escape(kind)}</b> وذلك للسبب التالي:</p>
+<p style="background:#FEF2F2;border-right:4px solid #7A1026;padding:10px 14px;border-radius:6px">{reason_h}</p>
+{pen}
+<p>وعليه يُرجى الالتزام بتعليمات العمل ولوائح الشركة، وتفادي تكرار المخالفة، حيث إن التكرار يعرّضكم لتوقيع الجزاءات الأشد
+وفقاً للائحة الجزاءات وقانون العمل.</p>
+<br><br>
+<table width="100%" style="margin-top:30px"><tr>
+<td style="text-align:center">توقيع الموظف بالعلم<br><br>.............................</td>
+<td style="text-align:center">مدير الشؤون الإدارية<br><br>.............................</td>
+<td style="text-align:center">يعتمد ،، الإدارة<br><br>.............................</td>
+</tr></table></body></html>"""
 
 
 # ====== مراسلات البريد (QR) ======

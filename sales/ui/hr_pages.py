@@ -722,15 +722,15 @@ class EmployeeEffectsPage(QWidget):
 
     def absence_alert(self):
         y = self.year.currentData(); m = self.month.currentData()
-        AbsenceAlertDialog(self, y, m).exec()
+        AbsenceAlertDialog(self, y, m, self.user).exec()
 
     def refresh(self): pass
 
 
 class AbsenceAlertDialog(QDialog):
     """كشف الموظفين اللي غابوا أكثر من 5 أيام في الدورة — لإرسال الإنذار الأول."""
-    def __init__(self, parent, year, month):
-        super().__init__(parent); self.setWindowTitle("🚩 غياب أكثر من 5 أيام"); self.resize(900, 560)
+    def __init__(self, parent, year, month, user=None):
+        super().__init__(parent); self.user = user; self.setWindowTitle("🚩 غياب أكثر من 5 أيام"); self.resize(920, 560)
         self.setLayoutDirection(Qt.RightToLeft)
         v = QVBoxLayout(self)
         top = QHBoxLayout()
@@ -748,15 +748,26 @@ class AbsenceAlertDialog(QDialog):
         self.t.setItemDelegate(BgCellDelegate(self.t))
         v.addWidget(self.t, 1)
         b = QHBoxLayout()
+        b.addWidget(theme.btn("🚩 إصدار إنذار أول للمحدّد", "primary", self.issue_warning))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "غياب_أكثر_من_5_أيام")))
         b.addStretch(); b.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(b)
         self.year, self.month = year, month
         self.reload()
 
+    def issue_warning(self):
+        i = self.t.currentRow()
+        if not (0 <= i < len(self.rows)):
+            theme.info(self, "اختار موظف من القائمة الأول."); return
+        r = self.rows[i]
+        reason = f"غياب {r['absences']} أيام بدون إذن خلال دورة شهر {self.month}/{self.year} (بتواريخ: {r['days_text']})"
+        d = WarningDialog(self, getattr(self, "user", None), emp_id=r["emp_id"], reason=reason, kind="إنذار أول")
+        d.exec()
+
     def reload(self):
         md = self.min_days.value()
         fac = None if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
-        rows = hr.absence_report(self.year, self.month, md, fac)
+        self.rows = hr.absence_report(self.year, self.month, md, fac)
+        rows = self.rows
         over = [r for r in rows if r["over"]]
         self.lbl.setText(f"🚩 عدد المستحقين للإنذار (غياب أكثر من {md} أيام): {len(over)} موظف" if over
                          else f"مفيش حد غاب أكثر من {md} أيام في الدورة دي 👍")
@@ -2475,6 +2486,121 @@ class AlertsPage(QWidget):
                 if hot:
                     it.setForeground(QColor("#B91C1C")); it.setBackground(QColor("#FEE2E2"))
                 t.setItem(i, ci, it)
+
+    def refresh(self):
+        self.reload()
+
+
+class WarningDialog(QDialog):
+    """إصدار إنذار جديد لموظف."""
+    def __init__(self, parent, user, emp_id=None, reason="", kind=None):
+        super().__init__(parent); self.user = user; self.emp_id = emp_id
+        self.setWindowTitle("➕ إصدار إنذار"); self.resize(560, 420); self.setLayoutDirection(Qt.RightToLeft)
+        v = QVBoxLayout(self); v.addWidget(theme.h2("إصدار إنذار / جزاء"))
+        self.picker = EmployeePicker(on_pick=self._pick, placeholder="كود أو اسم الموظف…")
+        v.addWidget(self.picker)
+        self.who = QLabel("لم يتم اختيار موظف"); self.who.setStyleSheet("background:#F1F5F9;border-radius:6px;padding:8px;font-weight:bold")
+        v.addWidget(self.who)
+        f = QFormLayout()
+        self.kind = cw.combo(hr.WARNING_KINDS, first=None); f.addRow("درجة الإنذار", self.kind)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        f.addRow("التاريخ", self.date)
+        self.reason = QTextEdit(); self.reason.setPlaceholderText("سبب الإنذار (مثلاً: غياب 7 أيام بدون إذن خلال الدورة)")
+        self.reason.setMaximumHeight(90); self.reason.setText(reason); f.addRow("السبب", self.reason)
+        self.penalty = QLineEdit(); self.penalty.setPlaceholderText("اختياري: خصم يوم / خصم 3 أيام…"); f.addRow("الجزاء (اختياري)", self.penalty)
+        v.addLayout(f)
+        self.err = QLabel(""); self.err.setStyleSheet("color:#DC2626"); v.addWidget(self.err)
+        b = QHBoxLayout()
+        b.addWidget(theme.btn("🖨 حفظ وطباعة الخطاب", "primary", lambda: self.save(do_print=True)))
+        b.addWidget(theme.btn("💾 حفظ فقط", "green", lambda: self.save(do_print=False)))
+        b.addStretch(); b.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(b)
+        if emp_id:
+            self._pick(emp_id)
+        if kind:
+            self.kind.setCurrentText(kind)
+
+    def _pick(self, eid):
+        self.emp_id = eid
+        b = hr.employee_brief(eid)
+        self.who.setText(f"{b['name']}  —  كود {b['code']}")
+        self.kind.setCurrentText(hr.next_warning_kind(eid))
+
+    def save(self, do_print=False):
+        if not self.emp_id:
+            self.err.setText("اختار موظف الأول."); return
+        reason = self.reason.toPlainText().strip()
+        if not reason:
+            self.err.setText("اكتب سبب الإنذار."); return
+        kind = self.kind.currentText(); date = self.date.date().toPython(); pen = self.penalty.text().strip()
+        hr.save_warning(self.emp_id, kind, reason, date, pen, getattr(self.user, "username", ""))
+        if do_print:
+            tt.print_html(self, "خطاب إنذار", hr.warning_letter_html(self.emp_id, kind, reason, date, pen), landscape=False)
+        self.accept()
+
+
+class WarningsPage(QWidget):
+    TITLE = "سجل الإنذارات والجزاءات"
+    SUB = "إصدار وتسجيل الإنذارات (لفت نظر/أول/ثانٍ/ثالث/نهائي)، وطباعة خطاب الإنذار الجاهز، ومتابعة سجل كل موظف."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("سجل الإنذارات والجزاءات", self.SUB, color=COLOR))
+        bar = QHBoxLayout()
+        bar.addWidget(theme.btn("➕ إصدار إنذار", "primary", self.add))
+        bar.addWidget(QLabel("الدرجة:"))
+        self.fk = cw.combo(["الكل"] + hr.WARNING_KINDS, first=None); self.fk.currentIndexChanged.connect(self.reload); bar.addWidget(self.fk)
+        bar.addWidget(QLabel("المصنع:"))
+        self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload); bar.addWidget(self.fac)
+        bar.addStretch()
+        bar.addWidget(theme.btn("🖨 طباعة خطاب المحدّد", "", self.print_sel))
+        bar.addWidget(theme.btn("🗑 حذف", "danger", self.delete_sel))
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل_الإنذارات")))
+        v.addLayout(bar)
+        self.t = cw.table(["#", "كود", "اسم الموظف", "القسم", "المصنع", "الدرجة", "السبب", "التاريخ", "الجزاء", "المستخدم"],
+                          (44, 90, 190, 140, 100, 100, 260, 100, 120, 90), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t)); self.t.setAlternatingRowColors(False)
+        v.addWidget(self.t, 1)
+        self.reload()
+
+    _KIND_BG = {"لفت نظر": "#FEF9C3", "إنذار أول": "#FEE2E2", "إنذار ثانٍ": "#FECACA",
+                "إنذار ثالث": "#FCA5A5", "إنذار نهائي": "#F87171"}
+
+    def reload(self):
+        kind = self.fk.currentText()
+        fac = None if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
+        self.rows = hr.warnings_list(kind=kind, factory=fac)
+        self.t.setRowCount(0)
+        for n, r in enumerate(self.rows, 1):
+            i = self.t.rowCount(); self.t.insertRow(i)
+            vals = [n, r["code"], r["name"], r["dept"], r["factory"], r["kind"], r["reason"], r["date"], r["penalty"], r["by_user"]]
+            for c, val in enumerate(vals):
+                it = _cell(str(val))
+                if c == 5:
+                    it.setForeground(QColor("#7A1026")); it.setBackground(QColor(self._KIND_BG.get(r["kind"], "#FEE2E2")))
+                self.t.setItem(i, c, it)
+
+    def add(self):
+        d = WarningDialog(self, self.user)
+        if d.exec():
+            self.reload()
+
+    def _sel(self):
+        i = self.t.currentRow()
+        return self.rows[i] if 0 <= i < len(self.rows) else None
+
+    def print_sel(self):
+        r = self._sel()
+        if not r:
+            theme.info(self, "اختار إنذار من القائمة الأول."); return
+        tt.print_html(self, "خطاب إنذار", hr.warning_letter_html(r["emp_id"], r["kind"], r["reason"], None, r["penalty"]), landscape=False)
+
+    def delete_sel(self):
+        r = self._sel()
+        if not r:
+            theme.info(self, "اختار إنذار من القائمة الأول."); return
+        if theme.ask(self, f"حذف «{r['kind']}» الخاص بـ {r['name']}؟"):
+            hr.delete_warning(r["id"]); self.reload()
 
     def refresh(self):
         self.reload()
