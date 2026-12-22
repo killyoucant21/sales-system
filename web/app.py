@@ -22,29 +22,11 @@ def _ensure_db():
 
 
 # ======= القائمة (نفس ترتيب البرنامج) =======
-NAV = [
-    ("المبيعات المحلية", "📄", "#C62A3E", [("local_permits", "تصاريح المبيعات المحلية"), ("deliveries", "إذون تسليم المبيعات")]),
-    ("المبيعات النقدية", "💵", "#059669", [("cash_permits", "تصاريح مبيعات نقدي")]),
-    ("مبيعات التصدير", "🌐", "#0E7490", [("export_permits", "تصاريح مبيعات التصدير")]),
-    ("المخازن", "📦", "#B45309", [("stock", "أرصدة المخزون")]),
-    ("الإدارة المالية والحسابات", "🏦", "#7C3AED", [("dashboard", "لوحة المدير")]),
-    ("الشؤون الإدارية", "👥", "#0E7490", [
-        ("hr_directory", "دليل شؤون الموظفين"),
-        ("hr_effects", "تسجيل المؤثرات والجزاءات"),
-        ("hr_alerts", "لوحة التنبيهات"),
-        ("hr_warnings", "سجل الإنذارات والجزاءات"),
-        ("hr_tasqeen", "تحليل التسكين (داش بورد)"),
-    ]),
-    ("مكتب الأمن", "🛡", "#DC2626", [
-        ("gate_attendance", "بيان دخول الموظفين (حضور)"),
-        ("gate_dispatch", "بيان منصرف مكتب أمن البوابة"),
-        ("gate_export_cars", "سيارات التصدير بالدول (خروج)"),
-    ]),
-    ("الضرائب", "🧾", "#DB2777", [("eta", "الفواتير الإلكترونية")]),
-    ("الإدارة", "⚙", "#6D28D9", [("admin_users", "المستخدمين والصلاحيات")]),
-]
+import pages_full as PF
+NAV = PF.FULL_NAV
 # فهرس المجموعة لكل مفتاح
 _KEY_GROUP = {it[0]: grp for grp, _i, _c, items in NAV for it in items for grp in [grp]}
+# مفاتيح إنشاء التصاريح (أزرار «جديد» تظهر داخل شاشة القائمة)
 
 
 def _common():
@@ -132,8 +114,12 @@ def page(key):
         ctx.update(heading="قيد الإنشاء للويب", subtitle="الشاشة دي بيتم تحويلها للويب حالياً.", headers=["—"], rows=[],
                    note="الصفحة دي موجودة في برنامج سطح المكتب وجاري تحويلها للويب.")
         return render_template("table.html", **ctx)
-    data = fn(request.args)
-    ctx.update(data)
+    try:
+        data = fn(request.args)
+        ctx.update(data)
+    except Exception as e:
+        ctx.update(heading=ctx.get("heading") or "الشاشة", subtitle="", headers=["—"], rows=[],
+                   note="تعذّر تحميل بيانات الشاشة: " + str(e)[:200])
     return render_template("table.html", **ctx)
 
 
@@ -505,7 +491,10 @@ def delivery_new():
 
 def p_stock(args):
     rows_src = sv.stock_balances()
-    rows = [_tbl([n, r["code"], r["name"], r["size"], r["sorting"], f"{r['qty']:,.2f}", f"{r['boxes']:,.0f}"])
+    def g(r, i, k):
+        return r[i] if isinstance(r, (list, tuple)) else r.get(k)
+    rows = [_tbl([n, g(r, 1, "code"), g(r, 2, "name"), g(r, 3, "size"), g(r, 4, "sorting"),
+                  f"{(g(r,6,'qty') or 0):,.2f}", f"{(g(r,7,'boxes') or 0):,.0f}"])
             for n, r in enumerate(rows_src, 1)]
     return dict(heading="أرصدة المخزون", subtitle="أرصدة الأصناف الحالية بالمخزن.",
                 kpis=[(len(rows_src), "عدد الأصناف", "#B45309")],
@@ -596,6 +585,9 @@ PAGES = {
     "eta": p_eta,
     "admin_users": p_admin_users,
 }
+# دمج كل شاشات الـEXE المنقولة للويب (الموجود هنا له الأولوية)
+for _k, _fn in PF.PAGES_FULL.items():
+    PAGES.setdefault(_k, _fn)
 
 
 if __name__ == "__main__":
