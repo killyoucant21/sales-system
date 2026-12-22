@@ -870,12 +870,61 @@ def purchase_new(list_key):
     return render_template("purchase_new.html", **ctx)
 
 
+def p_hr_delays(a):
+    ctx = PF.delays(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل التأخير وحفظه.")
+    ctx["form"] = dict(title="➕ تسجيل تأخير", action=url_for("hr_delay_new"), submit="حفظ التأخير",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="date", label="التاريخ", type="date", required=True),
+                               dict(name="minutes", label="دقائق التأخير", type="number", required=True, w=130)])
+    return ctx
+
+
+@app.route("/p/hr_delays/new", methods=["POST"])
+def hr_delay_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_delays", saved="err", msg="لم يتم العثور على الموظف."))
+    _d = request.form.get("date") or ""
+    try:
+        d = dt.datetime.strptime(_d, "%Y-%m-%d").date() if _d else dt.date.today()
+        hr.set_delay(eid, d, int(float(request.form.get("minutes") or 0)), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_delays", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_delays", saved="ok"))
+
+
+def p_gate_machine(a):
+    ctx = PF.gate_machine(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ إعداد فترة السماح.")
+    ctx["form"] = dict(title="⚙ ضبط فترة السماح للتأخير", action=url_for("gate_grace_set"), submit="حفظ الإعداد",
+                       fields=[dict(name="grace", label="دقائق السماح", type="number", required=True, w=130)])
+    return ctx
+
+
+@app.route("/p/gate_machine/grace", methods=["POST"])
+def gate_grace_set():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    try:
+        hr.set_grace_minutes(int(float(request.form.get("grace") or 0)))
+    except Exception as e:
+        return redirect(url_for("page", key="gate_machine", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="gate_machine", saved="ok"))
+
+
 PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement
 PAGES["security_exit"] = p_security_exit
 PAGES["sup_register"] = p_sup_register
 PAGES["sup_accounts"] = p_sup_accounts
+PAGES["hr_delays"] = p_hr_delays
+PAGES["gate_machine"] = p_gate_machine
 for _lk, _kd in _PURCH_KIND.items():
     PAGES[_lk] = _mk_purch_page(_lk, _kd)
 
