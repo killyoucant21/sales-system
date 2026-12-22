@@ -1409,13 +1409,57 @@ def return_new():
     return redirect(url_for("page", key="returns", saved="ok"))
 
 
+def _eta_companies():
+    try:
+        from sales import eta_bridge
+        return list(eta_bridge.companies()) or []
+    except Exception:
+        return []
+
+
 def p_eta(a):
     base = globals().get("_p_eta_orig")
     ctx = base(a) if base else PF.page("الفواتير الإلكترونية", "الفواتير الإلكترونية (ETA).", [])
-    ctx["saved"], ctx["note"] = _flash(a, "تم إرسال الفاتورة لمنظومة الضرائب.")
-    ctx["form"] = dict(title="➕ إرسال فاتورة للضرائب (ETA)", action=url_for("eta_send"), submit="إرسال",
+    msgs = {"queued": "تم وضع الفاتورة في طابور الإرسال.", "sent": "تم توقيع وإرسال الفواتير للضرائب.",
+            "token_ok": None}
+    ctx["saved"] = msgs.get(a.get("saved"))
+    ctx["note"] = ("⚠ " + a.get("msg", "تعذّر التنفيذ.")) if a.get("saved") == "err" else \
+                  (("نتيجة فحص التوكن: " + a.get("msg", "")) if a.get("saved") == "token_ok" else None)
+    comps = _eta_companies()
+    comp_field = (dict(name="company", label="الحساب", type="select", options=comps, required=True)
+                  if comps else dict(name="company", label="اسم الحساب", required=True, w=180))
+    # فورم ١: وضع فاتورة في الطابور
+    ctx["form"] = dict(title="➊ وضع فاتورة في طابور الإرسال", action=url_for("eta_send"), submit="إضافة للطابور",
                        fields=[dict(name="number", label="رقم الفاتورة", required=True, w=160)])
+    # فورم ٢: توقيع وإرسال بالتوكن (الباسورد يدخله المستخدم بنفسه)
+    ctx["form2"] = dict(title="➋ توقيع وإرسال للضرائب (بالتوكن)", action=url_for("eta_send_signed"),
+                        submit="🔏 توقيع وإرسال", btn="",
+                        fields=[comp_field,
+                                dict(name="env", label="البيئة", type="select", options=["تجريبي", "فعلي"], required=True),
+                                dict(name="pin", label="PIN التوكن", type="password", required=True, w=150)])
+    if not comps:
+        ctx["note"] = (ctx.get("note") or "") + " (ملاحظة: مفيش حسابات ETA محفوظة على السيرفر ده — هتظهر لما تشغّل على الجهاز اللي فيه إعدادات الحسابات والتوكن)."
     return ctx
+
+
+@app.route("/p/eta/send_signed", methods=["POST"])
+def eta_send_signed():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    company = (request.form.get("company") or "").strip()
+    env = "prod" if request.form.get("env") == "فعلي" else "preprod"
+    pin = request.form.get("pin") or ""
+    if not (company and pin):
+        return redirect(url_for("page", key="eta", saved="err", msg="اختر الحساب واكتب PIN التوكن."))
+    try:
+        from sales import eta_bridge, signer_agent
+        s = eta_bridge.profile(company, env)
+        logs = []
+        n = signer_agent.send_queued(s, pin, log=lambda m: logs.append(str(m)))
+        return redirect(url_for("page", key="eta", saved="sent", msg=f"اتعامل مع {n} فاتورة"))
+    except Exception as e:
+        return redirect(url_for("page", key="eta", saved="err", msg=str(e)[:150]))
 
 
 @app.route("/p/eta/send", methods=["POST"])
@@ -1434,7 +1478,7 @@ def eta_send():
         sv.queue_eta([iid])
     except Exception as e:
         return redirect(url_for("page", key="eta", saved="err", msg=str(e)[:120]))
-    return redirect(url_for("page", key="eta", saved="ok"))
+    return redirect(url_for("page", key="eta", saved="queued"))
 
 
 def _qr_uri(text):
