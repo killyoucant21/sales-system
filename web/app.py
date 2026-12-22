@@ -652,7 +652,7 @@ def p_fin_cash_out(a):
     ctx["form"] = dict(title="➕ تسجيل مصروف", action=url_for("fin_expense_new"), submit="حفظ المصروف",
                        fields=[dict(name="category", label="النوع/البند", required=True, w=180),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "بنك", "شيك"]),
+                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
                                dict(name="notes", label="ملاحظات", w=200)])
     return ctx
 
@@ -701,7 +701,7 @@ def p_fin_statement(a):
     ctx["form"] = dict(title="➕ تحصيل من عميل", action=url_for("collect_new"), submit="حفظ التحصيل",
                        fields=[dict(name="customer", label="كود العميل", required=True, w=130),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "بنك", "شيك"])])
+                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"])])
     return ctx
 
 
@@ -784,7 +784,7 @@ def p_sup_accounts(a):
     ctx["form"] = dict(title="➕ دفع لمورد", action=url_for("supplier_pay"), submit="حفظ الدفعة",
                        fields=[dict(name="code", label="كود المورد", required=True, w=120),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "بنك", "شيك"])])
+                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"])])
     return ctx
 
 
@@ -925,6 +925,278 @@ PAGES["sup_register"] = p_sup_register
 PAGES["sup_accounts"] = p_sup_accounts
 PAGES["hr_delays"] = p_hr_delays
 PAGES["gate_machine"] = p_gate_machine
+
+
+# ===== دفعة شاملة: إدخال لكل شاشة لها إدخال في البرنامج =====
+def p_customers_local(a):
+    ctx = PF.customers_local(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة العميل وحفظه.")
+    ctx["form"] = dict(title="➕ إضافة عميل", action=url_for("customer_new"), submit="حفظ العميل",
+                       fields=[dict(name="name", label="اسم العميل", required=True, w=220),
+                               dict(name="phone", label="التليفون", w=140),
+                               dict(name="governorate", label="المحافظة", w=140),
+                               dict(name="credit_limit", label="حد الائتمان", type="number", w=130)])
+    return ctx
+
+
+@app.route("/p/customers_local/new", methods=["POST"])
+def customer_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Customer
+    name = (request.form.get("name") or "").strip()
+    if not name:
+        return redirect(url_for("page", key="customers_local", saved="err", msg="اكتب اسم العميل."))
+    try:
+        with db.session() as s:
+            s.add(Customer(name=name, phone=request.form.get("phone", "").strip(),
+                           governorate=request.form.get("governorate", "").strip(),
+                           credit_limit=float(request.form.get("credit_limit") or 0), kind="local", active=True))
+            s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="customers_local", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="customers_local", saved="ok"))
+
+
+def p_customers_export(a):
+    ctx = PF.customers_export(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة وكيل التصدير وحفظه.")
+    ctx["form"] = dict(title="➕ إضافة وكيل تصدير", action=url_for("agent_new"), submit="حفظ الوكيل",
+                       fields=[dict(name="name", label="اسم الوكيل/الشركة", required=True, w=220),
+                               dict(name="country", label="الدولة", required=True, w=140),
+                               dict(name="phone", label="التليفون", w=140)])
+    return ctx
+
+
+@app.route("/p/customers_export/new", methods=["POST"])
+def agent_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import export_sales as xp
+    try:
+        xp.save_agent(dict(name=request.form.get("name", ""), country=request.form.get("country", ""),
+                           phone=request.form.get("phone", "")))
+    except Exception as e:
+        return redirect(url_for("page", key="customers_export", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="customers_export", saved="ok"))
+
+
+def p_items(a):
+    ctx = PF.items_catalog(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة الصنف وحفظه.")
+    ctx["form"] = dict(title="➕ إضافة صنف", action=url_for("item_new"), submit="حفظ الصنف",
+                       fields=[dict(name="code", label="كود الصنف", required=True, w=140),
+                               dict(name="name", label="اسم الصنف", required=True, w=180),
+                               dict(name="size", label="المقاس", w=110), dict(name="sorting", label="الفرز", w=100),
+                               dict(name="mpb", label="م/كرتونة", type="number", w=110),
+                               dict(name="price", label="السعر", type="number", w=110)])
+    return ctx
+
+
+@app.route("/p/items/new", methods=["POST"])
+def item_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Item
+    code = (request.form.get("code") or "").strip()
+    if not code:
+        return redirect(url_for("page", key="items", saved="err", msg="اكتب كود الصنف."))
+    try:
+        with db.session() as s:
+            if s.scalar(select(Item).where(Item.code == code)):
+                return redirect(url_for("page", key="items", saved="err", msg="كود الصنف موجود بالفعل."))
+            s.add(Item(code=code, name=request.form.get("name", "").strip(), size=request.form.get("size", "").strip(),
+                       sorting=request.form.get("sorting", "").strip(),
+                       meters_per_box=float(request.form.get("mpb") or 0), price=float(request.form.get("price") or 0),
+                       active=True))
+            s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="items", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="items", saved="ok"))
+
+
+def p_price_edit(a):
+    ctx = PF.price_edit(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تعديل سعر الصنف وحفظه.")
+    ctx["form"] = dict(title="➕ تعديل سعر صنف", action=url_for("price_set"), submit="حفظ السعر",
+                       fields=[dict(name="code", label="كود الصنف", required=True, w=150),
+                               dict(name="price", label="السعر الجديد", type="number", required=True, w=140)])
+    return ctx
+
+
+@app.route("/p/price_edit/set", methods=["POST"])
+def price_set():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Item
+    code = (request.form.get("code") or "").strip()
+    try:
+        with db.session() as s:
+            it = s.scalar(select(Item).where(Item.code == code))
+            if not it:
+                return redirect(url_for("page", key="price_edit", saved="err", msg="الصنف غير موجود."))
+            it.price = float(request.form.get("price") or 0)
+            s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="price_edit", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="price_edit", saved="ok"))
+
+
+def p_items_gs1(a):
+    ctx = PF.items_gs1(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ كود GS1 للصنف.")
+    ctx["form"] = dict(title="➕ تعيين كود GS1", action=url_for("gs1_set"), submit="حفظ GS1",
+                       fields=[dict(name="code", label="كود الصنف", required=True, w=150),
+                               dict(name="gs1", label="كود GS1", required=True, w=180)])
+    return ctx
+
+
+@app.route("/p/items_gs1/set", methods=["POST"])
+def gs1_set():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Item
+    code = (request.form.get("code") or "").strip()
+    try:
+        with db.session() as s:
+            it = s.scalar(select(Item).where(Item.code == code))
+            if not it:
+                return redirect(url_for("page", key="items_gs1", saved="err", msg="الصنف غير موجود."))
+            it.gs1 = (request.form.get("gs1") or "").strip()
+            s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="items_gs1", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="items_gs1", saved="ok"))
+
+
+def p_hr_directory_full(a):
+    ctx = p_hr_directory(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة الموظف وحفظه.")
+    ctx["form"] = dict(title="➕ إضافة موظف", action=url_for("employee_new"), submit="حفظ الموظف",
+                       fields=[dict(name="code", label="الكود", required=True, w=110),
+                               dict(name="name", label="الاسم", required=True, w=200),
+                               dict(name="factory", label="المصنع", w=130), dict(name="job", label="الوظيفة", w=140),
+                               dict(name="national_id", label="الرقم القومي", w=160),
+                               dict(name="mobile", label="الموبايل", w=140)])
+    return ctx
+
+
+@app.route("/p/hr_directory/new", methods=["POST"])
+def employee_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    code = (request.form.get("code") or "").strip()
+    name = (request.form.get("name") or "").strip()
+    if not (code and name):
+        return redirect(url_for("page", key="hr_directory", saved="err", msg="اكتب الكود والاسم."))
+    try:
+        hr.save_employee(dict(code=code, name=name, factory=request.form.get("factory", ""),
+                              job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
+                              mobile=request.form.get("mobile", "")))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_directory", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_directory", saved="ok"))
+
+
+def p_fin_bank(a):
+    ctx = PF.bank_receipts(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المقبوض البنكي وحفظه.")
+    ctx["form"] = dict(title="➕ مقبوض بنكي", action=url_for("bank_new"), submit="حفظ المقبوض",
+                       fields=[dict(name="code", label="كود العميل", required=True, w=120),
+                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
+                               dict(name="bank", label="البنك", w=150)])
+    return ctx
+
+
+@app.route("/p/fin_bank/new", methods=["POST"])
+def bank_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import collections as col
+    m = re.match(r"^\s*(\d+)", (request.form.get("code") or "").strip())
+    cid = int(m.group(1)) if m else None
+    if not cid:
+        return redirect(url_for("page", key="fin_bank", saved="err", msg="اكتب كود العميل."))
+    try:
+        col.add_payment(cid, float(request.form.get("amount") or 0), user_name=_uname(u),
+                        method="تحويل بنكي", bank=request.form.get("bank", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="fin_bank", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="fin_bank", saved="ok"))
+
+
+def _mk_issue(list_key):
+    def loader(a):
+        ctx = PF.issue_invoice(a) if list_key == "issue_local" else PF.issue_cash(a)
+        ctx["saved"], ctx["note"] = _flash(a, "تم إصدار الفاتورة وحفظها.")
+        ctx["form"] = dict(title="⚙ إصدار فاتورة من إذن تسليم", action=url_for("invoice_issue", list_key=list_key),
+                           submit="إصدار الفاتورة", btn="",
+                           fields=[dict(name="number", label="رقم إذن التسليم", required=True, w=160)])
+        return ctx
+    return loader
+
+
+@app.route("/issue/<list_key>", methods=["POST"])
+def invoice_issue(list_key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    num = (request.form.get("number") or "").strip()
+    did = None
+    for r in cycle.deliveries_list():
+        if str(r.get("number")).strip() == num:
+            did = r["id"]; break
+    if not did:
+        return redirect(url_for("page", key=list_key, saved="err", msg="لم يتم العثور على الإذن."))
+    try:
+        cycle.issue_invoices([did], user_name=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key=list_key, saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key=list_key, saved="ok"))
+
+
+def p_settings(a):
+    ctx = PF.settings_page(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ الإعداد.")
+    ctx["form"] = dict(title="➕ تعديل إعداد", action=url_for("setting_set"), submit="حفظ الإعداد",
+                       fields=[dict(name="key", label="المفتاح", required=True, w=200),
+                               dict(name="value", label="القيمة", required=True, w=240)])
+    return ctx
+
+
+@app.route("/p/settings/set", methods=["POST"])
+def setting_set():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    key = (request.form.get("key") or "").strip()
+    if not key:
+        return redirect(url_for("page", key="settings", saved="err", msg="اكتب المفتاح."))
+    try:
+        sv.set_settings({key: request.form.get("value", "")})
+    except Exception as e:
+        return redirect(url_for("page", key="settings", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="settings", saved="ok"))
+
+
+PAGES["customers_local"] = p_customers_local
+PAGES["customers_export"] = p_customers_export
+PAGES["items"] = p_items
+PAGES["price_edit"] = p_price_edit
+PAGES["items_gs1"] = p_items_gs1
+PAGES["hr_directory"] = p_hr_directory_full
+PAGES["fin_bank"] = p_fin_bank
+PAGES["issue_local"] = _mk_issue("issue_local")
+PAGES["issue_cash"] = _mk_issue("issue_cash")
+PAGES["settings"] = p_settings
 for _lk, _kd in _PURCH_KIND.items():
     PAGES[_lk] = _mk_purch_page(_lk, _kd)
 
