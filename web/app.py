@@ -2,7 +2,7 @@
 import os, sys, re, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from flask import Flask, render_template, request, redirect, url_for, session, abort
+from flask import Flask, render_template, request, redirect, url_for, session, abort, send_file
 from sales import db, services as sv, hr, gate_office as gate
 from sales.models import Employee
 from sqlalchemy import select, func
@@ -275,7 +275,8 @@ def p_hr_directory(args):
 
 def p_hr_warnings(args):
     ws = hr.warnings_list()
-    rows = [_tbl([n, r["code"], r["name"], r["dept"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"]])
+    rows = [_tbl([n, r["code"], r["name"], r["dept"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"],
+                  {"text": "🖨 خطاب", "href": url_for("print_warning", wid=r["id"])}])
             for n, r in enumerate(ws, 1)]
     msg = {"ok": "تم تسجيل الإنذار وحفظه في قاعدة البيانات.",
            "nocode": "لم يتم العثور على موظف بهذا الكود."}.get(args.get("saved"))
@@ -287,7 +288,7 @@ def p_hr_warnings(args):
                                   dict(name="kind", label="الدرجة", type="select", options=hr.WARNING_KINDS, required=True),
                                   dict(name="reason", label="السبب", required=True, w=240),
                                   dict(name="penalty", label="الجزاء (اختياري)", w=160)]),
-                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ"], rows=rows)
+                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ", "خطاب"], rows=rows)
 
 
 @app.route("/p/hr_warnings/new", methods=["POST"])
@@ -451,7 +452,7 @@ def p_hr_effects(args):
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="date", label="التاريخ", type="date", required=True),
                                   dict(name="effect", label="المؤثر", type="select", options=hr.EFFECTS, required=True)]),
-                import_cfg=_imp("effects", "استيراد مؤثرات Excel"),
+                import_cfg=_imp("effects", "استيراد مؤثرات Excel", template=url_for("download_template", kind="effects")),
                 headers=["#", "كود", "اسم الموظف", "المؤثر", "التاريخ", "الوردية", "تأخير (د)"], rows=rows)
 
 
@@ -1161,7 +1162,7 @@ def p_hr_directory_full(a):
                                dict(name="factory", label="المصنع", w=130), dict(name="job", label="الوظيفة", w=140),
                                dict(name="national_id", label="الرقم القومي", w=160),
                                dict(name="mobile", label="الموبايل", w=140)])
-    ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel")
+    ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel", template=url_for("download_template", kind="employees"))
     return ctx
 
 
@@ -1291,6 +1292,82 @@ def _do_import(kind, path, uname):
     raise ValueError("نوع استيراد غير معروف")
 
 
+_PRINT_BAR = ('<div style="position:sticky;top:0;background:#f1f5f9;padding:10px;text-align:center" class="noprint">'
+              '<button onclick="window.print()" style="background:#7A1026;color:#fff;border:none;padding:9px 22px;'
+              'border-radius:7px;font-size:15px;cursor:pointer;font-weight:bold">🖨 طباعة / حفظ PDF</button> '
+              '<a href="javascript:history.back()" style="margin-inline-start:10px;color:#6b7280">رجوع</a></div>'
+              '<style>@media print{.noprint{display:none}}</style>')
+
+
+def _wrap_print(html):
+    return _PRINT_BAR + (html or "<div style='padding:40px;text-align:center'>لا يوجد محتوى</div>")
+
+
+@app.route("/print/warning/<int:wid>")
+def print_warning(wid):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales.models import Warning
+    with db.session() as s:
+        w = s.get(Warning, wid)
+        if not w:
+            return redirect(url_for("page", key="hr_warnings"))
+        emp_id, kind, reason, date, penalty = w.employee_id, w.kind, w.reason, w.date, w.penalty
+    try:
+        html = hr.warning_letter_html(emp_id, kind, reason, date=date, penalty=penalty)
+    except Exception as e:
+        html = f"<div style='padding:40px'>تعذّر توليد الخطاب: {e}</div>"
+    return _wrap_print(html)
+
+
+@app.route("/print/certificate/<int:cid>")
+def print_certificate(cid):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales.models import Certificate
+    with db.session() as s:
+        c = s.get(Certificate, cid)
+        if not c:
+            return redirect(url_for("page", key="hr_certificates"))
+        emp_id, kind, to_whom, date = c.employee_id, c.kind, c.to_whom, c.date
+    try:
+        html = hr.certificate_html(emp_id, kind, to_whom=to_whom, date=date)
+    except Exception as e:
+        html = f"<div style='padding:40px'>تعذّر توليد الشهادة: {e}</div>"
+    return _wrap_print(html)
+
+
+@app.route("/template/<kind>")
+def download_template(kind):
+    if not _user():
+        return redirect(url_for("login"))
+    import tempfile as _tf
+    out = _tf.NamedTemporaryFile(delete=False, suffix=".xlsx").name
+    fname = "نموذج.xlsx"
+    try:
+        if kind in ("invoice_local", "invoice_export"):
+            from sales import invoice_form
+            invoice_form.save_template(out, kind="local" if kind == "invoice_local" else "export")
+            fname = ("نموذج_فاتورة_محلي.xlsx" if kind == "invoice_local" else "نموذج_فاتورة_تصدير.xlsx")
+        elif kind in ("effects", "leaves", "employees"):
+            from sales import hr
+            from openpyxl import Workbook
+            wb = Workbook(); ws = wb.active; ws.title = "البيانات"
+            ws.append(list(hr.import_headers(kind)))
+            try:
+                for row in (hr.import_template_data(kind) or [])[:3]:
+                    ws.append(list(row))
+            except Exception:
+                pass
+            wb.save(out)
+            fname = {"effects": "نموذج_مؤثرات.xlsx", "leaves": "نموذج_إجازات.xlsx", "employees": "نموذج_تسكين_الموظفين.xlsx"}[kind]
+        else:
+            return redirect(url_for("page", key="items"))
+        return send_file(out, as_attachment=True, download_name=fname)
+    except Exception:
+        return redirect(url_for("page", key="items"))
+
+
 @app.route("/import/<kind>", methods=["POST"])
 def do_import(kind):
     u = _user()
@@ -1382,7 +1459,7 @@ def p_export_invoice(a):
     ctx["saved"], ctx["note"] = _flash(a, "تم إصدار فاتورة التصدير وحفظها.")
     ctx["form2"] = dict(title="⚙ إصدار فاتورة تصدير", action=url_for("export_issue"), submit="إصدار الفاتورة", btn="",
                         fields=[dict(name="number", label="رقم إذن التسليم", required=True, w=160)])
-    ctx["import_cfg"] = _imp("invoices_export", "استيراد فواتير تصدير Excel")
+    ctx["import_cfg"] = _imp("invoices_export", "استيراد فواتير تصدير Excel", template=url_for("download_template", kind="invoice_export"))
     return ctx
 
 
@@ -1780,13 +1857,18 @@ def hr_exit_new():
 
 
 def p_hr_certificates(a):
-    ctx = PF.certificates(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم إصدار الشهادة وحفظها.")
-    ctx["form"] = dict(title="➕ إصدار شهادة", action=url_for("hr_cert_new"), submit="إصدار الشهادة",
-                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
-                               dict(name="kind", label="نوع الشهادة", type="select", options=hr.CERT_KINDS, required=True),
-                               dict(name="to_whom", label="إلى جهة", w=200)])
-    return ctx
+    cs = hr.certificates_list() if hasattr(hr, "certificates_list") else []
+    rows = [_tbl([n, r.get("emp_code", r.get("code", "")), r.get("emp_name", r.get("name", "")),
+                  r.get("kind", ""), r.get("to_whom", ""), str(r.get("date", "")),
+                  {"text": "🖨 طباعة", "href": url_for("print_certificate", cid=r["id"])}])
+            for n, r in enumerate(cs, 1)]
+    msg, note = _flash(a, "تم إصدار الشهادة وحفظها.")
+    return dict(heading="الشهادات والمستخرجات", subtitle="الشهادات الصادرة للموظفين.", saved=msg, note=note,
+                form=dict(title="➕ إصدار شهادة", action=url_for("hr_cert_new"), submit="إصدار الشهادة",
+                          fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                                  dict(name="kind", label="نوع الشهادة", type="select", options=hr.CERT_KINDS, required=True),
+                                  dict(name="to_whom", label="إلى جهة", w=200)]),
+                headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة"], rows=rows)
 
 
 @app.route("/p/hr_certificates/new", methods=["POST"])
@@ -1944,7 +2026,7 @@ def p_hr_leave_balances(a):
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="annual", label="الرصيد السنوي", type="number", w=130),
                                dict(name="casual", label="الرصيد العارضة", type="number", w=130)])
-    ctx["import_cfg"] = _imp("leaves", "استيراد إجازات Excel")
+    ctx["import_cfg"] = _imp("leaves", "استيراد إجازات Excel", template=url_for("download_template", kind="leaves"))
     return ctx
 
 
@@ -1991,7 +2073,7 @@ def hr_shift_assign():
 def p_invoices_local(a):
     ctx = PF.invoices_local(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم.")
-    ctx["import_cfg"] = _imp("invoices_local", "استيراد فواتير مبيعات محلي Excel",
+    ctx["import_cfg"] = _imp("invoices_local", "استيراد فواتير مبيعات محلي Excel", template=url_for("download_template", kind="invoice_local"),
                              hint="الفاتورة لازم يكون العميل موجود في دليل العملاء")
     return ctx
 
