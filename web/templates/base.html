@@ -19,8 +19,19 @@
       <details class="grp" {{ 'open' if grp==open_group }}>
         <summary>{{ icon }} {{ grp }}</summary>
         <div class="items">
-          {% for key, label in items %}
-          <a class="item {{ 'active' if key==active }}" href="{{ url_for('page', key=key) }}">{{ label }}</a>
+          {% for it in items %}
+            {% if it[0] == '::sub' %}
+            <details class="grp sub" {{ 'open' if active in it[2]|map(attribute=0)|list }}>
+              <summary style="font-size:13px;opacity:.9">{{ it[1] }}</summary>
+              <div class="items" style="padding-inline-start:10px">
+                {% for k, l in it[2] %}
+                <a class="item {{ 'active' if k==active }}" href="{{ url_for('page', key=k) }}">{{ l }}</a>
+                {% endfor %}
+              </div>
+            </details>
+            {% else %}
+            <a class="item {{ 'active' if it[0]==active }}" href="{{ url_for('page', key=it[0]) }}">{{ it[1] }}</a>
+            {% endif %}
           {% endfor %}
         </div>
       </details>

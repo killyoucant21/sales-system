@@ -35,12 +35,15 @@ LBL = {
     "method": "طريقة الدفع", "notes": "ملاحظات", "due_date": "الاستحقاق", "bank": "البنك", "cheque": "الشيك",
     "deliveries": "إذون التسليم", "permits": "التصاريح", "customers": "العملاء", "invoice": "الفاتورة",
     "paid": "المدفوع", "remain": "المتبقي", "job": "الوظيفة", "shift_name": "الوردية",
+    "deal_type": "نوع التعامل", "wht": "خصم نموذج 41", "items": "عدد الأصناف", "opening": "رصيد افتتاحي",
+    "contact": "مسؤول الاتصال", "activity": "النشاط", "complaint": "الشكوى", "diagnosis": "التشخيص",
+    "serial": "الرقم المسلسل", "item": "الصنف", "out_time": "الخروج", "back_time": "العودة",
 }
 
 _HIDE = {"customer_id", "item_id", "permit_id", "delivery_ids", "invoices", "permits_txt", "customers_txt",
          "channel", "rate", "currency", "total_egp", "agent_code", "reject_reason", "statuses", "exit_at",
          "approved_at", "submitted_at", "approved_by", "channel_name", "sale_type", "before_tax", "trailer",
-         "cancel", "ref"}
+         "cancel", "ref", "supplier_id", "supplier_tax", "wht_rate", "vat_rate"}
 
 
 def _fmt(v):
@@ -556,11 +559,13 @@ FULL_NAV = [
         ("fin_cash_in", "وارد الصندوق"), ("fin_cash_out", "صادر الصندوق"), ("fin_cashbox", "يومية حركة الخزينة"),
         ("fin_checks", "وارد الشيكات (أوراق القبض)"), ("fin_bank", "المقبوضات البنكية"),
         ("fin_statement", "كشف حساب العملاء"), ("fin_withdrawals", "حساب مسحوبات العملاء"),
-        ("fin_credit_cash", "وارد الصندوق - عملاء آجل"), ("sup_register", "سجل الموردين الموحّد"),
-        ("sup_accounts", "دليل وحسابات الموردين"), ("purch_raw", "مشتريات المواد الخام"),
-        ("purch_spare", "مشتريات قطع الغيار"), ("purch_oil", "مشتريات الزيوت والمحروقات"),
-        ("purch_pack", "مشتريات التعبئة والتغليف"), ("purch_monthly", "اليومية الشهرية للمشتريات"),
-        ("form41", "إقرار الخصم (نموذج 41)"), ("manager", "لوحة المدير")]),
+        ("fin_credit_cash", "وارد الصندوق - عملاء آجل"),
+        ("::sub", "يومية المشتريات والموردين", [
+            ("sup_register", "سجل الموردين الموحّد"), ("sup_accounts", "دليل وحسابات الموردين"),
+            ("purch_raw", "مشتريات المواد الخام"), ("purch_spare", "مشتريات قطع الغيار"),
+            ("purch_oil", "مشتريات الزيوت والمحروقات"), ("purch_pack", "مشتريات التعبئة والتغليف"),
+            ("purch_monthly", "اليومية الشهرية للمشتريات"), ("form41", "إقرار الخصم (نموذج 41)")]),
+        ("manager", "لوحة المدير")]),
     ("الشؤون الإدارية", "👥", "#0E7490", [
         ("hr_directory", "دليل شؤون الموظفين"), ("hr_alerts", "لوحة التنبيهات"),
         ("hr_tasqeen", "تحليل التسكين (داش بورد)"), ("hr_cards", "تسجيل كروت الموظفين"),

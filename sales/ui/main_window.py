@@ -290,10 +290,11 @@ NAV = [
     ("الإدارة المالية والحسابات", [("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
                                    ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("كشف حساب العملاء", "report"),
                                    ("حساب مسحوبات العملاء", "users2"), ("وارد الصندوق - عملاء آجل", "coins"),
-                                   ("سجل الموردين الموحّد", "users2"), ("دليل وحسابات الموردين", "report"),
-                                   ("مشتريات المواد الخام", "box"), ("مشتريات قطع الغيار", "settings"),
-                                   ("مشتريات الزيوت والمحروقات", "truck"), ("مشتريات التعبئة والتغليف", "box"),
-                                   ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")]),
+                                   ("::sub", "يومية المشتريات والموردين", "report", [
+                                       ("سجل الموردين الموحّد", "users2"), ("دليل وحسابات الموردين", "report"),
+                                       ("مشتريات المواد الخام", "box"), ("مشتريات قطع الغيار", "settings"),
+                                       ("مشتريات الزيوت والمحروقات", "truck"), ("مشتريات التعبئة والتغليف", "box"),
+                                       ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")])]),
     ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("لوحة التنبيهات", "report"), ("تحليل التسكين (داش بورد)", "report"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
                         ("من بالداخل الآن", "users2"), ("مراسلات الموظفين (QR)", "send"), ("التقرير الشامل", "report"),
                         ("مؤثرات الموظفين", "report"), ("تسجيل المؤثرات والجزاءات", "edit"), ("إحصائيات المؤثرات", "report"),
@@ -446,7 +447,11 @@ class MainWindow(QMainWindow):
         HEAD_ICON = {"المبيعات المحلية": "invoice", "المبيعات النقدية": "cash", "مبيعات التصدير": "globe", "المخازن": "box",
                      "مكتب الأمن": "gate", "الإدارة المالية والحسابات": "coins", "الضرائب": "tax", "الإدارة": "settings", "الشؤون الإدارية": "users2"}
         for head, entries in NAV:
-            shown = [e for e in entries if allowed.get(e[0]) and (len(e) == 2 or e[2].startswith("@") or allowed.get(e[2]))]
+            def _ent_shown(e):
+                if e[0] == "::sub":
+                    return any(_ent_shown(c) for c in e[3])
+                return allowed.get(e[0]) and (len(e) == 2 or e[2].startswith("@") or allowed.get(e[2]))
+            shown = [e for e in entries if _ent_shown(e)]
             if not shown: continue
             box = nl
             if head:
@@ -464,7 +469,7 @@ class MainWindow(QMainWindow):
                 body = QFrame(); body.setObjectName("navbody"); body.setStyleSheet(f"QFrame#navbody{{border-right:2px solid {col}}}"); box = QVBoxLayout(body); box.setContentsMargins(10, 2, 0, 6); box.setSpacing(1)
                 nl.addWidget(body); body.setVisible(False); self.groups[head] = (hb, body)
                 hb.toggled.connect(lambda on, h=head: self.open_group(h, on))
-            for e in shown:
+            def add_item(e, into_box):
                 name, ic = e[0], e[1]; target = e[2] if len(e) > 2 else None
                 b = QPushButton("  " + name); b.setIcon(icon(ic, "#CBD5E1")); b.setIconSize(QSize(17, 17)); b.setLayoutDirection(Qt.RightToLeft)
                 if head:
@@ -472,16 +477,33 @@ class MainWindow(QMainWindow):
                     rgb = ",".join(str(int(col[i:i + 2], 16)) for i in (1, 3, 5))
                     b.setStyleSheet(f"QPushButton#navsub:checked{{background:rgba({rgb},0.30);color:{light};border-right:3px solid {light};font-weight:bold}}"
                                     f"QPushButton#navsub:hover{{background:rgba({rgb},0.15)}}")
-                box.addWidget(b)
+                into_box.addWidget(b)
                 if head: self.page_group[name] = head
                 if target and target.startswith("@"):                 # زرار أمر (مش صفحة)
-                    b.clicked.connect(lambda _=False, t=target: self.command(t)); continue
+                    b.clicked.connect(lambda _=False, t=target: self.command(t)); return
                 b.setCheckable(True); self.group.addButton(b); self.buttons[name] = b
-                if target: aliases.append((name, target)); b.clicked.connect(lambda _=False, n=target, me=name: self.go(n, alias=me)); continue
+                if target: aliases.append((name, target)); b.clicked.connect(lambda _=False, n=target, me=name: self.go(n, alias=me)); return
                 w = classes[name](user); w.setStyleSheet("background:transparent"); self.stack.addWidget(w)
                 if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
                 self.pages[name] = w
                 b.clicked.connect(lambda _=False, n=name: self.go(n))
+
+            for e in shown:
+                if e[0] == "::sub":                                   # قسم فرعي قابل للطي
+                    sub_label, sub_icon, sub_items = e[1], e[2], e[3]
+                    sh = QPushButton("  ‹  " + sub_label); sh.setObjectName("navsubhead"); sh.setCheckable(True); sh.setLayoutDirection(Qt.RightToLeft)
+                    sh.setIcon(icon(sub_icon, light)); sh.setIconSize(QSize(15, 15)); sh.setCursor(Qt.PointingHandCursor)
+                    rgb = ",".join(str(int(col[i:i + 2], 16)) for i in (1, 3, 5))
+                    sh.setStyleSheet(f"QPushButton#navsubhead{{background:rgba({rgb},0.12);border-right:3px solid {light};color:{light};font-weight:bold;text-align:right;padding:6px 8px}}"
+                                     f"QPushButton#navsubhead:hover{{background:rgba({rgb},0.22)}}")
+                    box.addWidget(sh)
+                    sbody = QFrame(); sbox = QVBoxLayout(sbody); sbox.setContentsMargins(12, 2, 0, 4); sbox.setSpacing(1)
+                    box.addWidget(sbody); sbody.setVisible(False)
+                    sh.toggled.connect(lambda on, f=sbody: f.setVisible(on))
+                    for c in sub_items:
+                        if _ent_shown(c): add_item(c, sbox)
+                    continue
+                add_item(e, box)
         nl.addStretch()
         # أسماء قديمة (البحث من الرئيسية وغيره)
         for old_name, new_name in (("العملاء", "الوكلاء محلي (العملاء)"), ("الأصناف", "دليل أصناف المبيعات"), ("الوكلاء والعملاء", "الوكلاء محلي (العملاء)"),

@@ -42,7 +42,7 @@ PAGE = Template("""<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset=
 <aside class="side"><div class="brand"><div class="logo">V</div><div><b>سيراميكا فينيسيا</b><span>نظام إدارة الموارد — ERP (عرض ويب)</span></div></div>
 <nav class="nav"><a class="item" href="#" onclick="return go('home')" style="padding-right:14px">🏠 الرئيسية</a>
 {% for grp,icon,color,items in nav %}<details class="grp"><summary>{{icon}} {{grp}}</summary><div class="items">
-{% for key,label in items %}<a class="item" id="nav-{{key}}" href="#" onclick="return go('{{key}}')">{{label}}</a>{% endfor %}
+{% for it in items %}{% if it[0] == '::sub' %}<details class="grp sub"><summary style="font-size:13px;opacity:.9">{{ it[1] }}</summary><div class="items" style="padding-inline-start:10px">{% for k,l in it[2] %}<a class="item" id="nav-{{k}}" href="#" onclick="return go('{{k}}')">{{l}}</a>{% endfor %}</div></details>{% else %}<a class="item" id="nav-{{it[0]}}" href="#" onclick="return go('{{it[0]}}')">{{it[1]}}</a>{% endif %}{% endfor %}
 </div></details>{% endfor %}</nav>
 <div class="user"><div class="av">م</div><div style="flex:1"><b>محمد حازم نوار</b><br><span style="color:#e9b8c0;font-size:11px">مدير</span></div></div></aside>
 <div class="main"><div class="topbar"><span class="chip">📅 <b>{{ today }}</b></span><span class="chip">🏢 {{ company }}</span>

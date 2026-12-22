@@ -24,8 +24,15 @@ def _ensure_db():
 # ======= القائمة (نفس ترتيب البرنامج) =======
 import pages_full as PF
 NAV = PF.FULL_NAV
-# فهرس المجموعة لكل مفتاح
-_KEY_GROUP = {it[0]: grp for grp, _i, _c, items in NAV for it in items for grp in [grp]}
+# فهرس المجموعة لكل مفتاح (يشمل البنود داخل الأقسام الفرعية)
+_KEY_GROUP = {}
+for grp, _i, _c, items in NAV:
+    for it in items:
+        if it[0] == "::sub":
+            for k, _l in it[2]:
+                _KEY_GROUP[k] = grp
+        else:
+            _KEY_GROUP[it[0]] = grp
 # مفاتيح إنشاء التصاريح (أزرار «جديد» تظهر داخل شاشة القائمة)
 
 
@@ -1009,11 +1016,117 @@ def hr_card_new():
     return redirect(url_for("page", key="hr_cards", saved="ok"))
 
 
+def p_fx_rate(a):
+    ctx = PF.fx_rate(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تحديث سعر صرف الدولار وحفظه.")
+    ctx["form"] = dict(title="➕ تحديث سعر الصرف", action=url_for("fx_set"), submit="حفظ السعر",
+                       fields=[dict(name="rate", label="سعر الدولار (ج.م)", type="number", required=True, w=150)])
+    return ctx
+
+
+@app.route("/p/fx_rate/set", methods=["POST"])
+def fx_set():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import export_sales as xp
+    try:
+        xp.set_rate(float(request.form.get("rate") or 0), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="fx_rate", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="fx_rate", saved="ok"))
+
+
+def p_fin_checks(a):
+    ctx = PF.checks(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الشيك وحفظه.")
+    ctx["form"] = dict(title="➕ تسجيل شيك وارد", action=url_for("check_new"), submit="حفظ الشيك",
+                       fields=[dict(name="code", label="كود العميل", required=True, w=120),
+                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
+                               dict(name="bank", label="البنك", w=150),
+                               dict(name="due_date", label="تاريخ الاستحقاق", type="date", w=150)])
+    return ctx
+
+
+@app.route("/p/fin_checks/new", methods=["POST"])
+def check_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import collections as col
+    m = re.match(r"^\s*(\d+)", (request.form.get("code") or "").strip())
+    cid = int(m.group(1)) if m else None
+    if not cid:
+        return redirect(url_for("page", key="fin_checks", saved="err", msg="اكتب كود العميل."))
+    _dd = request.form.get("due_date") or ""
+    try:
+        due = dt.datetime.strptime(_dd, "%Y-%m-%d").date() if _dd else None
+        col.add_payment(cid, float(request.form.get("amount") or 0), user_name=_uname(u),
+                        method="شيك", bank=request.form.get("bank", ""), due_date=due)
+    except Exception as e:
+        return redirect(url_for("page", key="fin_checks", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="fin_checks", saved="ok"))
+
+
+def p_hr_leave_balances(a):
+    ctx = PF.leave_balances(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تعديل رصيد الإجازات وحفظه.")
+    ctx["form"] = dict(title="➕ تعديل رصيد إجازات", action=url_for("hr_balance_set"), submit="حفظ الرصيد",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="annual", label="الرصيد السنوي", type="number", w=130),
+                               dict(name="casual", label="الرصيد العارضة", type="number", w=130)])
+    return ctx
+
+
+@app.route("/p/hr_leave_balances/set", methods=["POST"])
+def hr_balance_set():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_leave_balances", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        an = request.form.get("annual"); ca = request.form.get("casual")
+        hr.set_balance(eid, annual=float(an) if an else None, casual=float(ca) if ca else None)
+    except Exception as e:
+        return redirect(url_for("page", key="hr_leave_balances", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_leave_balances", saved="ok"))
+
+
+def p_hr_shifts(a):
+    ctx = PF.shifts_list(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تعيين الوردية وحفظها.")
+    ctx["form"] = dict(title="➕ تعيين وردية لموظف", action=url_for("hr_shift_assign"), submit="حفظ الوردية",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="shift", label="الوردية", type="select", options=list(hr.SHIFTS.keys()), required=True)])
+    return ctx
+
+
+@app.route("/p/hr_shifts/assign", methods=["POST"])
+def hr_shift_assign():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_shifts", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        hr.assign_shift(eid, request.form.get("shift") or list(hr.SHIFTS.keys())[0])
+    except Exception as e:
+        return redirect(url_for("page", key="hr_shifts", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_shifts", saved="ok"))
+
+
 PAGES["hr_exits"] = p_hr_exits
 PAGES["hr_certificates"] = p_hr_certificates
 PAGES["hr_clinic"] = p_hr_clinic
 PAGES["hr_it_custody"] = p_hr_it_custody
 PAGES["hr_cards"] = p_hr_cards
+PAGES["fx_rate"] = p_fx_rate
+PAGES["fin_checks"] = p_fin_checks
+PAGES["hr_leave_balances"] = p_hr_leave_balances
+PAGES["hr_shifts"] = p_hr_shifts
 
 
 if __name__ == "__main__":
