@@ -302,7 +302,7 @@ def p_hr_directory(args):
             rows.append(_tbl([n, e.code, e.name, e.form_emp, e.factory, e.job, hr.norm_mobile(e.mobile)]
                              + [cf.read(e).get(d, "") for d in defs]))
         n_all = len(emps)
-    return dict(heading="دليل شؤون الموظفين", subtitle="قاعدة بيانات العاملين — نفس بيانات البرنامج.",
+    return dict(heading="دليل شؤون الموظفين", subtitle="قاعدة بيانات العاملين.",
                 kpis=[(f"{n_all:,}", "إجمالي العاملين (معروض 400)", "#0E7490")],
                 toolbar=[{"type": "text", "name": "q", "label": "بحث بالكود أو الاسم", "value": term}],
                 headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"] + defs, rows=rows)
@@ -601,7 +601,7 @@ def _permits_page(args, channel, title, color, list_key=None):
                                dict(name="do", label="الإجراء", type="select",
                                     options=["إرسال للاعتماد", "اعتماد", "رفض"], required=True),
                                dict(name="reason", label="سبب الرفض (للرفض)", w=200)]) if list_key else None
-    return dict(heading=title, hdr_class="", subtitle="تصاريح البيع — نفس بيانات البرنامج.",
+    return dict(heading=title, hdr_class="", subtitle="تصاريح البيع.",
                 saved=saved or act_msg, note=act_note,
                 new_url=url_for("permit_new", list_key=list_key) if list_key else None,
                 new_label="➕ تصريح جديد", form2=action_form,

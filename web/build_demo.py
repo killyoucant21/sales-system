@@ -28,7 +28,7 @@ SECTION = Template("""
 
 HOME = Template("""
 <section class="page" id="pg-home">
-  <div class="hdr"><h1>مرحباً، محمد حازم نوار 👋</h1><p>{{ company }} — نظام إدارة الموارد المتكامل. نسخة الويب (عرض) — نفس بيانات البرنامج.</p></div>
+  <div class="hdr"><h1>مرحباً، محمد حازم نوار 👋</h1><p>{{ company }} — نظام إدارة الموارد المتكامل. نسخة الويب (عرض).</p></div>
   <div class="kpis">{% for v,l,c in kpis %}<div class="kpi" style="--c:{{c}}"><div class="v" style="color:{{c}}">{{v}}</div><div class="l">{{l}}</div></div>{% endfor %}</div>
   <div class="card"><h2>الأقسام</h2><div class="kpis" style="margin:0">
     {% for grp,icon,color,items in nav %}<a href="#" onclick="return go('{{ items[0][0] }}')" class="kpi" style="--c:{{color}};text-decoration:none"><div class="v" style="font-size:19px">{{icon}} {{grp}}</div><div class="l">{{ items|length }} شاشة</div></a>{% endfor %}
