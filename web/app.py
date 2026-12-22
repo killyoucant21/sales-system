@@ -1312,6 +1312,7 @@ def p_hr_directory_full(a):
                                dict(name="factory", label="المصنع", w=130), dict(name="job", label="الوظيفة", w=140),
                                dict(name="national_id", label="الرقم القومي", w=160),
                                dict(name="mobile", label="الموبايل", w=140),
+                               dict(name="hire_date", label="تاريخ التعيين", type="date", w=150),
                                dict(name="sal_shamel", label="الراتب الشامل", type="number", w=120),
                                dict(name="sal_adaa", label="الأداء", type="number", w=100),
                                dict(name="sal_arbah", label="الأرباح", type="number", w=100),
@@ -1332,9 +1333,12 @@ def employee_new():
     if not (code and name):
         return redirect(url_for("page", key="hr_directory", saved="err", msg="اكتب الكود والاسم."))
     try:
-        eid = hr.save_employee(dict(code=code, name=name, factory=request.form.get("factory", ""),
-                                    job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
-                                    mobile=request.form.get("mobile", "")))
+        _emp_data = dict(code=code, name=name, factory=request.form.get("factory", ""),
+                         job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
+                         mobile=request.form.get("mobile", ""))
+        if (request.form.get("hire_date") or "").strip():
+            _emp_data["hire_date"] = request.form.get("hire_date").strip()
+        eid = hr.save_employee(_emp_data)
         from sales.models import Employee as _Emp
         _apply_cf("employee", _Emp, match={"code": code})
         # المرتب (أول حفظ حر)
