@@ -1,0 +1,285 @@
+"""نسخة الويب من برنامج سيراميكا فينيسيا — Flask، نفس قاعدة البيانات ومنطق الشغل."""
+import os, sys, datetime as dt
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from flask import Flask, render_template, request, redirect, url_for, session, abort
+from sales import db, services as sv, hr, gate_office as gate
+from sales.models import Employee
+from sqlalchemy import select, func
+
+app = Flask(__name__)
+app.secret_key = os.environ.get("VENEZIA_SECRET", "venezia-dev-secret-change-me")
+
+_DB_READY = False
+
+
+def _ensure_db():
+    global _DB_READY
+    if not _DB_READY:
+        url = os.environ.get("VENEZIA_DB")   # مثال: sqlite:////path/app.db أو mssql+...
+        db.init(url)
+        _DB_READY = True
+
+
+# ======= القائمة (نفس ترتيب البرنامج) =======
+NAV = [
+    ("المبيعات المحلية", "📄", "#C62A3E", [("sales_items", "دليل أصناف المبيعات")]),
+    ("المبيعات النقدية", "💵", "#059669", [("cash_permits", "تصاريح مبيعات نقدي")]),
+    ("مبيعات التصدير", "🌐", "#0E7490", [("export_permits", "تصاريح مبيعات التصدير")]),
+    ("المخازن", "📦", "#B45309", [("stock", "أرصدة المخزون")]),
+    ("الإدارة المالية والحسابات", "🏦", "#7C3AED", [("treasury", "يومية حركة الخزينة")]),
+    ("الشؤون الإدارية", "👥", "#0E7490", [
+        ("hr_directory", "دليل شؤون الموظفين"),
+        ("hr_alerts", "لوحة التنبيهات"),
+        ("hr_warnings", "سجل الإنذارات والجزاءات"),
+        ("hr_tasqeen", "تحليل التسكين (داش بورد)"),
+    ]),
+    ("مكتب الأمن", "🛡", "#DC2626", [
+        ("gate_attendance", "بيان دخول الموظفين (حضور)"),
+        ("gate_dispatch", "بيان منصرف مكتب أمن البوابة"),
+        ("gate_export_cars", "سيارات التصدير بالدول (خروج)"),
+    ]),
+    ("الضرائب", "🧾", "#DB2777", [("eta", "الفواتير الإلكترونية")]),
+    ("الإدارة", "⚙", "#6D28D9", [("admin_users", "المستخدمين والصلاحيات")]),
+]
+# فهرس المجموعة لكل مفتاح
+_KEY_GROUP = {it[0]: grp for grp, _i, _c, items in NAV for it in items for grp in [grp]}
+
+
+def _common():
+    now = dt.datetime.now()
+    return dict(nav=NAV, user=_user(), company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
+                today=now.strftime("%Y-%m-%d"), now_time=now.strftime("%I:%M %p"))
+
+
+def _user():
+    uid = session.get("uid")
+    if not uid:
+        return None
+    with db.session() as s:
+        from sales.models import User
+        return s.get(User, uid)
+
+
+def _require(perm=None):
+    u = _user()
+    if not u:
+        return None
+    return u
+
+
+@app.before_request
+def _boot():
+    _ensure_db()
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        u = sv.login(request.form.get("username", ""), request.form.get("password", ""))
+        if u:
+            session["uid"] = u.id
+            return redirect(url_for("home"))
+        return render_template("login.html", error="اسم المستخدم أو كلمة المرور غير صحيحة")
+    return render_template("login.html")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/")
+def home():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    with db.session() as s:
+        n_emp = s.scalar(select(func.count(Employee.id)).where(Employee.status == "active")) or 0
+    try:
+        al = hr.hr_alerts()
+        alerts = sum(al["counts"].values())
+    except Exception:
+        alerts = 0
+    kpis = [(f"{n_emp:,}", "إجمالي العاملين", "#0E7490"),
+            (f"{alerts:,}", "تنبيهات الشؤون الإدارية", "#DC2626"),
+            ("ويب ✓", "نفس قاعدة البيانات", "#166534"),
+            (dt.datetime.now().strftime("%Y-%m-%d"), "تاريخ اليوم", "#7C3AED")]
+    return render_template("home.html", active="home", kpis=kpis, **_common())
+
+
+# ======= موجّه الصفحات =======
+def _tbl(cells, cls=""):
+    out = []
+    for c in cells:
+        if isinstance(c, dict):
+            out.append(c)
+        else:
+            out.append({"text": c})
+    return {"cells": out, "cls": cls}
+
+
+@app.route("/p/<key>")
+def page(key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    fn = PAGES.get(key)
+    ctx = dict(active=key, open_group=_KEY_GROUP.get(key), **_common())
+    if not fn:
+        ctx.update(heading="قيد الإنشاء للويب", subtitle="الشاشة دي بيتم تحويلها للويب حالياً.", headers=["—"], rows=[],
+                   note="الصفحة دي موجودة في برنامج سطح المكتب وجاري تحويلها للويب.")
+        return render_template("table.html", **ctx)
+    data = fn(request.args)
+    ctx.update(data)
+    return render_template("table.html", **ctx)
+
+
+# ---------- شاشات مكتب الأمن ----------
+def p_gate_attendance(args):
+    d = _date(args.get("date"))
+    shift = args.get("shift", "كل الورديات")
+    rows_src = hr.gate_attendance(d, None if shift == "كل الورديات" else shift)
+    rows = []
+    for n, r in enumerate(rows_src, 1):
+        pill = "ok" if r["tier"] == 0 else "bad"
+        rows.append(_tbl([n, r["code"], r["name"], r["sub"], r["dept"], r["shift"],
+                          {"text": r["status"], "pill": pill},
+                          f"AM {r['log_in']}" if r["log_in"] else "—"]))
+    return dict(heading="مكتب الأمن — بيان دخول الموظفين (حضور البوابة)", hdr_class="red",
+                subtitle="الحاضرين فعلياً بالبوابة فقط — بأوقات الدخول وحالة التأخير.",
+                note="يعرض الموظفين الحاضرين بالبوابة فقط لاستبعاد الغائبين وتسهيل عمل الأمن.",
+                kpis=[(len(rows_src), "إجمالي الحاضرين", "#166534"),
+                      (len({r['sub'] or r['dept'] for r in rows_src}), "الأقسام المغطاة", "#0E7490"),
+                      (sum(1 for r in rows_src if r["tier"]), "المتأخرون", "#DC2626")],
+                toolbar=[{"type": "date", "name": "date", "label": "تاريخ الحضور", "value": d.isoformat()},
+                         {"type": "select", "name": "shift", "label": "الوردية", "value": shift,
+                          "options": ["كل الورديات"] + list(hr.SHIFTS.keys())}],
+                headers=["#", "كود", "اسم الموظف", "القسم الفرعي", "المصنع/الإدارة", "الوردية", "حالة التأخير", "وقت الدخول"],
+                rows=rows)
+
+
+def p_gate_dispatch(args):
+    d = _date(args.get("date"))
+    kind_opts = ["الكل (شامل محلي + تصدير + دعاية)", "محلي", "تصدير", "دعاية"]
+    kind_sel = args.get("kind", kind_opts[0])
+    kind = "الكل" if kind_sel.startswith("الكل") else kind_sel
+    data = gate.gate_dispatch(d, kind)
+    rows = []
+    for r in data["rows"]:
+        rows.append(_tbl([r["size"], f"{r['cap']:g}", _m(r["أول"]), _m(r["ثاني"]), _m(r["تجاري"]), _m(r["رابع"]),
+                          {"text": _m(r["total"])}]))
+    tt = data["totals"]
+    rows.append(_tbl(["الإجماليات", "", _m(tt["أول"]), _m(tt["ثاني"]), _m(tt["تجاري"]), _m(tt["رابع"]), _m(tt["total"])], cls="total"))
+    kp = data["kpis"]
+    return dict(heading="بيان منصرف مكتب أمن البوابة", hdr_class="red",
+                subtitle="كميات المنصرف الخارج من بوابة الأمن بالمقاس والسعة والدرجات — بالمتر والكرتونة.",
+                caption=f"عدد البنود: {data['n_items']} مقاس وسعة — إجمالي الكراتين: {data['grand_c']:,.0f}",
+                kpis=[(f"{data['grand_m']:,.2f}", "إجمالي المنصرف (م²)", "#DC2626"),
+                      (f"{kp['محلي']['m']:,.0f} / {kp['محلي']['n']}", "محلي (م² / إذن)", "#2563EB"),
+                      (f"{kp['تصدير']['m']:,.0f} / {kp['تصدير']['n']}", "تصدير (م² / إذن)", "#059669"),
+                      (f"{kp['دعاية']['m']:,.0f} / {kp['دعاية']['n']}", "دعاية (م² / إذن)", "#B45309")],
+                toolbar=[{"type": "date", "name": "date", "label": "تاريخ البيان", "value": d.isoformat()},
+                         {"type": "select", "name": "kind", "label": "نوع المنصرف", "value": kind_sel, "options": kind_opts}],
+                headers=["المقاس", "السعة", "أول", "ثاني", "تجاري", "رابع", "الإجمالي"], rows=rows)
+
+
+def p_gate_export_cars(args):
+    data = gate.export_cars_by_country(None)
+    rows = []
+    for c in data["countries"]:
+        rows.append(_tbl([c["country"], c["cars"], c["permits"], c["out"], c["inside"],
+                          f"{c['meters']:,.2f}", f"{c['cartons']:,.0f}"]))
+    return dict(heading="مكتب الأمن — سيارات التصدير بالدول", hdr_class="red",
+                subtitle="عدد السيارات الخارجة من بوابة الأمن وإجمالي الأمتار والكراتين لكل دولة.",
+                kpis=[(data["n_countries"], "دول التصدير", "#0E7490"),
+                      (data["total_cars"], "إجمالي السيارات", "#2563EB"),
+                      (data["total_out"], "خرجت من البوابة", "#166534"),
+                      (f"{data['total_m']:,.0f} / {data['total_c']:,.0f}", "أمتار / كراتين", "#DC2626")],
+                headers=["الدولة", "عدد السيارات", "تصاريح خروج", "خرجت", "داخل المصنع", "إجمالي الأمتار (م²)", "إجمالي الكراتين"],
+                rows=rows)
+
+
+# ---------- شاشات الشؤون الإدارية ----------
+def p_hr_alerts(args):
+    al = hr.hr_alerts()
+    c = al["counts"]
+    rows = []
+    for r in al["pension"]:
+        rows.append(_tbl([{"text": "قرب المعاش", "pill": "warn"}, r["code"], r["name"], r["dept"], r["factory"],
+                          r.get("pension_age", ""), r["retire_on"]]))
+    for r in al["contracts"]:
+        rows.append(_tbl([{"text": "عقد قرب ينتهي", "pill": "bad" if r.get("expired") else "warn"},
+                          r["code"], r["name"], r["dept"], r["factory"], "", r["end"]]))
+    for r in al["missing_data"]:
+        rows.append(_tbl([{"text": "بيانات ناقصة", "pill": "bad"}, r["code"], r["name"], r["dept"], r["factory"], "", r["gaps"]]))
+    return dict(heading="لوحة تنبيهات الشؤون الإدارية", hdr_class="",
+                subtitle="قرب سن المعاش، عقود قربت تنتهي، بيانات ناقصة، كروت ناقصة، غياب كتير — في مكان واحد.",
+                kpis=[(c["pension"], "قرب المعاش", "#B45309"), (c["missing_data"], "بيانات ناقصة", "#DC2626"),
+                      (c["contracts"], "عقود قربت تنتهي", "#CA8A04"), (c["missing_cards"], "كروت ناقصة", "#7C3AED"),
+                      (c["absence"], "غياب >5", "#B91C1C")],
+                headers=["النوع", "كود", "الاسم", "القسم", "المصنع", "تفاصيل", "ملاحظة"], rows=rows)
+
+
+def p_hr_directory(args):
+    term = (args.get("q") or "").strip()
+    with db.session() as s:
+        q = select(Employee).where(Employee.status == "active")
+        emps = s.scalars(q.order_by(Employee.form_emp, Employee.code).limit(400)).all()
+        rows = []
+        for n, e in enumerate(emps, 1):
+            if term and term not in (e.code or "") and term not in (e.name or ""):
+                continue
+            rows.append(_tbl([n, e.code, e.name, e.form_emp, e.factory, e.job, hr.norm_mobile(e.mobile)]))
+            n_all = len(emps)
+    return dict(heading="دليل شؤون الموظفين", subtitle="قاعدة بيانات العاملين — نفس بيانات البرنامج.",
+                kpis=[(f"{n_all:,}", "إجمالي العاملين (معروض 400)", "#0E7490")],
+                toolbar=[{"type": "text", "name": "q", "label": "بحث بالكود أو الاسم", "value": term}],
+                headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"], rows=rows)
+
+
+def p_hr_warnings(args):
+    ws = hr.warnings_list()
+    rows = [_tbl([n, r["code"], r["name"], r["dept"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"]])
+            for n, r in enumerate(ws, 1)]
+    return dict(heading="سجل الإنذارات والجزاءات", subtitle="الإنذارات الصادرة للموظفين.",
+                headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ"], rows=rows)
+
+
+def p_hr_tasqeen(args):
+    a = hr.tasqeen_analysis()
+    rows = [_tbl([k, f"{v:,}"]) for k, v in [
+        ("إجمالي العاملين", a["total"]), ("عقد", a["aqd"]), ("بدون عقد", a["bedoon"]),
+        ("ذكور", a["males"]), ("إناث", a["females"]), ("عدد الأقسام", a["n_depts"])]]
+    return dict(heading="تحليل التسكين (داش بورد)", subtitle="إجماليات وتوزيعات قاعدة العاملين.",
+                kpis=[(f"{a['total']:,}", "إجمالي العاملين", "#0E7490"), (f"{a['avg_age']:.1f}", "متوسط السن", "#7C3AED"),
+                      (f"{a['avg_svc']:.1f}", "متوسط الخدمة (سنة)", "#059669"), (f"{a['n_depts']:,}", "عدد الأقسام", "#B45309")],
+                headers=["البيان", "القيمة"], rows=rows)
+
+
+def _date(v):
+    try:
+        return dt.date.fromisoformat(v)
+    except Exception:
+        return dt.date.today()
+
+
+def _m(x):
+    return f"{x:,.2f}" if x else ""
+
+
+PAGES = {
+    "gate_attendance": p_gate_attendance,
+    "gate_dispatch": p_gate_dispatch,
+    "gate_export_cars": p_gate_export_cars,
+    "hr_alerts": p_hr_alerts,
+    "hr_directory": p_hr_directory,
+    "hr_warnings": p_hr_warnings,
+    "hr_tasqeen": p_hr_tasqeen,
+}
+
+
+if __name__ == "__main__":
+    _ensure_db()
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)

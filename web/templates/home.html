@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr">
+  <h1>مرحباً، {{ user.full_name or user.username }} 👋</h1>
+  <p>{{ company }} — نظام إدارة الموارد المتكامل. نسخة الويب — نفس بيانات البرنامج بالظبط.</p>
+</div>
+<div class="kpis">
+  {% for v, l, c in kpis %}
+  <div class="kpi" style="--c:{{ c }}"><div class="v" style="color:{{ c }}">{{ v }}</div><div class="l">{{ l }}</div></div>
+  {% endfor %}
+</div>
+<div class="card">
+  <h2>الأقسام</h2>
+  <div class="kpis" style="margin:0">
+    {% for grp, icon, color, items in nav %}
+    <a href="{{ url_for('page', key=items[0][0]) }}" class="kpi" style="--c:{{ color }};text-decoration:none">
+      <div class="v" style="font-size:19px">{{ icon }} {{ grp }}</div>
+      <div class="l">{{ items|length }} شاشة</div>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

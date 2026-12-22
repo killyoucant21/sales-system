@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title or 'سيراميكا فينيسيا' }} — ERP</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">V</div>
+      <div><b>سيراميكا فينيسيا</b><span>نظام إدارة الموارد — ERP</span></div>
+    </div>
+    <nav class="nav">
+      <a class="item {{ 'active' if active=='home' }}" href="{{ url_for('home') }}" style="padding-right:14px">🏠 الرئيسية</a>
+      {% for grp, icon, color, items in nav %}
+      <details class="grp" {{ 'open' if grp==open_group }}>
+        <summary>{{ icon }} {{ grp }}</summary>
+        <div class="items">
+          {% for key, label in items %}
+          <a class="item {{ 'active' if key==active }}" href="{{ url_for('page', key=key) }}">{{ label }}</a>
+          {% endfor %}
+        </div>
+      </details>
+      {% endfor %}
+    </nav>
+    <div class="user">
+      <div class="av">{{ (user.full_name or user.username)[0] }}</div>
+      <div style="flex:1"><b>{{ user.full_name or user.username }}</b><br>
+        <span class="muted" style="color:#e9b8c0">{{ 'مدير' if user.is_admin else 'مستخدم' }}</span></div>
+      <a href="{{ url_for('logout') }}">خروج ⏻</a>
+    </div>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <span class="chip">📅 <b>{{ today }}</b></span>
+      <span class="chip">🕐 <b>{{ now_time }}</b></span>
+      <span class="chip">🏢 {{ company }}</span>
+      <span style="margin-inline-start:auto" class="muted">v1.0 — ويب</span>
+    </div>
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+</body>
+</html>

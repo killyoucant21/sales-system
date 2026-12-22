@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr {{ hdr_class or '' }}">
+  <h1>{{ heading }}</h1>
+  {% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
+</div>
+{% if kpis %}
+<div class="kpis">
+  {% for v, l, c in kpis %}
+  <div class="kpi" style="--c:{{ c }}"><div class="v" style="color:{{ c }}">{{ v }}</div><div class="l">{{ l }}</div></div>
+  {% endfor %}
+</div>
+{% endif %}
+{% if toolbar %}
+<form class="toolbar" method="get">
+  {% for f in toolbar %}
+    {% if f.type=='date' %}<label class="muted">{{ f.label }}:</label><input type="date" name="{{ f.name }}" value="{{ f.value }}">
+    {% elif f.type=='select' %}<label class="muted">{{ f.label }}:</label><select name="{{ f.name }}">
+        {% for o in f.options %}<option value="{{ o }}" {{ 'selected' if o==f.value }}>{{ o }}</option>{% endfor %}</select>
+    {% elif f.type=='text' %}<input type="text" name="{{ f.name }}" value="{{ f.value }}" placeholder="{{ f.label }}">
+    {% endif %}
+  {% endfor %}
+  <button class="btn teal" type="submit">🔎 عرض</button>
+</form>
+{% endif %}
+{% if note %}<div class="card" style="background:#ECFEFF;border-color:#A5F3FC;color:#0E7490;padding:10px 14px">{{ note }}</div>{% endif %}
+<div class="card">
+  {% if caption %}<div class="muted" style="margin-bottom:10px">{{ caption }}</div>{% endif %}
+  <div style="overflow-x:auto">
+  <table class="tbl">
+    <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="{{ row.cls or '' }}">
+        {% for cell in row.cells %}
+          <td>{% if cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      {% if not rows %}<tr><td colspan="{{ headers|length }}" class="muted" style="text-align:center;padding:26px">لا توجد بيانات</td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
