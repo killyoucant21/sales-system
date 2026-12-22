@@ -627,10 +627,16 @@ def p_export_permits(args):
 def p_deliveries(args):
     from sales import cycle
     rows_src = cycle.deliveries_list()
+    def _wa(did):
+        try:
+            link, _ph = cycle.whatsapp_link(did)
+            return {"text": "📱 واتساب", "href": link} if link else {"text": "—"}
+        except Exception:
+            return {"text": "—"}
     rows = [_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""),
                   {"text": r.get("status", ""), "pill": _ST_PILL.get(r.get("status", ""), "")},
                   f"{r.get('boxes', 0):,.0f}", f"{r.get('meters', 0):,.2f}",
-                  {"text": "🖨 طباعة", "href": url_for("print_delivery", did=r["id"])}]) for n, r in enumerate(rows_src, 1)]
+                  {"text": "🖨 طباعة", "href": url_for("print_delivery", did=r["id"])}, _wa(r["id"])]) for n, r in enumerate(rows_src, 1)]
     msg = {"ok": "تم إنشاء إذن التسليم والصرف من المخزن.", "err": None}.get(args.get("saved"))
     note = ("⚠ " + (args.get("msg") or "تعذّر إنشاء الإذن — تأكد إن التصريح معتمد.")) if args.get("saved") == "err" else None
     return dict(heading="إذون تسليم المبيعات", subtitle="إذون التسليم والصرف من المخزن.", saved=msg, note=note,
@@ -640,7 +646,7 @@ def p_deliveries(args):
                                   dict(name="car", label="السيارة", w=140), dict(name="driver", label="السائق", w=140),
                                   dict(name="driver_phone", label="تليفون السائق", w=140)]),
                 kpis=[(len(rows_src), "عدد الإذون", "#C62A3E")],
-                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار", "طباعة"], rows=rows)
+                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار", "طباعة", "واتساب"], rows=rows)
 
 
 @app.route("/p/deliveries/new", methods=["POST"])
@@ -1169,6 +1175,20 @@ def _cf_collect(entity):
     return {f: (request.form.get("cf_" + f) or "").strip() for f in cf.get_defs(entity)}
 
 
+def _wa_phone(phone, name=""):
+    """رابط واتساب جاهز لرقم العميل (مصر: 01xxxxxxxxx → 201…)."""
+    import re as _re, urllib.parse as _up
+    ph = _re.sub(r"\D", "", phone or "")
+    if not ph:
+        return {"text": "—"}
+    if ph.startswith("00"):
+        ph = ph[2:]
+    elif ph.startswith("01") and len(ph) == 11:
+        ph = "2" + ph
+    text = _up.quote(f"السلام عليكم {name}".strip())
+    return {"text": "📱 واتساب", "href": f"https://wa.me/{ph}?text={text}"}
+
+
 def _cf_bulk(entity, model, ids):
     """يرجّع (قائمة الحقول, {id: [قيم الحقول]}) لعرضها كأعمدة في جدول."""
     from sales import custom_fields as cf
@@ -1212,7 +1232,7 @@ def p_customers_local(a):
         for n, c in enumerate(cs, 1):
             ex = cf.read(c)
             rows.append(_tbl([n, c.id, c.name, getattr(c, "phone", "") or "", getattr(c, "governorate", "") or ""]
-                             + [ex.get(f, "") for f in defs]))
+                             + [ex.get(f, "") for f in defs] + [_wa_phone(getattr(c, "phone", ""), c.name)]))
     msg, note = _flash(a, "تم إضافة العميل وحفظه.")
     return dict(heading="الوكلاء محلي (العملاء)", subtitle="عملاء المبيعات المحلية.", saved=msg, note=note,
                 form=dict(title="➕ إضافة عميل", action=url_for("customer_new"), submit="حفظ العميل",
@@ -1227,7 +1247,7 @@ def p_customers_local(a):
                                   dict(name="since", label="عميل منذ سنة", w=110),
                                   dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer")),
                 import_cfg=_imp("customers", "استيراد عملاء Excel"),
-                headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs, rows=rows)
+                headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs + ["واتساب"], rows=rows)
 
 
 @app.route("/p/customers_local/new", methods=["POST"])
