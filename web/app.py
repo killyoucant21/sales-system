@@ -746,10 +746,70 @@ def security_exit_do():
     return redirect(url_for("page", key="security_exit", saved="ok"))
 
 
+def p_sup_register(a):
+    ctx = PF.suppliers_reg(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة المورد وحفظه.")
+    ctx["form"] = dict(title="➕ إضافة مورد", action=url_for("supplier_new"), submit="حفظ المورد",
+                       fields=[dict(name="name", label="اسم المورد", required=True, w=220),
+                               dict(name="phone", label="التليفون", w=140),
+                               dict(name="category", label="النوع", w=140),
+                               dict(name="opening", label="رصيد افتتاحي", type="number", w=130)])
+    return ctx
+
+
+@app.route("/p/sup_register/new", methods=["POST"])
+def supplier_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import suppliers as sup
+    try:
+        sup.save_supplier(dict(name=request.form.get("name", ""), phone=request.form.get("phone", ""),
+                               category=request.form.get("category", ""), opening=request.form.get("opening") or 0))
+    except Exception as e:
+        return redirect(url_for("page", key="sup_register", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="sup_register", saved="ok"))
+
+
+def p_sup_accounts(a):
+    ctx = PF.suppliers_acc(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الدفعة للمورد وحفظها.")
+    ctx["form"] = dict(title="➕ دفع لمورد", action=url_for("supplier_pay"), submit="حفظ الدفعة",
+                       fields=[dict(name="code", label="كود المورد", required=True, w=120),
+                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
+                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "بنك", "شيك"])])
+    return ctx
+
+
+@app.route("/p/sup_accounts/pay", methods=["POST"])
+def supplier_pay():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import suppliers as sup
+    from sales.models import Supplier
+    code = (request.form.get("code") or "").strip()
+    sid = None
+    with db.session() as s:
+        o = s.scalar(select(Supplier).where(Supplier.code == code))
+        sid = o.id if o else None
+    if not sid:
+        return redirect(url_for("page", key="sup_accounts", saved="err", msg="لم يتم العثور على المورد."))
+    try:
+        sup.pay_supplier(sid, float(request.form.get("amount") or 0),
+                         user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
+                         method=request.form.get("method", "نقدي"))
+    except Exception as e:
+        return redirect(url_for("page", key="sup_accounts", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="sup_accounts", saved="ok"))
+
+
 PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement
 PAGES["security_exit"] = p_security_exit
+PAGES["sup_register"] = p_sup_register
+PAGES["sup_accounts"] = p_sup_accounts
 
 
 if __name__ == "__main__":
