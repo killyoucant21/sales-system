@@ -937,10 +937,15 @@ def p_sup_register(a):
     ctx = PF.suppliers_reg(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم إضافة المورد وحفظه.")
     ctx["form"] = dict(title="➕ إضافة مورد", action=url_for("supplier_new"), submit="حفظ المورد",
-                       fields=[dict(name="name", label="اسم المورد", required=True, w=220),
-                               dict(name="phone", label="التليفون", w=140),
-                               dict(name="category", label="النوع", w=140),
-                               dict(name="opening", label="رصيد افتتاحي", type="number", w=130)] + _cf_fields("supplier"))
+                       fields=[dict(name="name", label="اسم المورد الرسمي", required=True, w=220),
+                               dict(name="tax_id", label="الرقم الضريبي", w=140),
+                               dict(name="reg_no", label="السجل التجاري", w=130),
+                               dict(name="category", label="تصنيف التوريد", type="select", options=list(getattr(__import__("sales.suppliers", fromlist=["x"]), "CATEGORIES", ["خام", "قطع غيار", "زيوت", "تعبئة", "خدمات"]))),
+                               dict(name="activity", label="النشاط", w=150),
+                               dict(name="contact", label="مسؤول الاتصال", w=150),
+                               dict(name="phone", label="الهاتف / الموبايل", w=140),
+                               dict(name="governorate", label="المحافظة", w=130),
+                               dict(name="opening", label="رصيد افتتاحي (علينا)", type="number", w=150)] + _cf_fields("supplier"))
     return ctx
 
 
@@ -952,8 +957,11 @@ def supplier_new():
     from sales import suppliers as sup
     from sales.models import Supplier
     try:
-        sup.save_supplier(dict(name=request.form.get("name", ""), phone=request.form.get("phone", ""),
-                               category=request.form.get("category", ""), opening=request.form.get("opening") or 0))
+        sup.save_supplier(dict(name=request.form.get("name", ""), tax_id=request.form.get("tax_id", ""),
+                               reg_no=request.form.get("reg_no", ""), category=request.form.get("category", ""),
+                               activity=request.form.get("activity", ""), contact=request.form.get("contact", ""),
+                               phone=request.form.get("phone", ""), governorate=request.form.get("governorate", ""),
+                               opening=request.form.get("opening") or 0))
         _apply_cf("supplier", Supplier, match={"name": request.form.get("name", "").strip()})
     except Exception as e:
         return redirect(url_for("page", key="sup_register", saved="err", msg=str(e)[:100]))
@@ -1170,9 +1178,15 @@ def p_customers_local(a):
     return dict(heading="الوكلاء محلي (العملاء)", subtitle="عملاء المبيعات المحلية.", saved=msg, note=note,
                 form=dict(title="➕ إضافة عميل", action=url_for("customer_new"), submit="حفظ العميل",
                           fields=[dict(name="name", label="اسم العميل", required=True, w=220),
+                                  dict(name="nickname", label="اسم الشهرة", w=140),
+                                  dict(name="tax_id", label="الرقم الضريبي / القومي", w=160),
+                                  dict(name="receiver_type", label="نوع المستلم (للفاتورة الإلكترونية)", type="select", options=["B", "P", "F"]),
+                                  dict(name="governorate", label="المحافظة", w=120),
+                                  dict(name="address", label="العنوان", w=200),
                                   dict(name="phone", label="التليفون", w=140),
-                                  dict(name="governorate", label="المحافظة", w=140),
-                                  dict(name="credit_limit", label="حد الائتمان", type="number", w=130)] + _cf_fields("customer")),
+                                  dict(name="credit_limit", label="حد الائتمان", type="number", w=130),
+                                  dict(name="since", label="عميل منذ سنة", w=110),
+                                  dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer")),
                 import_cfg=_imp("customers", "استيراد عملاء Excel"),
                 headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs, rows=rows)
 
@@ -1189,8 +1203,14 @@ def customer_new():
     try:
         from sales import custom_fields as cf
         with db.session() as s:
-            s.add(Customer(name=name, phone=request.form.get("phone", "").strip(),
+            s.add(Customer(name=name, nickname=request.form.get("nickname", "").strip(),
+                           tax_id=request.form.get("tax_id", "").strip(),
+                           receiver_type=(request.form.get("receiver_type") or "P").strip(),
+                           phone=request.form.get("phone", "").strip(),
                            governorate=request.form.get("governorate", "").strip(),
+                           address=request.form.get("address", "").strip(),
+                           notes=request.form.get("notes", "").strip(),
+                           since=request.form.get("since", "").strip(),
                            credit_limit=float(request.form.get("credit_limit") or 0), kind="local", active=True,
                            extra=cf.dump(_cf_collect("customer"))))
             s.commit()
@@ -1228,10 +1248,19 @@ def p_items(a):
     ctx["saved"], ctx["note"] = _flash(a, "تم إضافة الصنف وحفظه.")
     ctx["form"] = dict(title="➕ إضافة صنف", action=url_for("item_new"), submit="حفظ الصنف",
                        fields=[dict(name="code", label="كود الصنف", required=True, w=140),
+                               dict(name="gs1", label="باركود GS1", w=150),
                                dict(name="name", label="اسم الصنف", required=True, w=180),
-                               dict(name="size", label="المقاس", w=110), dict(name="sorting", label="الفرز", w=100),
-                               dict(name="mpb", label="م/كرتونة", type="number", w=110),
-                               dict(name="price", label="السعر", type="number", w=110)] + _cf_fields("item"))
+                               dict(name="size", label="المقاس", w=110),
+                               dict(name="category", label="الفئة العامة", w=120),
+                               dict(name="kind", label="النوع (أرضيات/حوائط/ديكور)", w=150),
+                               dict(name="sorting", label="الفرز", w=100),
+                               dict(name="color", label="اللون", w=110),
+                               dict(name="pricing_spec", label="مواصفات التسعير", w=140),
+                               dict(name="tiles_per_box", label="عدد البلاطات بالكرتونة", type="number", w=150),
+                               dict(name="mpb", label="م²/كرتونة", type="number", w=110),
+                               dict(name="price", label="سعر المتر (ج.م)", type="number", w=120),
+                               dict(name="price_usd", label="سعر التصدير للمتر ($)", type="number", w=140),
+                               dict(name="min_stock", label="حد الطلب (م²)", type="number", w=120)] + _cf_fields("item"))
     ctx["import_cfg"] = _imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر")
     return ctx
 
@@ -1250,9 +1279,18 @@ def item_new():
             if s.scalar(select(Item).where(Item.code == code)):
                 return redirect(url_for("page", key="items", saved="err", msg="كود الصنف موجود بالفعل."))
             from sales import custom_fields as _cf
-            s.add(Item(code=code, name=request.form.get("name", "").strip(), size=request.form.get("size", "").strip(),
-                       sorting=request.form.get("sorting", "").strip(),
-                       meters_per_box=float(request.form.get("mpb") or 0), price=float(request.form.get("price") or 0),
+            def _f(k):
+                try:
+                    return float(request.form.get(k) or 0)
+                except ValueError:
+                    return 0.0
+            s.add(Item(code=code, gs1=(request.form.get("gs1") or "").strip(),
+                       name=request.form.get("name", "").strip(), size=request.form.get("size", "").strip(),
+                       category=request.form.get("category", "").strip(), kind=request.form.get("kind", "").strip(),
+                       sorting=sv.canon_sorting(request.form.get("sorting", "").strip()),
+                       color=request.form.get("color", "").strip(), pricing_spec=request.form.get("pricing_spec", "").strip(),
+                       tiles_per_box=_f("tiles_per_box"), meters_per_box=_f("mpb"),
+                       price=_f("price"), price_usd=_f("price_usd"), min_stock=_f("min_stock"),
                        active=True, extra=_cf.dump(_cf_collect("item"))))
             s.commit()
     except Exception as e:
@@ -1324,16 +1362,28 @@ def p_hr_directory_full(a):
     ctx["form"] = dict(title="➕ إضافة موظف", action=url_for("employee_new"), submit="حفظ الموظف",
                        fields=[dict(name="code", label="الكود", required=True, w=110),
                                dict(name="name", label="الاسم", required=True, w=200),
-                               dict(name="factory", label="المصنع", w=130), dict(name="job", label="الوظيفة", w=140),
-                               dict(name="national_id", label="الرقم القومي", w=160),
-                               dict(name="mobile", label="الموبايل", w=140),
+                               dict(name="form_emp", label="القسم / الإدارة", w=150),
+                               dict(name="sub_form_emp", label="القسم الفرعي / المجموعة", w=160),
+                               dict(name="factory", label="المصنع", w=130),
+                               dict(name="job", label="الوظيفة / المسمى", w=140),
                                dict(name="hire_date", label="تاريخ التعيين", type="date", w=150),
+                               dict(name="shift", label="الوردية", type="select", options=["الوردية الأولى", "الوردية الثانية", "الوردية الثالثة"]),
+                               dict(name="contract", label="عقد / بدون", type="select", options=["عقد", "بدون"]),
+                               dict(name="national_id", label="الرقم القومي", w=160),
+                               dict(name="insurance_no", label="الرقم التأميني", w=150),
+                               dict(name="insurance_job", label="الوظيفة بالتأمينات", w=160),
+                               dict(name="education", label="المؤهل الدراسي", w=150),
+                               dict(name="specialty", label="التخصص / الشعبة", w=150),
+                               dict(name="marital", label="الحالة الاجتماعية", type="select", options=["", "أعزب", "متزوج", "مطلق", "أرمل"]),
+                               dict(name="address", label="العنوان / السكن", w=220),
+                               dict(name="box_no", label="رقم البوكس", w=120),
+                               dict(name="mobile", label="رقم الموبايل", w=140),
                                dict(name="sal_shamel", label="الراتب الشامل", type="number", w=120),
                                dict(name="sal_adaa", label="الأداء", type="number", w=100),
                                dict(name="sal_arbah", label="الأرباح", type="number", w=100),
                                dict(name="sal_tamayoz", label="التميز", type="number", w=100),
                                dict(name="sal_taqyeem", label="التقييم", type="number", w=100),
-                               dict(name="sal_shahri", label="الشهري", type="number", w=100)] + _cf_fields("employee"))
+                               dict(name="sal_shahri", label="الشهري (منفصل → الاستحقاقات)", type="number", w=150)] + _cf_fields("employee"))
     ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel", template=url_for("download_template", kind="employees"))
     return ctx
 
@@ -1349,8 +1399,13 @@ def employee_new():
         return redirect(url_for("page", key="hr_directory", saved="err", msg="اكتب الكود والاسم."))
     try:
         _emp_data = dict(code=code, name=name, factory=request.form.get("factory", ""),
+                         form_emp=request.form.get("form_emp", ""), sub_form_emp=request.form.get("sub_form_emp", ""),
                          job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
-                         mobile=request.form.get("mobile", ""))
+                         insurance_no=request.form.get("insurance_no", ""), insurance_job=request.form.get("insurance_job", ""),
+                         education=request.form.get("education", ""), specialty=request.form.get("specialty", ""),
+                         marital=request.form.get("marital", ""), address=request.form.get("address", ""),
+                         box_no=request.form.get("box_no", ""), mobile=request.form.get("mobile", ""),
+                         shift=request.form.get("shift", ""), contract=request.form.get("contract", ""))
         if (request.form.get("hire_date") or "").strip():
             _emp_data["hire_date"] = request.form.get("hire_date").strip()
         eid = hr.save_employee(_emp_data)
