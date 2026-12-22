@@ -65,3 +65,27 @@ table.tbl tr.total td{background:#1E293B;color:#fff;font-weight:bold}
 .login-box input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:9px;font-size:14px;font-family:inherit}
 .login-box .btn{width:100%;margin-top:20px;padding:12px}
 .err{background:#FEE2E2;color:var(--red);border-radius:8px;padding:9px 12px;font-size:13px;margin-top:14px;text-align:center}
+
+/* ===== علامة فينيسيا في الخلفية + حقوق الملكية ===== */
+.content{position:relative}
+.content::before{
+  content:"";
+  position:fixed;
+  top:48%; left:calc(50% + 130px);
+  transform:translate(-50%,-50%);
+  width:min(560px,46vw); height:min(600px,46vw);
+  background:url('/static/venezia_mark.png') center/contain no-repeat;
+  opacity:.05;
+  pointer-events:none; z-index:0;
+}
+.content > *{position:relative; z-index:1}
+.site-footer{
+  position:relative; z-index:1;
+  margin-top:14px; padding:12px 22px;
+  border-top:1px solid #e5d6da;
+  color:#7A1026; font-size:13px;
+  display:flex; gap:10px; align-items:center; justify-content:center;
+  background:rgba(255,255,255,.65); flex-wrap:wrap;
+}
+.site-footer b{color:#7A1026}
+.site-footer .sep{color:#c9a3ab}

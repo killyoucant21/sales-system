@@ -952,6 +952,9 @@ def p_sup_register(a):
                                dict(name="phone", label="الهاتف / الموبايل", w=140),
                                dict(name="governorate", label="المحافظة", w=130),
                                dict(name="opening", label="رصيد افتتاحي (علينا)", type="number", w=150)] + _cf_fields("supplier"))
+    ctx["import_cfg"] = _imp("suppliers", "استيراد موردين Excel/CSV",
+                             template=url_for("blank_template", key="sup_register"),
+                             hint="الأعمدة: اسم المورد، الهاتف، التصنيف، الرقم الضريبي، السجل، النشاط، مسؤول الاتصال، المحافظة، رصيد افتتاحي")
     return ctx
 
 
@@ -1594,9 +1597,81 @@ def setting_set():
 import tempfile as _tempfile
 
 
+def _normalize_upload(path, ext):
+    """بيحوّل CSV (UTF-8/BOM أو Windows-1256) لـ xlsx عشان كل المستوردات تقراه.
+    بيرجّع مسار xlsx جاهز."""
+    if (ext or "").lower() not in (".csv", ".txt", ".tsv"):
+        return path
+    import csv as _csv, openpyxl, tempfile as _tf
+    rows = None
+    for enc in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
+        try:
+            with open(path, "r", encoding=enc, newline="") as fh:
+                sample = fh.read(4096); fh.seek(0)
+                delim = "\t" if (ext.lower() == ".tsv" or "\t" in sample) else ","
+                rows = list(_csv.reader(fh, delimiter=delim))
+            break
+        except (UnicodeDecodeError, Exception):
+            rows = None
+            continue
+    if rows is None:
+        return path
+    wb = openpyxl.Workbook(); ws = wb.active
+    for r in rows:
+        ws.append(r)
+    out = _tf.NamedTemporaryFile(delete=False, suffix=".xlsx"); out.close()
+    wb.save(out.name)
+    return out.name
+
+
+def _import_suppliers(path):
+    """استيراد موردين بسيط: الاسم (إجباري) + الهاتف/التصنيف/الرقم الضريبي/السجل/النشاط/الاتصال/المحافظة/رصيد افتتاحي."""
+    import openpyxl
+    from sales import suppliers as sup
+    wb = openpyxl.load_workbook(path); ws = wb.active
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows:
+        return 0, ["الملف فاضي."]
+    hdr = [str(h or "").strip() for h in rows[0]]
+
+    def col(*names):
+        for nm in names:
+            for i, h in enumerate(hdr):
+                if nm in h:
+                    return i
+        return None
+    ci = dict(name=col("اسم المورد", "الاسم", "اسم"), phone=col("الهاتف", "الموبايل", "التليفون"),
+              category=col("تصنيف", "النوع", "التصنيف"), tax=col("الرقم الضريبي", "ضريبي"),
+              reg=col("السجل"), activity=col("النشاط"), contact=col("مسؤول", "الاتصال"),
+              gov=col("المحافظة"), opening=col("رصيد"))
+    n, errs = 0, []
+    for ri, row in enumerate(rows[1:], 2):
+        def g(k):
+            i = ci.get(k)
+            return str(row[i]).strip() if (i is not None and i < len(row) and row[i] is not None) else ""
+        name = g("name")
+        if not name:
+            continue
+        try:
+            op = 0.0
+            try:
+                op = float(g("opening") or 0)
+            except ValueError:
+                op = 0.0
+            sup.save_supplier(dict(name=name, phone=g("phone"), category=g("category") or "خام",
+                                   tax_id=g("tax"), reg_no=g("reg"), activity=g("activity"),
+                                   contact=g("contact"), governorate=g("gov"), opening=op))
+            n += 1
+        except Exception as e:
+            errs.append(f"صف {ri}: {str(e)[:80]}")
+    return n, errs
+
+
 def _do_import(kind, path, uname):
     """بيرجّع (عدد، أخطاء)"""
     from sales import services as sv, cycle, hr, invoice_import
+    if kind == "suppliers":
+        return _import_suppliers(path)
     if kind == "invoices_local":
         r = invoice_import.import_invoices(path, apply=True, kind="local"); return r.get("new", r.get("created", 0)) or 0, r.get("errors", [])
     if kind == "invoices_export":
@@ -1770,6 +1845,49 @@ def download_template(kind):
         return redirect(url_for("page", key="items"))
 
 
+_ACTION_COLS = {"طباعة", "واتساب", "إجراءات", "خطاب", "#", "طباعه"}
+
+
+@app.route("/template/blank/<key>.xlsx")
+def blank_template(key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    fn = PAGES.get(key)
+    cols, heading = [], key
+    if fn:
+        try:
+            data = fn(request.args)
+            heading = data.get("heading") or key
+            # الأفضل: أعمدة فورم الإضافة (دي اللي الاستيراد بيقراها)
+            form = data.get("form") or {}
+            fields = form.get("fields") if isinstance(form, dict) else None
+            if fields:
+                cols = [f.get("label") or f.get("name") for f in fields]
+            else:
+                cols = [str(h) for h in (data.get("headers") or []) if str(h) not in _ACTION_COLS]
+        except Exception:
+            cols = []
+    if not cols:
+        cols = ["العمود 1", "العمود 2", "العمود 3"]
+    import openpyxl, io
+    from openpyxl.styles import Font, PatternFill, Alignment
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.title = (str(heading)[:28] or "نموذج")
+    ws.sheet_view.rightToLeft = True
+    ws.append(cols)
+    hdr_fill = PatternFill("solid", fgColor="7A1026")
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF"); c.fill = hdr_fill
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        ws.column_dimensions[c.column_letter].width = max(len(str(c.value)) + 4, 14)
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+    fname = "نموذج_فاضي_" + (str(heading)[:30] or key).replace("/", "-") + ".xlsx"
+    return send_file(buf, as_attachment=True, download_name=fname,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @app.route("/export/<key>.xlsx")
 def export_page(key):
     u = _user()
@@ -1832,7 +1950,8 @@ def do_import(kind):
         return redirect(url_for("login"))
     back = {"invoices_local": "invoices_local", "invoices_export": "export_invoice", "items": "items",
             "customers": "customers_local", "prices": "price_edit", "gs1": "items_gs1",
-            "employees": "hr_directory", "effects": "hr_effects", "leaves": "hr_leave_balances"}.get(kind, "items")
+            "employees": "hr_directory", "effects": "hr_effects", "leaves": "hr_leave_balances",
+            "suppliers": "sup_register"}.get(kind, "items")
     from sales import import_guard as ig
     # ١) صلاحية + باسورد الاستيراد متعمل + مش مقفول
     ok, why = ig.can_import(u)
@@ -1850,7 +1969,8 @@ def do_import(kind):
     f.save(tmp.name); tmp.close()
     uname = getattr(u, "full_name", "") or getattr(u, "username", "")
     try:
-        n, errs = _do_import(kind, tmp.name, uname)
+        use_path = _normalize_upload(tmp.name, ext)  # يقبل CSV/TSV (UTF-8 أو Windows) ويحوّله
+        n, errs = _do_import(kind, use_path, uname)
         if errs and not n:
             ig.log(u.username, back, file_name=f.filename, result="فشل", note=str(errs[0])[:200])
             session["import_errors"] = [str(e) for e in errs]
