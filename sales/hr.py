@@ -315,7 +315,7 @@ def find_employees(q, limit=30):
 # ====== المرتب والاستحقاقات (سرّي — الاستحقاقات فقط) ======
 import random as _rnd
 from .models import (EmployeeSalary, SalaryEditLog, SalaryEditPermit, CardSwipe, Station,
-                     ITCustody, ClinicVisit, PostalLetter, Warning)
+                     ITCustody, ClinicVisit, PostalLetter, Warning, Certificate)
 
 
 def get_salary(emp_id):
@@ -1453,6 +1453,142 @@ def warning_letter_html(emp_id, kind, reason, date=None, penalty=""):
 <td style="text-align:center">مدير الشؤون الإدارية<br><br>.............................</td>
 <td style="text-align:center">يعتمد ،، الإدارة<br><br>.............................</td>
 </tr></table></body></html>"""
+
+
+# ====== الشهادات والمستخرجات ======
+CERT_KINDS = ["شهادة خبرة", "إفادة تأمينية", "بيان حالة وظيفية"]
+
+
+def _company_name():
+    try:
+        from . import services as _sv
+        return _sv.get_setting("company_name_ar") or ""
+    except Exception:
+        return ""
+
+
+def _cert_body(e, kind, to_whom):
+    """نص الشهادة حسب نوعها (متملّى من بيانات الموظف)."""
+    name = e.name or ""
+    job = e.job or "—"
+    dept = e.form_emp or "—"
+    hire = e.hire_date.strftime("%Y-%m-%d") if e.hire_date else "—"
+    svc = service_years(e.hire_date)
+    svc_t = f"{svc} سنة" if svc else "—"
+    nid = e.national_id or "—"
+    ins = e.insurance_no or "—"
+    status = {"active": "على رأس العمل", "suspended_temp": "موقوف مؤقتًا",
+              "suspended_final": "انتهت خدمته"}.get(e.status, "على رأس العمل")
+    jh = to_whom or "لمن يهمه الأمر"
+    if kind == "شهادة خبرة":
+        return (f"تشهد إدارة الشؤون الإدارية والموارد البشرية بأن السيد / <b>{name}</b> "
+                f"يعمل لدينا منذ <b>{hire}</b> ويشغل وظيفة <b>{job}</b> بقسم <b>{dept}</b>، "
+                f"وقد أمضى في خدمة الشركة مدة قدرها <b>{svc_t}</b> حتى تاريخه، وكان خلالها حسن السير والسلوك. "
+                f"وقد أُعطيت له هذه الشهادة بناءً على طلبه لتقديمها إلى <b>{jh}</b> دون أدنى مسؤولية على الشركة.")
+    if kind == "إفادة تأمينية":
+        return (f"تفيد إدارة الشؤون الإدارية والموارد البشرية بأن السيد / <b>{name}</b> "
+                f"الرقم القومي <b>{nid}</b> والرقم التأميني <b>{ins}</b>، "
+                f"مؤمَّن عليه لدى الشركة اعتبارًا من تاريخ تعيينه <b>{hire}</b> وما زال مستمرًا في عمله حتى تاريخه. "
+                f"وقد أُعطيت له هذه الإفادة بناءً على طلبه لتقديمها إلى <b>{jh}</b>.")
+    # بيان حالة وظيفية
+    return (f"بيان بحالة السيد / <b>{name}</b> الوظيفية لدى الشركة كالتالي:"
+            f"<ul style='line-height:2'>"
+            f"<li>الكود الوظيفي: <b>{e.code}</b></li>"
+            f"<li>القسم / الإدارة: <b>{dept}</b></li>"
+            f"<li>الوظيفة: <b>{job}</b></li>"
+            f"<li>تاريخ التعيين: <b>{hire}</b></li>"
+            f"<li>مدة الخدمة: <b>{svc_t}</b></li>"
+            f"<li>الحالة الوظيفية: <b>{status}</b></li>"
+            f"<li>الرقم القومي: <b>{nid}</b> — الرقم التأميني: <b>{ins}</b></li>"
+            f"</ul>وقد أُعطي هذا البيان بناءً على طلبه لتقديمه إلى <b>{jh}</b>.")
+
+
+def certificate_html(emp_id, kind, to_whom="", date=None):
+    """شهادة جاهزة للطباعة/PDF — متملّاة من بيانات الموظف."""
+    date = date or dt.date.today()
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+    company = _company_name()
+    body = _cert_body(e, kind, to_whom) if e else ""
+    return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:13pt;line-height:2;padding:16px 28px">
+<div style="text-align:center"><b style="font-size:17pt">{company}</b><br>
+<span style="color:#555">إدارة الشؤون الإدارية والموارد البشرية</span></div>
+<h2 style="text-align:center;color:#0E7490;margin:22px 0;border:2px solid #0E7490;border-radius:8px;padding:10px">{kind}</h2>
+<p style="text-align:left;color:#555">التاريخ: {date.strftime('%Y-%m-%d')}</p>
+<p>{body}</p>
+<br><br>
+<table width="100%" style="margin-top:36px"><tr>
+<td style="text-align:center">مدير الشؤون الإدارية<br><br>.............................</td>
+<td style="text-align:center">يعتمد ،، الإدارة<br><br>.............................</td>
+<td style="text-align:center">خاتم الشركة<br><br>.............................</td>
+</tr></table></body></html>"""
+
+
+def certificate_docx(path, emp_id, kind, to_whom="", date=None):
+    """تصدير الشهادة كملف Word قابل للتعديل."""
+    import re
+    from docx import Document
+    from docx.shared import Pt
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    date = date or dt.date.today()
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+    doc = Document()
+    try:
+        doc.sections[0].right_to_left = True
+    except Exception:
+        pass
+    h = doc.add_paragraph(); h.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    r = h.add_run(_company_name()); r.bold = True; r.font.size = Pt(18)
+    sub = doc.add_paragraph("إدارة الشؤون الإدارية والموارد البشرية"); sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    t = doc.add_paragraph(); t.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    tr = t.add_run(kind); tr.bold = True; tr.font.size = Pt(15)
+    dp = doc.add_paragraph(f"التاريخ: {date.strftime('%Y-%m-%d')}"); dp.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    plain = re.sub(r"<[^>]+>", "", (_cert_body(e, kind, to_whom) if e else "").replace("</li>", "\n").replace("<li>", "• "))
+    for line in [x for x in plain.split("\n") if x.strip()]:
+        p = doc.add_paragraph(line.strip()); p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        for run in p.runs:
+            run.font.size = Pt(13)
+    doc.add_paragraph("\n\n")
+    sig = doc.add_paragraph("مدير الشؤون الإدارية              يعتمد ،، الإدارة              خاتم الشركة")
+    sig.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    doc.save(path)
+    return path
+
+
+def save_certificate(emp_id, kind, to_whom="", date=None, user=""):
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+        if not e:
+            raise ValueError("الموظف غير موجود")
+        c = Certificate(employee_id=emp_id, emp_code=e.code, emp_name=e.name, dept=e.form_emp,
+                        kind=kind, to_whom=to_whom, date=date or dt.date.today(), by_user=user)
+        s.add(c); s.commit()
+        try:
+            log_action("إصدار شهادة", f"{e.code} - {e.name}", f"{kind} — إلى: {to_whom}")
+        except Exception:
+            pass
+        return c.id
+
+
+def certificates_list(emp_id=None, kind=None, limit=500):
+    with db.session() as s:
+        q = select(Certificate)
+        if emp_id:
+            q = q.where(Certificate.employee_id == emp_id)
+        if kind and kind != "الكل":
+            q = q.where(Certificate.kind == kind)
+        return [{"id": c.id, "emp_id": c.employee_id, "code": c.emp_code, "name": c.emp_name,
+                 "dept": c.dept, "kind": c.kind, "to_whom": c.to_whom,
+                 "date": c.date.strftime("%Y-%m-%d") if c.date else "", "by_user": c.by_user}
+                for c in s.scalars(q.order_by(Certificate.date.desc(), Certificate.id.desc()).limit(limit)).all()]
+
+
+def delete_certificate(cid):
+    with db.session() as s:
+        c = s.get(Certificate, cid)
+        if c:
+            s.delete(c); s.commit()
 
 
 # ====== مراسلات البريد (QR) ======

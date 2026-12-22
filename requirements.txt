@@ -14,3 +14,4 @@ pdfplumber
 python-bidi
 hijridate
 qrcode>=7.4
+python-docx>=1.1

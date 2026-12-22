@@ -2582,6 +2582,100 @@ class WarningDialog(QDialog):
         self.accept()
 
 
+class CertificatesPage(QWidget):
+    TITLE = "الشهادات والمستخرجات"
+    SUB = "إصدار شهادة خبرة / إفادة تأمينية / بيان حالة — متملّاة تلقائيًا من بيانات الموظف، طباعة أو PDF أو Word، مع سجل بكل ما صدر."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user; self.emp_id = None
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("الشهادات والمستخرجات", self.SUB, color=COLOR))
+        box, bl = theme.card()
+        self.picker = EmployeePicker(on_pick=self._pick, placeholder="كود أو اسم الموظف…"); bl.addWidget(self.picker)
+        self.who = QLabel("لم يتم اختيار موظف"); self.who.setStyleSheet("background:#F1F5F9;border-radius:6px;padding:8px;font-weight:bold")
+        bl.addWidget(self.who)
+        f = QFormLayout()
+        self.kind = cw.combo(hr.CERT_KINDS, first=None); f.addRow("نوع الشهادة", self.kind)
+        self.to_whom = QLineEdit(); self.to_whom.setPlaceholderText("الجهة الموجّه إليها (اختياري) — مثلاً: البنك الأهلي / لمن يهمه الأمر")
+        f.addRow("الجهة", self.to_whom)
+        bl.addLayout(f)
+        ab = QHBoxLayout()
+        ab.addWidget(theme.btn("🖨 طباعة / PDF", "primary", self.print_cert))
+        ab.addWidget(theme.btn("⤓ تصدير Word", "", self.export_word))
+        ab.addWidget(theme.btn("💾 حفظ في السجل", "green", self.save_log))
+        ab.addStretch(); bl.addLayout(ab)
+        v.addWidget(box)
+        hd = QHBoxLayout(); hd.addWidget(theme.h2("سجل الشهادات الصادرة")); hd.addStretch()
+        hd.addWidget(QLabel("النوع:"))
+        self.fk = cw.combo(["الكل"] + hr.CERT_KINDS, first=None); self.fk.currentIndexChanged.connect(self.reload); hd.addWidget(self.fk)
+        hd.addWidget(theme.btn("🗑 حذف", "danger", self.delete_sel))
+        hd.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل_الشهادات")))
+        v.addLayout(hd)
+        self.t = cw.table(["#", "كود", "اسم الموظف", "القسم", "نوع الشهادة", "الجهة", "التاريخ", "المستخدم"],
+                          (44, 90, 200, 150, 150, 180, 100, 90), multi=False)
+        v.addWidget(self.t, 1)
+        self.reload()
+
+    def _pick(self, eid):
+        self.emp_id = eid
+        b = hr.employee_brief(eid)
+        self.who.setText(f"{b['name']}  —  كود {b['code']}")
+
+    def _need(self):
+        if not self.emp_id:
+            theme.info(self, "اختار موظف الأول."); return False
+        return True
+
+    def print_cert(self):
+        if not self._need():
+            return
+        html = hr.certificate_html(self.emp_id, self.kind.currentText(), self.to_whom.text().strip())
+        tt.print_html(self, self.kind.currentText(), html, landscape=False)
+
+    def export_word(self):
+        if not self._need():
+            return
+        b = hr.employee_brief(self.emp_id); kind = self.kind.currentText()
+        name = f"{kind}_{b['name']}.docx".replace(" ", "_")
+        p, _flt = QFileDialog.getSaveFileName(self, "تصدير Word", name, "Word (*.docx)")
+        if not p:
+            return
+        if not p.lower().endswith(".docx"):
+            p += ".docx"
+        try:
+            hr.certificate_docx(p, self.emp_id, kind, self.to_whom.text().strip())
+            theme.info(self, f"اتحفظت الشهادة Word في:\n{p}", "تم")
+        except Exception as ex:
+            theme.warn(self, f"تعذّر إنشاء ملف Word:\n{ex}")
+
+    def save_log(self):
+        if not self._need():
+            return
+        hr.save_certificate(self.emp_id, self.kind.currentText(), self.to_whom.text().strip(),
+                            user=getattr(self.user, "username", ""))
+        theme.info(self, "اتسجّلت الشهادة في السجل.", "تم"); self.reload()
+
+    def reload(self):
+        kind = self.fk.currentText()
+        self.rows = hr.certificates_list(kind=kind)
+        self.t.setRowCount(0)
+        for n, r in enumerate(self.rows, 1):
+            i = self.t.rowCount(); self.t.insertRow(i)
+            for c, val in enumerate([n, r["code"], r["name"], r["dept"], r["kind"], r["to_whom"], r["date"], r["by_user"]]):
+                self.t.setItem(i, c, _cell(str(val)))
+
+    def delete_sel(self):
+        i = self.t.currentRow()
+        if not (0 <= i < len(self.rows)):
+            theme.info(self, "اختار شهادة من السجل الأول."); return
+        r = self.rows[i]
+        if theme.ask(self, f"حذف «{r['kind']}» الخاصة بـ {r['name']} من السجل؟"):
+            hr.delete_certificate(r["id"]); self.reload()
+
+    def refresh(self):
+        self.reload()
+
+
 class WarningsPage(QWidget):
     TITLE = "سجل الإنذارات والجزاءات"
     SUB = "إصدار وتسجيل الإنذارات (لفت نظر/أول/ثانٍ/ثالث/نهائي)، وطباعة خطاب الإنذار الجاهز، ومتابعة سجل كل موظف."

@@ -702,6 +702,21 @@ class Warning(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
 
 
+class Certificate(Base):
+    """سجل الشهادات والمستخرجات (خبرة / إفادة تأمينية / بيان حالة…)."""
+    __tablename__ = "certificates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
+    emp_code: Mapped[str] = mapped_column(String(20), default="")
+    emp_name: Mapped[str] = mapped_column(String(160), default="")
+    dept: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(40), default="شهادة خبرة", index=True)
+    to_whom: Mapped[str] = mapped_column(String(160), default="")   # الجهة الموجّه إليها
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    by_user: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+
+
 class CardSwipe(Base):
     """ضربة كارت من محطة حضور (USB) — تتسجّل في القاعدة المشتركة."""
     __tablename__ = "card_swipes"
