@@ -38,12 +38,19 @@ LBL = {
     "deal_type": "نوع التعامل", "wht": "خصم نموذج 41", "items": "عدد الأصناف", "opening": "رصيد افتتاحي",
     "contact": "مسؤول الاتصال", "activity": "النشاط", "complaint": "الشكوى", "diagnosis": "التشخيص",
     "serial": "الرقم المسلسل", "item": "الصنف", "out_time": "الخروج", "back_time": "العودة",
+    "action": "الإجراء", "target": "الهدف", "detail": "التفاصيل", "nickname": "الاسم المختصر",
+    "cc": "الكود", "city": "المدينة", "tax_id": "الرقم الضريبي", "active": "نشط", "sizes": "المقاسات",
+    "spec": "المواصفة", "label": "البيان", "first": "أول", "second": "ثاني", "party": "الطرف",
+    "source": "المصدر", "due": "الاستحقاق", "days": "أيام", "change": "التغيّر", "month": "الشهر",
+    "out": "الخروج", "back": "العودة", "treatment": "العلاج", "rest": "أيام الراحة", "given": "تاريخ التسليم",
+    "returned": "تاريخ الإرجاع", "card": "كود الكارت", "station": "المحطة", "to": "إلى", "gov": "المحافظة",
+    "gov_no": "كود المحافظة", "reg_no": "رقم السجل", "by_user": "بواسطة", "qr": "QR", "address": "العنوان",
 }
 
 _HIDE = {"customer_id", "item_id", "permit_id", "delivery_ids", "invoices", "permits_txt", "customers_txt",
          "channel", "rate", "currency", "total_egp", "agent_code", "reject_reason", "statuses", "exit_at",
          "approved_at", "submitted_at", "approved_by", "channel_name", "sale_type", "before_tax", "trailer",
-         "cancel", "ref", "supplier_id", "supplier_tax", "wht_rate", "vat_rate"}
+         "cancel", "ref", "supplier_id", "supplier_tax", "wht_rate", "vat_rate", "emp_id"}
 
 
 def _fmt(v):

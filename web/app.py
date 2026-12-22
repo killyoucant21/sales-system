@@ -1284,7 +1284,9 @@ def letter_new():
 def p_hr_kiosk(a):
     ctx = PF.kiosk(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل تمرير الكارت.")
-    ctx["form"] = dict(title="➕ تمرير كارت (حضور/انصراف)", action=url_for("kiosk_swipe"), submit="تسجيل",
+    ctx["new_url"] = url_for("kiosk_screen")
+    ctx["new_label"] = "🖥 افتح شاشة المحطة للموظفين (ملء الشاشة)"
+    ctx["form"] = dict(title="➕ تمرير كارت يدوي (حضور/انصراف)", action=url_for("kiosk_swipe"), submit="تسجيل",
                        fields=[dict(name="card_code", label="كود الكارت", required=True, w=160),
                                dict(name="kind", label="النوع", type="select", options=["حضور", "انصراف"])])
     return ctx
@@ -1474,6 +1476,36 @@ def print_badge(code):
     return render_template("print_badge.html", e=emp, qr=qr,
                            company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
                            back=url_for("page", key="hr_sheets"))
+
+
+@app.route("/kiosk")
+def kiosk_screen():
+    if not _user():
+        return redirect(url_for("login"))
+    return render_template("kiosk.html", company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
+                           back=url_for("page", key="hr_kiosk"))
+
+
+@app.route("/kiosk/swipe", methods=["POST"])
+def kiosk_swipe_api():
+    if not _user():
+        return {"ok": False, "msg": "انتهت الجلسة"}, 401
+    cc = (request.form.get("card_code") or "").strip()
+    kind = request.form.get("kind", "حضور")
+    if not cc:
+        return {"ok": False, "msg": "مفيش كود كارت"}
+    try:
+        emp = hr.swipe_card(cc, station="محطة البوابة", kind=kind)
+        if not emp:
+            return {"ok": False, "msg": "الكارت ده مش مربوط بأي موظف", "card": cc}
+        counts = hr.cycle_counts(emp["id"]) if hasattr(hr, "cycle_counts") else {}
+        return {"ok": True, "name": emp.get("name", ""), "code": emp.get("code", ""),
+                "dept": emp.get("dept", ""), "factory": emp.get("factory", ""), "shift": emp.get("shift", ""),
+                "kind": kind,
+                "present": counts.get("present", 0), "absent": counts.get("absent", 0),
+                "late_days": counts.get("late_days", 0), "late_minutes": counts.get("late_minutes", 0)}
+    except Exception as e:
+        return {"ok": False, "msg": str(e)[:120]}
 
 
 def p_hr_checkout(a):

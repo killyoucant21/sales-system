@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>محطة الحضور — {{ company }}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:linear-gradient(160deg,#0E7490,#083344);color:#fff;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+  .exit{position:fixed;top:12px;left:16px;color:#bae6fd;text-decoration:none;font-size:14px;opacity:.6}
+  .co{position:fixed;top:14px;right:20px;font-size:17px;font-weight:bold;color:#e0f2fe}
+  h1{font-size:30px;margin-bottom:6px}
+  .hint{color:#bae6fd;font-size:18px;margin-bottom:26px}
+  .swipe{font-size:46px;letter-spacing:4px;text-align:center;padding:20px 30px;border:3px dashed #38bdf8;border-radius:16px;
+         background:rgba(255,255,255,.06);color:#fff;width:440px;max-width:90vw;outline:none}
+  .card{margin-top:30px;background:#fff;color:#0f172a;border-radius:20px;padding:30px 46px;min-width:460px;max-width:92vw;
+        text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35);display:none;animation:pop .25s ease}
+  @keyframes pop{from{transform:scale(.9);opacity:0}to{transform:scale(1);opacity:1}}
+  .card.ok{border-top:10px solid #059669}.card.bad{border-top:10px solid #DC2626}
+  .nm{font-size:34px;font-weight:bold;margin-bottom:4px}
+  .meta{color:#475569;font-size:17px;margin-bottom:4px}
+  .stat{color:#fff;font-size:22px;font-weight:bold;padding:8px 10px;border-radius:12px;margin-top:14px;display:inline-block}
+  .counts{display:flex;gap:14px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+  .cnt{background:#f1f5f9;border-radius:14px;padding:14px 20px;min-width:92px}
+  .cnt .v{font-size:28px;font-weight:bold}.cnt .l{font-size:13px;color:#64748b}
+  .err{font-size:26px;font-weight:bold;color:#DC2626}
+  .clock{position:fixed;bottom:16px;font-size:16px;color:#bae6fd}
+  .mode{margin-bottom:18px}
+  .mode button{background:rgba(255,255,255,.12);color:#e0f2fe;border:2px solid transparent;border-radius:10px;
+                padding:8px 22px;font-size:17px;cursor:pointer;margin:0 4px}
+  .mode button.on{background:#38bdf8;color:#083344;font-weight:bold;border-color:#fff}
+</style>
+</head>
+<body>
+<a class="exit" href="{{ back }}">خروج</a>
+<div class="co">{{ company }}</div>
+<h1>محطة الحضور والانصراف</h1>
+<div class="hint">مرّر الكارت على القارئ أو اكتب الكود واضغط Enter</div>
+<div class="mode">
+  <button id="m-in" class="on" onclick="setMode('حضور')">حضور</button>
+  <button id="m-out" onclick="setMode('انصراف')">انصراف</button>
+</div>
+<input id="swipe" class="swipe" autocomplete="off" placeholder="●●●●●" autofocus>
+<div id="card" class="card"></div>
+<div class="clock" id="clock"></div>
+<script>
+let mode='حضور', timer=null;
+const inp=document.getElementById('swipe'), card=document.getElementById('card');
+function setMode(m){mode=m;
+  document.getElementById('m-in').classList.toggle('on',m==='حضور');
+  document.getElementById('m-out').classList.toggle('on',m==='انصراف');
+  inp.focus();}
+function focusKeep(){setTimeout(()=>inp.focus(),30);}
+document.addEventListener('click',focusKeep);
+inp.addEventListener('blur',focusKeep);
+inp.addEventListener('keydown',function(e){
+  if(e.key==='Enter'){e.preventDefault();const code=inp.value.trim();inp.value='';if(code)submit(code);}
+});
+function submit(code){
+  const fd=new URLSearchParams();fd.append('card_code',code);fd.append('kind',mode);
+  fetch('/kiosk/swipe',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:fd})
+   .then(r=>r.json()).then(show).catch(()=>show({ok:false,msg:'خطأ في الاتصال'}));
+}
+function show(d){
+  clearTimeout(timer);
+  if(d.ok){
+    const col = d.kind==='انصراف' ? '#B45309' : '#059669';
+    card.className='card ok';
+    card.innerHTML=`<div class="nm">${d.name}</div>
+      <div class="meta">كود: ${d.code} — ${d.dept||''} ${d.factory||''}</div>
+      <div class="meta">الوردية: ${d.shift||'—'}</div>
+      <div class="stat" style="background:${col}">✓ تم تسجيل ${d.kind}</div>
+      <div class="counts">
+        <div class="cnt"><div class="v" style="color:#059669">${d.present}</div><div class="l">أيام حضور</div></div>
+        <div class="cnt"><div class="v" style="color:#DC2626">${d.absent}</div><div class="l">أيام غياب</div></div>
+        <div class="cnt"><div class="v" style="color:#B45309">${d.late_days}</div><div class="l">أيام تأخير</div></div>
+        <div class="cnt"><div class="v" style="color:#B45309">${d.late_minutes}</div><div class="l">دقائق تأخير</div></div>
+      </div>`;
+  } else {
+    card.className='card bad';
+    card.innerHTML=`<div class="err">✕ ${d.msg||'كارت غير معروف'}</div>`+(d.card?`<div class="meta">${d.card}</div>`:'');
+  }
+  card.style.display='block';
+  timer=setTimeout(()=>{card.style.display='none';},6000);
+  focusKeep();
+}
+function tick(){const n=new Date();document.getElementById('clock').textContent=n.toLocaleString('ar-EG');}
+setInterval(tick,1000);tick();
+</script>
+</body>
+</html>
