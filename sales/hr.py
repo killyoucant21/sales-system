@@ -1103,6 +1103,29 @@ def effects_matrix(year, month, factory=None, limit=600):
         return list(by_emp.values())[:limit]
 
 
+def absence_report(year, month, min_days=5, factory=None):
+    """كشف الغياب في الدورة: كل موظف وعدد أيام غيابه، الأكثر غياباً أولاً.
+    over=True لمن تعدّى min_days (للإنذار الأول). يحسب كل أنواع الغياب."""
+    start, end = cycle_bounds(year, month)
+    ABSENT = ("غياب",)
+    with db.session() as s:
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.date >= start, EmployeeEffect.date <= end, EmployeeEffect.effect.in_(ABSENT))
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        by_emp = {}
+        for l, e in s.execute(q).all():
+            d = by_emp.setdefault(e.id, {"code": e.code, "name": e.name, "dept": e.form_emp,
+                                         "factory": e.factory, "mobile": e.mobile, "absences": 0, "days": []})
+            d["absences"] += 1
+            d["days"].append(l.date.strftime("%Y-%m-%d"))
+    rows = sorted(by_emp.values(), key=lambda r: -r["absences"])
+    for r in rows:
+        r["over"] = r["absences"] > min_days
+        r["days_text"] = "، ".join(sorted(r["days"]))
+    return rows
+
+
 # ====== مراسلات البريد (QR) ======
 def save_letter(to_name, governorate="", gov_no="", address="", phone=""):
     with db.session() as s:

@@ -4,11 +4,12 @@
 from __future__ import annotations
 import datetime as dt, os, shutil
 from PySide6.QtCore import Qt, QDate, QTime
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor, QPixmap, QPen
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox,
                                QTableWidgetItem, QFileDialog, QDialog, QFormLayout, QDoubleSpinBox,
                                QDateEdit, QSpinBox, QTabWidget, QGroupBox, QTextEdit, QCompleter,
-                               QAbstractItemView, QFrame, QTimeEdit, QGridLayout, QCheckBox)
+                               QAbstractItemView, QFrame, QTimeEdit, QGridLayout, QCheckBox,
+                               QStyledItemDelegate, QStyle)
 from . import theme
 from . import cycle_widgets as cw
 from . import table_tools as tt
@@ -25,6 +26,53 @@ EFFECT_COLOR = {"حضور": theme.GREEN, "غياب": "#DC2626", "راحة": "#64
                 "بدون أجر": "#334155", "مأمورية": "#2563EB", "عيادة": "#9333EA", "بدل راحة": "#B45309",
                 "بدل إصابي": "#BE185D", "غير مكلف": "#475569", "يوم مجموعة الأجر": "#0891B2",
                 "نصف يوم بدون أجر": "#1E293B", "لا تغيير": "#94A3B8"}
+
+# خلفيات ملوّنة خفيفة لكل مؤثر (عشان يبان بسرعة في الجدول)
+EFFECT_BG = {"حضور": "#DCFCE7", "غياب": "#FEE2E2", "راحة": "#F1F5F9", "يوم سنوي": "#FEF9C3",
+             "نصف يوم سنوي": "#FEF9C3", "عارضة": "#CFFAFE", "مرضى": "#EDE9FE", "إصابة": "#FCE7F3",
+             "بدون أجر": "#E2E8F0", "نصف يوم بدون أجر": "#E2E8F0", "مأمورية": "#DBEAFE",
+             "عيادة": "#F3E8FF", "بدل راحة": "#FEF3C7", "بدل إصابي": "#FCE7F3",
+             "غير مكلف": "#E5E7EB", "يوم مجموعة الأجر": "#CFFAFE"}
+
+
+def _paint_effect(cell, effect):
+    """يلوّن خلية المؤثر: نص + خلفية حسب النوع."""
+    if not effect or effect == "—":
+        return cell
+    cell.setForeground(QColor(EFFECT_COLOR.get(effect, "#334155")))
+    bg = EFFECT_BG.get(effect)
+    if bg:
+        cell.setBackground(QColor(bg))
+    if effect == "غياب":
+        f = cell.font(); f.setBold(True); cell.setFont(f)
+    return cell
+
+
+class BgCellDelegate(QStyledItemDelegate):
+    """يرسم خلفية الخلية الملوّنة — لازم لأن QSS بيتخطّى setBackground العادي."""
+    @staticmethod
+    def _col(v, default):
+        if v is None:
+            return QColor(default)
+        c = v.color() if hasattr(v, "color") else QColor(v)   # QBrush → color
+        return c if c.isValid() else QColor(default)
+
+    def paint(self, painter, option, index):
+        bg = index.data(Qt.BackgroundRole)
+        if bg is not None and not (option.state & QStyle.State_Selected):
+            painter.save()
+            painter.fillRect(option.rect, self._col(bg, "#FFFFFF"))
+            painter.setPen(QPen(QColor("#E2E8F0")))        # خط الفاصل (مربعات)
+            painter.drawLine(option.rect.topLeft(), option.rect.bottomLeft())
+            painter.setPen(self._col(index.data(Qt.ForegroundRole), "#0F172A"))
+            f = index.data(Qt.FontRole)
+            if f is not None:
+                painter.setFont(f)
+            align = index.data(Qt.TextAlignmentRole) or int(Qt.AlignCenter)
+            painter.drawText(option.rect.adjusted(6, 0, -6, 0), int(align), str(index.data() or ""))
+            painter.restore()
+        else:
+            super().paint(painter, option, index)
 
 
 def photos_dir():
@@ -514,6 +562,7 @@ class EmployeeEffectsPage(QWidget):
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(10)
         head = QHBoxLayout()
         head.addWidget(theme.h2("مؤثرات الموظفين")); head.addStretch()
+        head.addWidget(theme.btn("🚩 غياب أكثر من 5 أيام", "danger", self.absence_alert))
         head.addWidget(theme.btn("💾 حفظ التعديلات", "green", self.save_changes))
         head.addWidget(theme.btn("➕ إضافة رصيد", "primary", self.add_balance))
         head.addWidget(theme.btn("✚ إضافة مؤثرات", "", self.add_effects))
@@ -557,6 +606,7 @@ class EmployeeEffectsPage(QWidget):
 
         self.t = cw.table(["التاريخ", "اليوم", "الحركة الحالية", "الحركة المطلوبة", "الوردية", "التأخير (دقيقة)"],
                           (110, 90, 130, 170, 140, 110), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t))
         v.addWidget(self.t, 1)
         self.editors = {}
 
@@ -610,9 +660,7 @@ class EmployeeEffectsPage(QWidget):
             self.t.setItem(i, 0, _cell(d.strftime("%Y-%m-%d")))
             self.t.setItem(i, 1, _cell(AR_DAYS[d.weekday()]))
             cur = r["effect"] or "—"
-            cit = _cell(cur); 
-            if r["effect"]:
-                cit.setForeground(QColor(EFFECT_COLOR.get(r["effect"], "#334155")))
+            cit = _paint_effect(_cell(cur), r["effect"])
             self.t.setItem(i, 2, cit)
             combo = QComboBox(); combo.addItem("لا تغيير", ""); [combo.addItem(x, x) for x in hr.EFFECTS if x != "لا تغيير"]
             if r["effect"] and r["effect"] in hr.EFFECTS:
@@ -653,7 +701,57 @@ class EmployeeEffectsPage(QWidget):
         if theme.ask(self, "تصفير الرصيد السنوي والعارض للموظف ده؟"):
             hr.set_balance(self.emp_id, annual=0, casual=0); self._refresh_kpis()
 
+    def absence_alert(self):
+        y = self.year.currentData(); m = self.month.currentData()
+        AbsenceAlertDialog(self, y, m).exec()
+
     def refresh(self): pass
+
+
+class AbsenceAlertDialog(QDialog):
+    """كشف الموظفين اللي غابوا أكثر من 5 أيام في الدورة — لإرسال الإنذار الأول."""
+    def __init__(self, parent, year, month):
+        super().__init__(parent); self.setWindowTitle("🚩 غياب أكثر من 5 أيام"); self.resize(900, 560)
+        self.setLayoutDirection(Qt.RightToLeft)
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(theme.h2(f"كشف الغياب — دورة شهر {month}/{year}"))
+        top.addStretch()
+        top.addWidget(QLabel("الحد الأدنى للإنذار:"))
+        self.min_days = QSpinBox(); self.min_days.setRange(1, 31); self.min_days.setValue(5)
+        self.min_days.valueChanged.connect(self.reload); top.addWidget(self.min_days)
+        self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload)
+        top.addWidget(self.fac); v.addLayout(top)
+        v.addWidget(theme.hint("الأحمر = تعدّى الحد ومستحق الإنذار الأول. تقدر تصدّره Excel وتبعت الإنذارات."))
+        self.lbl = QLabel(""); self.lbl.setStyleSheet("font-weight:bold;color:#B91C1C"); v.addWidget(self.lbl)
+        self.t = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "المصنع", "الموبايل", "أيام الغياب", "تواريخ الغياب"],
+                          (44, 110, 200, 150, 110, 120, 100, 240), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t))
+        v.addWidget(self.t, 1)
+        b = QHBoxLayout()
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "غياب_أكثر_من_5_أيام")))
+        b.addStretch(); b.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(b)
+        self.year, self.month = year, month
+        self.reload()
+
+    def reload(self):
+        md = self.min_days.value()
+        fac = None if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
+        rows = hr.absence_report(self.year, self.month, md, fac)
+        over = [r for r in rows if r["over"]]
+        self.lbl.setText(f"🚩 عدد المستحقين للإنذار (غياب أكثر من {md} أيام): {len(over)} موظف" if over
+                         else f"مفيش حد غاب أكثر من {md} أيام في الدورة دي 👍")
+        self.t.setRowCount(0)
+        for n, r in enumerate(rows, 1):
+            i = self.t.rowCount(); self.t.insertRow(i)
+            vals = [n, r["code"], r["name"], r["dept"], r["factory"], r["mobile"], r["absences"], r["days_text"]]
+            for c, val in enumerate(vals):
+                it = _cell(str(val))
+                if r["over"]:
+                    it.setForeground(QColor("#B91C1C")); it.setBackground(QColor("#FEE2E2"))
+                    if c in (0, 6):
+                        f = it.font(); f.setBold(True); it.setFont(f)
+                self.t.setItem(i, c, it)
 
 
 class BalanceDialog(QDialog):
@@ -1747,6 +1845,7 @@ class ComprehensiveReportPage(QWidget):
         self.k = cw.Kpis(6); v.addWidget(self.k)
         self.t = cw.table(["الكود", "اسم الموظف", "المصنع", "القسم الفرعي", "الوردية", "نوع الحركة", "وقت الدخول", "وقت الانصراف", "مأموريات وأذونات", "التأخير"],
                           (70, 180, 90, 150, 110, 100, 90, 90, 130, 70), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t))
         v.addWidget(self.t, 1); self.reload()
 
     def reload(self):
@@ -1778,7 +1877,7 @@ class ComprehensiveReportPage(QWidget):
                 for c, val in enumerate(vals):
                     it = _cell(val)
                     if c == 5:
-                        it.setForeground(QColor(EFFECT_COLOR.get(r["effect"], "#334155")))
+                        _paint_effect(it, r["effect"])
                     self.t.setItem(i, c, it)
 
     def refresh(self): self.reload()
@@ -2059,18 +2158,21 @@ class MovementAbsencePage(QWidget):
         self.by_scope = cw.combo([], first=None)
         self.by_scope.addItem("كل الموظفين", "all"); self.by_scope.addItem("مصنع", "factory")
         self.by_scope.addItem("قسم", "dept"); self.by_scope.addItem("قسم فرعي", "sub")
-        self.by_scope.addItem("كود موظف", "code")
+        self.by_scope.addItem("كود موظف", "code"); self.by_scope.addItem("موظف (بالاسم)", "employee")
         self.by_scope.currentIndexChanged.connect(self._scope_changed)
         self.by_fac = cw.combo(hr.factories(), first=None)
         self.by_dept = QComboBox(); self.by_dept.setEditable(True); self.by_dept.addItems([""] + hr.departments())
         self.by_sub = QLineEdit(); self.by_sub.setPlaceholderText("اسم القسم الفرعي")
         self.by_code = QLineEdit(); self.by_code.setPlaceholderText("كود الموظف")
+        self._by_emp_id = None
+        self.by_pick = EmployeePicker(on_pick=lambda e: setattr(self, "_by_emp_id", e), placeholder="ابحث بالاسم وأضف موظف…")
         self.by_move = cw.combo(["غير مكلف", "راحة", "حضور", "غياب", "مأمورية"], first=None)
         self.by_onlyempty = QCheckBox("طبّق على اللي ملهمش حركة في اليوم ده بس (موصى به)"); self.by_onlyempty.setChecked(True)
         gf.addRow("اليوم", self.by_day); gf.addRow("النطاق", self.by_scope)
         self.scope_row = QHBoxLayout(); self.scope_row.addWidget(self.by_fac); self.scope_row.addWidget(self.by_dept)
         self.scope_row.addWidget(self.by_sub); self.scope_row.addWidget(self.by_code)
         gf.addRow("تحديد النطاق", self._wrap(self.scope_row))
+        gf.addRow("", self.by_pick)
         gf.addRow("الحركة", self.by_move); gf.addRow("", self.by_onlyempty)
         vb.addLayout(gf)
         bb = QHBoxLayout(); bb.addWidget(theme.btn("👁 معاينة المتأثرين", "primary", self.preview_bulk)); bb.addStretch(); vb.addLayout(bb)
@@ -2092,11 +2194,13 @@ class MovementAbsencePage(QWidget):
         sc = self.by_scope.currentData()
         self.by_fac.setVisible(sc == "factory"); self.by_dept.setVisible(sc == "dept")
         self.by_sub.setVisible(sc == "sub"); self.by_code.setVisible(sc == "code")
+        self.by_pick.setVisible(sc == "employee")
 
     def _scope_value(self):
         sc = self.by_scope.currentData()
         return sc, {"factory": self.by_fac.currentText(), "dept": self.by_dept.currentText(),
-                    "sub": self.by_sub.text().strip(), "code": self.by_code.text().strip()}.get(sc, "")
+                    "sub": self.by_sub.text().strip(), "code": self.by_code.text().strip(),
+                    "employee": str(self._by_emp_id or "")}.get(sc, "")
 
     def preview_bulk(self):
         sc, val = self._scope_value()
