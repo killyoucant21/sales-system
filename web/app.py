@@ -294,6 +294,7 @@ def p_hr_directory(args):
     from sales import custom_fields as cf
     defs = cf.get_defs("employee")
     term = (args.get("q") or "").strip()
+    can_ed = _may_edit()
     n_all = 0
     with db.session() as s:
         q = select(Employee).where(Employee.status == "active")
@@ -303,12 +304,13 @@ def p_hr_directory(args):
             if term and term not in (e.code or "") and term not in (e.name or ""):
                 continue
             rows.append(_tbl([n, e.code, e.name, e.form_emp, e.factory, e.job, hr.norm_mobile(e.mobile)]
-                             + [cf.read(e).get(d, "") for d in defs]))
+                             + [cf.read(e).get(d, "") for d in defs]
+                             + ([_edit_cell("hr_directory", e.id)] if can_ed else [])))
         n_all = len(emps)
     return dict(heading="دليل شؤون الموظفين", subtitle="قاعدة بيانات العاملين.",
                 kpis=[(f"{n_all:,}", "إجمالي العاملين (معروض 400)", "#0E7490")],
                 toolbar=[{"type": "text", "name": "q", "label": "بحث بالكود أو الاسم", "value": term}],
-                headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"] + defs, rows=rows)
+                headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"] + defs + (["تعديل"] if can_ed else []), rows=rows)
 
 
 def p_hr_warnings(args):
@@ -746,10 +748,18 @@ def p_eta(args):
 
 def p_admin_users(args):
     from sales.models import User
+    can_ed = _may_edit()
+    edit_id = _edit_param(args); edit_rec = None
     with db.session() as s:
         us = s.scalars(select(User)).all()
         rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
-                      {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]) for n, u in enumerate(us, 1)]
+                      {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]
+                     + ([_edit_cell("admin_users", u.id)] if can_ed else [])) for n, u in enumerate(us, 1)]
+        if edit_id and str(edit_id).isdigit():
+            eu = s.get(User, int(edit_id))
+            if eu:
+                edit_rec = dict(username=eu.username, full_name=eu.full_name or "",
+                                role=("مدير" if eu.is_admin else "مستخدم"), active=("نشط" if eu.active else "موقوف"))
     msg = ("تم إنشاء المستخدم وحفظه." if args.get("saved") == "ok"
            else "تم ضبط باسورد الاستيراد." if args.get("saved") == "imppw"
            else "⛔ اتقفل الاستيراد على الكل — حط باسورد جديد عشان حد يقدر يستورد تاني." if args.get("saved") == "implock" else None)
@@ -763,12 +773,16 @@ def p_admin_users(args):
     key_note = ("🔑 مفتاح الطوارئ الجديد: " + key_shown + " — اكتبه على ورقة واحفظه في مكان أمين. مش هيظهر تاني."
                 ) if key_shown else ("مفتاح طوارئ متفعّل (اتعمل " + rinfo.get("at", "") + ")" if rinfo.get("exists") else
                                      "⚠ مفيش مفتاح طوارئ — اعمل واحد عشان متتقفلش لو نسيت الباسورد.")
+    _uact = url_for("admin_user_new", edit=edit_id) if edit_rec else url_for("admin_user_new")
+    _ufields = [dict(name="username", label="اسم المستخدم" + (" (ثابت)" if edit_rec else ""), required=not edit_rec, w=150),
+                dict(name="full_name", label="الاسم الكامل", w=180),
+                dict(name="password", label="كلمة المرور" + (" (سيبها فاضية لو مش هتغيّرها)" if edit_rec else ""), type="password", required=not edit_rec, w=150),
+                dict(name="role", label="الصلاحية", type="select", options=["مستخدم", "مدير"], required=True)]
+    if edit_rec:
+        _ufields.append(dict(name="active", label="الحالة", type="select", options=["نشط", "موقوف"]))
     return dict(heading="المستخدمين والصلاحيات", subtitle="مستخدمي النظام.", saved=msg, note=note,
-                form=dict(title="➕ إضافة مستخدم", action=url_for("admin_user_new"), submit="إنشاء المستخدم",
-                          fields=[dict(name="username", label="اسم المستخدم", required=True, w=150),
-                                  dict(name="full_name", label="الاسم الكامل", w=180),
-                                  dict(name="password", label="كلمة المرور", type="password", required=True, w=150),
-                                  dict(name="role", label="الصلاحية", type="select", options=["مستخدم", "مدير"], required=True)]),
+                form=_prefill(dict(title="➕ إضافة مستخدم", action=_uact, submit="إنشاء المستخدم", fields=_ufields),
+                              "admin_users", edit_id, edit_rec),
                 form2=dict(title="🔑 مفتاح الطوارئ (لو نسيت الباسورد)", action=url_for("admin_recovery_key"),
                            submit="إنشاء/تجديد مفتاح طوارئ", btn="", fields=[]),
                 form3=dict(title="🔒 باسورد استيراد Excel", action=url_for("admin_import_pw"),
@@ -787,16 +801,26 @@ def admin_user_new():
     if not u:
         return redirect(url_for("login"))
     from sales.models import User
+    _eid = request.args.get("edit")
+    uid = int(_eid) if _eid and str(_eid).isdigit() else None
+    if uid and not _may_edit():
+        return redirect(url_for("page", key="admin_users", saved="err", msg="مالكش صلاحية تعديل السجلات — كلّم المدير."))
     username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
-    if not username or not password:
-        return redirect(url_for("page", key="admin_users", saved="err", msg="اكتب اسم المستخدم وكلمة المرور."))
+    is_admin = (request.form.get("role") == "مدير")
     try:
-        with db.session() as s:
-            if s.scalar(select(User).where(User.username == username)):
-                return redirect(url_for("page", key="admin_users", saved="dup"))
-        sv.create_user(username, password, full_name=request.form.get("full_name") or "",
-                       is_admin=(request.form.get("role") == "مدير"))
+        if uid:
+            # تعديل مستخدم موجود — الباسورد اختياري، اسم المستخدم ثابت
+            sv.update_user(uid, full_name=request.form.get("full_name") or "", is_admin=is_admin,
+                           active=(request.form.get("active", "نشط") == "نشط"),
+                           new_password=(password or None))
+        else:
+            if not username or not password:
+                return redirect(url_for("page", key="admin_users", saved="err", msg="اكتب اسم المستخدم وكلمة المرور."))
+            with db.session() as s:
+                if s.scalar(select(User).where(User.username == username)):
+                    return redirect(url_for("page", key="admin_users", saved="dup"))
+            sv.create_user(username, password, full_name=request.form.get("full_name") or "", is_admin=is_admin)
     except Exception as e:
         return redirect(url_for("page", key="admin_users", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="admin_users", saved="ok"))
@@ -1798,9 +1822,23 @@ def gs1_set():
 
 
 def p_hr_directory_full(a):
+    from sales import custom_fields as cf
     ctx = p_hr_directory(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة الموظف وحفظه.")
-    ctx["form"] = dict(title="➕ إضافة موظف", action=url_for("employee_new"), submit="حفظ الموظف",
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ الموظف.")
+    edit_id = _edit_param(a); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        e = hr.get_employee(int(edit_id))
+        if e:
+            edit_rec = {k: (e.get(k) if e.get(k) is not None else "") for k in
+                        ("code", "name", "form_emp", "sub_form_emp", "factory", "job", "hire_date", "shift", "contract",
+                         "national_id", "insurance_no", "insurance_job", "education", "specialty", "marital", "address", "box_no", "mobile")}
+            from sales.models import Employee as _E
+            with db.session() as s:
+                eo = s.get(_E, int(edit_id))
+                if eo:
+                    edit_rec.update(cf.read(eo))
+    _act = url_for("employee_new", edit=edit_id) if edit_rec else url_for("employee_new")
+    ctx["form"] = _prefill(dict(title="➕ إضافة موظف", action=_act, submit="حفظ الموظف",
                        fields=[dict(name="code", label="الكود", required=True, w=110),
                                dict(name="name", label="الاسم", required=True, w=200),
                                dict(name="form_emp", label="القسم / الإدارة", w=150),
@@ -1824,7 +1862,10 @@ def p_hr_directory_full(a):
                                dict(name="sal_arbah", label="الأرباح", type="number", w=100),
                                dict(name="sal_tamayoz", label="التميز", type="number", w=100),
                                dict(name="sal_taqyeem", label="التقييم", type="number", w=100),
-                               dict(name="sal_shahri", label="الشهري (منفصل → الاستحقاقات)", type="number", w=150)] + _cf_fields("employee"))
+                               dict(name="sal_shahri", label="الشهري (منفصل → الاستحقاقات)", type="number", w=150)] + _cf_fields("employee")),
+                       "hr_directory", edit_id, edit_rec)
+    if edit_rec:
+        ctx["form"]["hint"] = "تعديل بيانات الموظف. (المرتب بيتعدّل من شاشة الاستحقاقات بصلاحيتها، مش من هنا.)"
     ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel", template=url_for("download_template", kind="employees"))
     return ctx
 
@@ -1834,11 +1875,22 @@ def employee_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("hr_directory")
+    if blk:
+        return blk
     code = (request.form.get("code") or "").strip()
     name = (request.form.get("name") or "").strip()
     if not (code and name):
         return redirect(url_for("page", key="hr_directory", saved="err", msg="اكتب الكود والاسم."))
+    _eid = request.args.get("edit")
+    emp_id = int(_eid) if _eid and str(_eid).isdigit() else None
     try:
+        from sales.models import Employee as _Emp
+        if emp_id:
+            with db.session() as s:
+                dup = s.scalar(select(_Emp).where(_Emp.code == code, _Emp.id != emp_id))
+                if dup:
+                    return redirect(url_for("page", key="hr_directory", saved="err", msg="الكود ده مستخدم لموظف تاني."))
         _emp_data = dict(code=code, name=name, factory=request.form.get("factory", ""),
                          form_emp=request.form.get("form_emp", ""), sub_form_emp=request.form.get("sub_form_emp", ""),
                          job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
@@ -1849,21 +1901,21 @@ def employee_new():
                          shift=request.form.get("shift", ""), contract=request.form.get("contract", ""))
         if (request.form.get("hire_date") or "").strip():
             _emp_data["hire_date"] = request.form.get("hire_date").strip()
-        eid = hr.save_employee(_emp_data)
-        from sales.models import Employee as _Emp
-        _apply_cf("employee", _Emp, match={"code": code})
-        # المرتب (أول حفظ حر)
-        def _num(k):
-            try:
-                return float(request.form.get(k) or 0)
-            except ValueError:
-                return 0.0
-        svals = {k: _num("sal_" + k) for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri")}
-        if any(svals.values()) and eid:
-            try:
-                hr.save_salary(eid, svals, user=_uname(u), is_admin=getattr(u, "is_admin", False), first_time=True)
-            except Exception:
-                pass
+        eid = hr.save_employee(_emp_data, emp_id=emp_id)
+        _apply_cf("employee", _Emp, match={"id": eid})
+        # المرتب أول حفظ بس (التعديل من شاشة الاستحقاقات بصلاحيتها)
+        if not emp_id:
+            def _num(k):
+                try:
+                    return float(request.form.get(k) or 0)
+                except ValueError:
+                    return 0.0
+            svals = {k: _num("sal_" + k) for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri")}
+            if any(svals.values()) and eid:
+                try:
+                    hr.save_salary(eid, svals, user=_uname(u), is_admin=getattr(u, "is_admin", False), first_time=True)
+                except Exception:
+                    pass
     except Exception as e:
         return redirect(url_for("page", key="hr_directory", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_directory", saved="ok"))
