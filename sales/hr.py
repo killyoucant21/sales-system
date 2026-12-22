@@ -943,6 +943,132 @@ def _f(v):
         return 0.0
 
 
+# ============================================================ استيراد/تصدير موحّد + قوالب
+AR_MARITAL = ["أعزب", "متزوج", "مطلق", "أرمل"]
+CONTRACT_OPTS = ["عقد", "بدون"]
+LEAVE_IMPORT = ["يوم سنوي", "نصف يوم سنوي", "عارضة", "مرضى", "إصابة"]
+
+
+def _shift_names():
+    return list(SHIFTS.keys())
+
+
+IMPORT_SCHEMAS = {
+    "employees": {
+        "title": "الموظفين",
+        "cols": [
+            ("كود الموظف", "code", True), ("اسم الموظف", "name", True),
+            ("المصنع", "factory", False), ("الإدارة / القسم", "form_emp", False),
+            ("القسم الفرعي", "sub_form_emp", False), ("المسمى الوظيفي", "job", False),
+            ("تاريخ التعيين", "hire_date", False), ("الوردية", "shift", False),
+            ("عقد / بدون", "contract", False), ("الرقم القومي", "national_id", False),
+            ("الرقم التأميني", "insurance_no", False), ("الوظيفة بالتأمينات", "insurance_job", False),
+            ("المؤهل", "education", False), ("التخصص", "specialty", False),
+            ("الحالة الاجتماعية", "marital", False), ("العنوان", "address", False),
+            ("رقم البوكس", "box_no", False), ("رقم الموبايل", "mobile", False),
+        ],
+        "validations": {"الوردية": _shift_names(), "عقد / بدون": CONTRACT_OPTS, "الحالة الاجتماعية": AR_MARITAL},
+        "example": ["100099", "محمد أحمد علي", "فينيسيا 1", "الإنتاج", "خط 1", "عامل",
+                    "2020-01-15", "الوردية الأولى", "عقد", "29001010100010", "1234567",
+                    "عامل", "دبلوم صنايع", "كهرباء", "متزوج", "القاهرة", "12", "01000000000"],
+    },
+    "effects": {
+        "title": "المؤثرات",
+        "cols": [("كود الموظف", "code", True), ("التاريخ", "date", True),
+                 ("الحركة", "effect", True), ("الوردية", "shift", False), ("التأخير (دقيقة)", "late", False)],
+        "validations": {"الحركة": [e for e in EFFECTS if e != "لا تغيير"], "الوردية": _shift_names()},
+        "example": ["100099", "2026-12-20", "حضور", "الوردية الأولى", "0"],
+    },
+    "leaves": {
+        "title": "الإجازات",
+        "cols": [("كود الموظف", "code", True), ("التاريخ", "date", True), ("نوع الإجازة", "effect", True)],
+        "validations": {"نوع الإجازة": LEAVE_IMPORT},
+        "example": ["100099", "2026-12-20", "يوم سنوي"],
+    },
+}
+
+
+def import_headers(kind):
+    return [c[0] for c in IMPORT_SCHEMAS[kind]["cols"]]
+
+
+def import_template_data(kind):
+    """رؤوس الأعمدة + صف مثال + القوائم المنسدلة — لإنشاء قالب فاضي."""
+    sch = IMPORT_SCHEMAS[kind]
+    return import_headers(kind), [sch["example"]], sch["validations"]
+
+
+def _emp_by_code(code):
+    if not _s(code):
+        return None
+    with db.session() as s:
+        return s.scalar(select(Employee.id).where(Employee.code == _s(code)))
+
+
+def _has_effect(emp_id, date):
+    if not emp_id or not date:
+        return False
+    with db.session() as s:
+        return s.scalar(select(EmployeeEffect.id).where(
+            EmployeeEffect.employee_id == emp_id, EmployeeEffect.date == date)) is not None
+
+
+def parse_import(path, kind):
+    """يقرأ الملف ويتحقق من كل صف. يرجّع [{row,data,emp_id,exists,ok,error}]."""
+    sch = IMPORT_SCHEMAS[kind]
+    allowed = {h: set(v) for h, v in sch["validations"].items()}
+    raw = _rows_of(path)
+    out = []
+    for n, d in enumerate(raw, start=2):   # الصف 1 = الرؤوس
+        rec = {key: _pick(d, header) for header, key, _req in sch["cols"]}
+        errs = []
+        for header, key, req in sch["cols"]:
+            if req and not _s(rec.get(key)):
+                errs.append(f"«{header}» فاضي")
+        if "date" in rec and _s(rec.get("date")) and _d(rec["date"]) is None:
+            errs.append("تاريخ غير مفهوم (استخدم 2026-12-20)")
+        for header, key, _req in sch["cols"]:
+            val = _s(rec.get(key))
+            if val and header in allowed and val not in allowed[header]:
+                errs.append(f"«{header}» = «{val}» مش من القيم المسموحة")
+        code = _s(rec.get("code"))
+        eid = _emp_by_code(code)
+        exists = eid is not None
+        if kind in ("effects", "leaves") and code and not exists:
+            errs.append(f"كود «{code}» مش موجود في الموظفين")
+        out.append({"row": n, "data": rec, "emp_id": eid, "exists": exists,
+                    "ok": not errs, "error": "؛ ".join(errs)})
+    return out
+
+
+def apply_import(kind, parsed, mode="both", user=""):
+    """mode: add=إضافة الجديد بس • update=تحديث الموجود بس • both=الاتنين.
+    يرجّع {added, updated, skipped, errors}."""
+    added = updated = skipped = 0
+    errors = []
+    for r in parsed:
+        if not r["ok"]:
+            skipped += 1; errors.append(r); continue
+        d, exists, eid = r["data"], r["exists"], r["emp_id"]
+        try:
+            if kind == "employees":
+                if (exists and mode == "add") or (not exists and mode == "update"):
+                    skipped += 1; continue
+                payload = {k: v for k, v in d.items() if _s(v) != ""}
+                save_employee(payload, emp_id=eid)
+                updated += 1 if exists else 0; added += 0 if exists else 1
+            else:  # effects / leaves
+                date = _d(d["date"]); had = _has_effect(eid, date)
+                if (had and mode == "add") or (not had and mode == "update"):
+                    skipped += 1; continue
+                set_effect(eid, date, _s(d["effect"]), shift=_s(d.get("shift")),
+                           late=int(_f(d.get("late"))), user=user)
+                updated += 1 if had else 0; added += 0 if had else 1
+        except Exception as ex:
+            rr = dict(r); rr["error"] = str(ex); skipped += 1; errors.append(rr)
+    return {"added": added, "updated": updated, "skipped": skipped, "errors": errors}
+
+
 def import_income(path):
     """ملف إجمالي الدخل: كود + قسم + اسم + كم يقبض. يحدّث مرتب الموظف.
     لو فيه أعمدة (شامل/أداء/أرباح/تميز) يستخدمها؛ غير كده يحط الإجمالي في الشامل."""

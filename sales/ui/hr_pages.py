@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineE
                                QTableWidgetItem, QFileDialog, QDialog, QFormLayout, QDoubleSpinBox,
                                QDateEdit, QSpinBox, QTabWidget, QGroupBox, QTextEdit, QCompleter,
                                QAbstractItemView, QFrame, QTimeEdit, QGridLayout, QCheckBox,
-                               QStyledItemDelegate, QStyle)
+                               QStyledItemDelegate, QStyle, QRadioButton, QButtonGroup)
 from . import theme
 from . import cycle_widgets as cw
 from . import table_tools as tt
@@ -165,6 +165,8 @@ class EmployeeDirectoryPage(QWidget):
         b.addWidget(theme.btn("🔎 بحث", "primary", self.reload))
         b.addWidget(theme.btn("↺ إعادة ضبط", "", self.reset_filter))
         b.addStretch()
+        b.addWidget(theme.btn("📄 قالب فاضي", "excel", lambda: ImportDialog(self, "employees", self.user).template()))
+        b.addWidget(theme.btn("📥 استيراد Excel", "excel", lambda: ImportDialog(self, "employees", self.user, on_done=self.reload).exec()))
         b.addWidget(theme.btn("🖨 معاينة وطباعة", "", lambda: tt.print_view(self, self.t, "دليل الموظفين")))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "دليل_الموظفين")))
         v.addLayout(b)
@@ -599,6 +601,8 @@ class EmployeeEffectsPage(QWidget):
         cyc.addWidget(theme.btn("👁 عرض", "primary", self.reload_cycle))
         cyc.addWidget(theme.btn("📅 عرض الشهر كاملاً حتى يوم 20", "", self.reload_cycle))
         cyc.addStretch()
+        cyc.addWidget(theme.btn("📄 قالب فاضي", "excel", lambda: ImportDialog(self, "effects", self.user).template()))
+        cyc.addWidget(theme.btn("📥 استيراد مؤثرات Excel", "excel", lambda: ImportDialog(self, "effects", self.user, on_done=self.reload_cycle).exec()))
         cyc.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "مؤثرات_الموظف")))
         v.addLayout(cyc)
 
@@ -786,6 +790,107 @@ class EffectsLegendDialog(QDialog):
                 "<tr style='background:#7A1026;color:white'><th style='padding:6px'>المؤثر</th>"
                 f"<th style='padding:6px'>المعنى</th></tr>{rows}</table>")
         tt.print_html(self, "دليل الحركات", html, landscape=False)
+
+
+class ImportDialog(QDialog):
+    """استيراد Excel موحّد: اختيار ملف ← معاينة وتحقق ← وضع (إضافة/تحديث) ← تطبيق + تقرير أخطاء."""
+    KINDS = {"employees": "الموظفين", "effects": "مؤثرات الموظفين", "leaves": "إجازات الموظفين"}
+
+    def __init__(self, parent, kind, user=None, on_done=None):
+        super().__init__(parent); self.kind = kind; self.user = user; self.on_done = on_done
+        self.parsed = []; self.setWindowTitle(f"📥 استيراد {self.KINDS.get(kind, '')} من Excel")
+        self.resize(1000, 640); self.setLayoutDirection(Qt.RightToLeft)
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(theme.btn("📄 نزّل قالب فاضي", "excel", self.template))
+        top.addWidget(theme.btn("📂 اختر ملف Excel واعرض المعاينة", "primary", self.choose))
+        self.file_lbl = QLabel("لم يتم اختيار ملف"); self.file_lbl.setStyleSheet("color:#64748B")
+        top.addWidget(self.file_lbl, 1); v.addLayout(top)
+        v.addWidget(theme.hint("الأخضر = سليم هيتسجّل. الأحمر = فيه غلط (مكتوب سببه) وهيتخطّى. صلّح الغلط في Excel وارفع تاني."))
+        self.summary = QLabel(""); self.summary.setStyleSheet("font-weight:bold;color:#0F172A"); v.addWidget(self.summary)
+        self.t = cw.table(["الصف", "الحالة", "السبب / الملاحظات"] + hr.import_headers(kind),
+                          (50, 90, 240) + tuple(120 for _ in hr.import_headers(kind)), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t)); self.t.setAlternatingRowColors(False)
+        v.addWidget(self.t, 1)
+        mode = QHBoxLayout(); mode.addWidget(QLabel("وضع الاستيراد:"))
+        self.g = QButtonGroup(self)
+        self.r_both = QRadioButton("إضافة وتحديث"); self.r_add = QRadioButton("إضافة الجديد فقط"); self.r_upd = QRadioButton("تحديث الموجود فقط")
+        self.r_both.setChecked(True)
+        for r, m in ((self.r_both, "both"), (self.r_add, "add"), (self.r_upd, "update")):
+            r._mode = m; self.g.addButton(r); mode.addWidget(r)
+        mode.addStretch(); v.addLayout(mode)
+        b = QHBoxLayout()
+        self.apply_btn = theme.btn("✔ تنفيذ الاستيراد", "green", self.apply); self.apply_btn.setEnabled(False)
+        b.addWidget(self.apply_btn)
+        self.err_btn = theme.btn("⬇ تصدير الأخطاء Excel", "danger", self.export_errors); self.err_btn.setEnabled(False)
+        b.addWidget(self.err_btn); b.addStretch(); b.addWidget(theme.btn("إغلاق", "", self.accept)); v.addLayout(b)
+
+    def template(self):
+        head, example, valid = hr.import_template_data(self.kind)
+        note = f"قالب استيراد {self.KINDS.get(self.kind,'')} — الصف الملوّن مثال، امسحه واكتب بياناتك. الأعمدة اللي فيها قائمة اختر منها."
+        tt.save_template(self, f"قالب_{self.KINDS.get(self.kind,'')}.xlsx", head, example, valid, note)
+
+    def choose(self):
+        p, _ = QFileDialog.getOpenFileName(self, "اختر ملف Excel", "", "Excel (*.xlsx *.xlsm *.xls);;كل الملفات (*)")
+        if not p:
+            return
+        self.file_lbl.setText(p)
+        try:
+            self.parsed = hr.parse_import(p, self.kind)
+        except Exception as ex:
+            theme.warn(self, f"تعذّر قراءة الملف:\n{ex}"); return
+        self._fill()
+
+    def _fill(self):
+        keys = [c[1] for c in hr.IMPORT_SCHEMAS[self.kind]["cols"]]
+        self.t.setRowCount(0)
+        ok = sum(1 for r in self.parsed if r["ok"]); bad = len(self.parsed) - ok
+        self.summary.setText(f"إجمالي الصفوف: {len(self.parsed)}   —   ✅ سليم: {ok}   —   🚫 فيه غلط: {bad}")
+        for r in self.parsed:
+            i = self.t.rowCount(); self.t.insertRow(i)
+            vals = [r["row"], "✅ سليم" if r["ok"] else "🚫 غلط", r["error"] or ("موجود (تحديث)" if r["exists"] else "جديد (إضافة)")]
+            vals += [hr._s(r["data"].get(k)) for k in keys]
+            for c, val in enumerate(vals):
+                it = _cell(str(val))
+                if not r["ok"]:
+                    it.setForeground(QColor("#B91C1C")); it.setBackground(QColor("#FEE2E2"))
+                elif c == 1:
+                    it.setForeground(QColor("#166534")); it.setBackground(QColor("#DCFCE7"))
+                self.t.setItem(i, c, it)
+        self.apply_btn.setEnabled(ok > 0)
+        self.err_btn.setEnabled(bad > 0)
+
+    def _mode(self):
+        return self.g.checkedButton()._mode
+
+    def apply(self):
+        if not self.parsed:
+            return
+        res = hr.apply_import(self.kind, self.parsed, self._mode(), user=getattr(self.user, "username", ""))
+        msg = f"تم الاستيراد:\n➕ مُضاف: {res['added']}\n✏ مُحدّث: {res['updated']}\n⏭ متخطّى: {res['skipped']}"
+        self._last_errors = res["errors"]
+        if res["errors"]:
+            msg += f"\n🚫 فشل/أخطاء: {len(res['errors'])} (تقدر تصدّرها)"
+            self.err_btn.setEnabled(True)
+        theme.info(self, msg, "تم")
+        if self.on_done:
+            self.on_done()
+
+    def export_errors(self):
+        errs = getattr(self, "_last_errors", None) or [r for r in self.parsed if not r["ok"]]
+        if not errs:
+            theme.info(self, "مفيش أخطاء"); return
+        keys = [c[1] for c in hr.IMPORT_SCHEMAS[self.kind]["cols"]]
+        head = ["الصف", "سبب الخطأ"] + hr.import_headers(self.kind)
+        rows = [[r["row"], r["error"]] + [hr._s(r["data"].get(k)) for k in keys] for r in errs]
+        stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
+        p, _flt = QFileDialog.getSaveFileName(self, "حفظ تقرير الأخطاء", f"أخطاء_الاستيراد_{stamp}.xlsx", "Excel (*.xlsx)")
+        if not p:
+            return
+        if not p.lower().endswith(".xlsx"):
+            p += ".xlsx"
+        tt.write_xlsx(p, "أخطاء الاستيراد", head, rows)
+        theme.info(self, f"اتحفظ تقرير الأخطاء:\n{p}\nصلّح الصفوف دي وارفعها تاني.", "تم")
 
 
 class BalanceDialog(QDialog):
@@ -2386,6 +2491,8 @@ class LeaveSheetPage(QWidget):
         bar.addWidget(theme.btn("✔ إقرار مطابقة وترحيل الرصيد", "", self.reconcile))
         bar.addWidget(theme.btn("📊 ملخص السنوات (2022–الآن)", "", self.year_summary))
         bar.addStretch()
+        bar.addWidget(theme.btn("📄 قالب فاضي", "excel", lambda: ImportDialog(self, "leaves", self.user).template()))
+        bar.addWidget(theme.btn("📥 استيراد إجازات Excel", "excel", lambda: ImportDialog(self, "leaves", self.user, on_done=self.reload).exec()))
         bar.addWidget(theme.btn("🖨 طباعة صحيفة الإجازات", "", self.print_sheet))
         bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "صحيفة_الإجازات")))
         v.addLayout(bar)

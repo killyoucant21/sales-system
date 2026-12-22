@@ -70,6 +70,55 @@ EXPORT_FILTER = ("Excel (*.xlsx);;Excel 97-2003 (*.xls);;CSV — UTF-8 (*.csv);;
                  "LibreOffice / OpenOffice (*.ods);;صفحة ويب HTML (*.html);;XML Spreadsheet 2003 (*.xml);;نص مفصول بـ Tab (*.txt)")
 
 
+def save_template(parent, default_name, headers, example_rows=None, validations=None, note=""):
+    """يحفظ قالب Excel فاضي: رؤوس ملوّنة + صف مثال + قوائم منسدلة (data validation)."""
+    p, _flt = QFileDialog.getSaveFileName(parent, "حفظ قالب فاضي", default_name, "Excel (*.xlsx)")
+    if not p:
+        return None
+    if not p.lower().endswith(".xlsx"):
+        p += ".xlsx"
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "القالب"; ws.sheet_view.rightToLeft = True
+    start = 1
+    if note:
+        ws.append([note]); ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+        ws["A1"].font = Font(bold=True, color="7A1026"); ws["A1"].alignment = Alignment(horizontal="right")
+        start = 2
+    ws.append(headers)
+    hrow = start
+    for c in ws[hrow]:
+        c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="7A1026"); c.alignment = Alignment(horizontal="center")
+    for ex in (example_rows or []):
+        ws.append(list(ex))
+    exrow = hrow + 1
+    if example_rows:
+        for c in ws[exrow]:
+            c.fill = PatternFill("solid", fgColor="FFF7ED"); c.font = Font(italic=True, color="9A3412")
+    for i, h in enumerate(headers, 1):
+        ws.column_dimensions[get_column_letter(i)].width = min(max(12, len(str(h)) + 4), 40)
+    if validations:
+        for i, h in enumerate(headers, 1):
+            if h in validations:
+                opts = [str(o) for o in validations[h]]
+                formula = '"' + ",".join(opts) + '"'
+                if len(formula) <= 255:
+                    dv = DataValidation(type="list", formula1=formula, allow_blank=True, showErrorMessage=True)
+                    dv.error = "اختر قيمة من القائمة"; dv.prompt = "اختر من القائمة"
+                    col = get_column_letter(i)
+                    dv.add(f"{col}{exrow}:{col}2000")
+                    ws.add_data_validation(dv)
+    ws.freeze_panes = f"A{exrow}"
+    try:
+        wb.save(p)
+    except PermissionError:
+        theme.warn(parent, "الملف مفتوح في Excel — اقفله وجرّب تاني"); return None
+    theme.info(parent, f"اتحفظ القالب في:\n{p}\n\nاملاه وارفعه من زرار «استيراد Excel».", "تم حفظ القالب")
+    return p
+
+
 def _with_ext(p, flt):
     import os, re
     m = re.search(r"\*(\.\w+)", flt or "")

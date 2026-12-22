@@ -130,3 +130,31 @@ def test_bulk_effect_scope(freshdb):
     with db.session() as s:
         l = s.scalar(_s2(EmployeeEffect).where(EmployeeEffect.employee_id == ids[0], EmployeeEffect.date == day))
         assert l.effect == "حضور"   # اللي حضر فضل زي ما هو
+
+
+def test_excel_import_framework(freshdb):
+    import openpyxl, tempfile, os
+    from sales.models import Employee
+    with db.session() as s:
+        s.add(Employee(code="IMP1", name="موجود", factory="ف1", form_emp="قسم", status="active")); s.commit()
+    # ملف مؤثرات: صف سليم + كود مش موجود + حركة غلط
+    head, ex, val = hr.import_template_data("effects")
+    wb = openpyxl.Workbook(); ws = wb.active; ws.append(head)
+    ws.append(["IMP1", "2026-12-20", "حضور", "الوردية الأولى", "0"])
+    ws.append(["NOPE", "2026-12-20", "حضور", "", "0"])
+    ws.append(["IMP1", "2026-12-21", "طيران", "", "0"])
+    p = os.path.join(tempfile.mkdtemp(), "e.xlsx"); wb.save(p)
+    parsed = hr.parse_import(p, "effects")
+    assert [r["ok"] for r in parsed] == [True, False, False]
+    assert "مش موجود" in parsed[1]["error"]
+    assert "مش من القيم المسموحة" in parsed[2]["error"]
+    res = hr.apply_import("effects", parsed, "both", "t")
+    assert res["added"] == 1 and res["skipped"] == 2 and len(res["errors"]) == 2
+    # موظفين: تحديث الموجود + إضافة جديد
+    head2, _ex2, _v2 = hr.import_template_data("employees")
+    wb2 = openpyxl.Workbook(); ws2 = wb2.active; ws2.append(head2)
+    ws2.append(["IMP1", "اسم جديد"] + [""] * (len(head2) - 2))
+    ws2.append(["IMP2", "موظف تاني", "ف1", "قسم"] + [""] * (len(head2) - 4))
+    p2 = os.path.join(tempfile.mkdtemp(), "emp.xlsx"); wb2.save(p2)
+    r2 = hr.apply_import("employees", hr.parse_import(p2, "employees"), "both", "t")
+    assert r2["added"] == 1 and r2["updated"] == 1
