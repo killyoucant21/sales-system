@@ -313,7 +313,7 @@ class EmployeeDialog(QDialog):
         self.gov = QComboBox(); self.gov.setEditable(True); self.gov.addItems([""] + hr.GOVERNORATES); f.addRow("المحافظة", self.gov)
         self.addr = QLineEdit(); f.addRow("العنوان", self.addr)
         self.box_no = QLineEdit(); f.addRow("رقم البوكس", self.box_no)
-        self.phone = QLineEdit(); f.addRow("التليفون", self.phone)
+        self.phone = QLineEdit()   # مدمج في «الموبايل» — مخفي للتوافق مع البيانات القديمة والبحث
         self.mobile = QLineEdit(); f.addRow("رقم الموبايل", self.mobile)
         self.derived = QLabel(""); self.derived.setStyleSheet("color:#0E7490;background:#ECFEFF;border-radius:6px;padding:6px")
         self.derived.setWordWrap(True); f.addRow("مشتقّات الرقم القومي", self.derived)
@@ -383,7 +383,8 @@ class EmployeeDialog(QDialog):
         self.nat.setText(e["national_id"]); self.ins.setText(e["insurance_no"]); self.insjob.setText(e["insurance_job"])
         self.edu.setText(e["education"]); self.specialty.setText(e.get("specialty", "")); self.marital.setCurrentText(e["marital"] or "")
         self.gov.setCurrentText(""); self.addr.setText(e["address"]); self.box_no.setText(e["box_no"]); self.phone.setText(e["phone"])
-        self.mobile.setText(e.get("mobile", "")); self._show_derived()
+        self.mobile.setText(e.get("mobile", "") or e.get("phone", ""))   # لو رقم قديم اتسجّل في التليفون، يظهر في الموبايل
+        self._show_derived()
         self.gate.setChecked(bool(e.get("managers_gate")))
         if e["photo"] and os.path.exists(e["photo"]):
             self.pic.setPixmap(QPixmap(e["photo"]).scaled(150, 170, Qt.KeepAspectRatio, Qt.SmoothTransformation))
