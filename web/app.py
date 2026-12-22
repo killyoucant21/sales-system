@@ -1454,20 +1454,49 @@ def _apply_cf(entity, model, match=None):
         pass
 
 
+def _edit_cell(key, rid):
+    """خلية زرار «تعديل» لكل صف — بتفتح نفس الشاشة بالفورم متملّي."""
+    return {"text": "✏️ تعديل", "href": url_for("page", key=key, edit=rid)}
+
+
+def _prefill(form, key, edit_id, rec):
+    """يملأ الفورم من سجل موجود (dict اسم الحقل→قيمته) ويخلّيه وضع تعديل."""
+    if not rec:
+        return form
+    for f in form.get("fields", []):
+        nm = f.get("name")
+        if nm in rec and rec[nm] is not None:
+            f["value"] = rec[nm]
+    base = form.get("action", "").split("?")[0]
+    # نعيد بناء الـ action بنفس المسار + edit (باستخدام url_for على اسم الـ endpoint المخزّن)
+    form["_edit_id"] = edit_id
+    form["title"] = (form.get("title", "") or "").replace("➕ إضافة", "✏️ تعديل").replace("➕", "✏️ تعديل")
+    form["submit"] = "حفظ التعديل"
+    return form
+
+
 def p_customers_local(a):
     from sales import custom_fields as cf
     from sales.models import Customer
     defs = cf.get_defs("customer")
+    edit_id = a.get("edit")
+    edit_rec = None
     with db.session() as s:
         cs = s.query(Customer).filter(Customer.kind != "export").limit(500).all()
         rows = []
         for n, c in enumerate(cs, 1):
             ex = cf.read(c)
             rows.append(_tbl([n, c.id, c.name, getattr(c, "phone", "") or "", getattr(c, "governorate", "") or ""]
-                             + [ex.get(f, "") for f in defs] + [_wa_phone(getattr(c, "phone", ""), c.name)]))
-    msg, note = _flash(a, "تم إضافة العميل وحفظه.")
+                             + [ex.get(f, "") for f in defs] + [_wa_phone(getattr(c, "phone", ""), c.name), _edit_cell("customers_local", c.id)]))
+        if edit_id and str(edit_id).isdigit():
+            ec = s.get(Customer, int(edit_id))
+            if ec:
+                edit_rec = {k: (getattr(ec, k, "") or "") for k in ("name", "nickname", "tax_id", "receiver_type", "governorate", "address", "phone", "credit_limit", "since", "notes")}
+                edit_rec.update(cf.read(ec))
+    msg, note = _flash(a, "تم حفظ العميل.")
+    _act = url_for("customer_new", edit=edit_id) if edit_rec else url_for("customer_new")
     return dict(heading="الوكلاء محلي (العملاء)", subtitle="عملاء المبيعات المحلية.", saved=msg, note=note,
-                form=dict(title="➕ إضافة عميل", action=url_for("customer_new"), submit="حفظ العميل",
+                form=_prefill(dict(title="➕ إضافة عميل", action=_act, submit="حفظ العميل",
                           fields=[dict(name="name", label="اسم العميل", required=True, w=220),
                                   dict(name="nickname", label="اسم الشهرة", w=140),
                                   dict(name="tax_id", label="الرقم الضريبي / القومي", w=160),
@@ -1478,8 +1507,9 @@ def p_customers_local(a):
                                   dict(name="credit_limit", label="حد الائتمان", type="number", w=130),
                                   dict(name="since", label="عميل منذ سنة", w=110),
                                   dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer")),
+                          "customers_local", edit_id, edit_rec),
                 import_cfg=_imp("customers", "استيراد عملاء Excel"),
-                headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs + ["واتساب"], rows=rows)
+                headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs + ["واتساب", "تعديل"], rows=rows)
 
 
 @app.route("/p/customers_local/new", methods=["POST"])
@@ -1488,22 +1518,31 @@ def customer_new():
     if not u:
         return redirect(url_for("login"))
     from sales.models import Customer
+    from sales import custom_fields as cf
     name = (request.form.get("name") or "").strip()
     if not name:
         return redirect(url_for("page", key="customers_local", saved="err", msg="اكتب اسم العميل."))
+    eid = request.args.get("edit")
     try:
-        from sales import custom_fields as cf
         with db.session() as s:
-            s.add(Customer(name=name, nickname=request.form.get("nickname", "").strip(),
-                           tax_id=request.form.get("tax_id", "").strip(),
-                           receiver_type=(request.form.get("receiver_type") or "P").strip(),
-                           phone=request.form.get("phone", "").strip(),
-                           governorate=request.form.get("governorate", "").strip(),
-                           address=request.form.get("address", "").strip(),
-                           notes=request.form.get("notes", "").strip(),
-                           since=request.form.get("since", "").strip(),
-                           credit_limit=float(request.form.get("credit_limit") or 0), kind="local", active=True,
-                           extra=cf.dump(_cf_collect("customer"))))
+            if eid and str(eid).isdigit():
+                c = s.get(Customer, int(eid))
+                if not c:
+                    return redirect(url_for("page", key="customers_local", saved="err", msg="العميل مش موجود."))
+            else:
+                c = Customer(kind="local", active=True)
+                s.add(c)
+            c.name = name
+            c.nickname = request.form.get("nickname", "").strip()
+            c.tax_id = request.form.get("tax_id", "").strip()
+            c.receiver_type = (request.form.get("receiver_type") or "P").strip()
+            c.phone = request.form.get("phone", "").strip()
+            c.governorate = request.form.get("governorate", "").strip()
+            c.address = request.form.get("address", "").strip()
+            c.notes = request.form.get("notes", "").strip()
+            c.since = request.form.get("since", "").strip()
+            c.credit_limit = float(request.form.get("credit_limit") or 0)
+            c.extra = cf.dump(_cf_collect("customer"))
             s.commit()
     except Exception as e:
         return redirect(url_for("page", key="customers_local", saved="err", msg=str(e)[:100]))
@@ -1546,25 +1585,43 @@ def agent_new():
 
 
 def p_items(a):
-    ctx = PF.items_catalog(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة الصنف وحفظه.")
-    ctx["form"] = dict(title="➕ إضافة صنف", action=url_for("item_new"), submit="حفظ الصنف",
-                       fields=[dict(name="code", label="كود الصنف", required=True, w=140),
-                               dict(name="gs1", label="باركود GS1", w=150),
-                               dict(name="name", label="اسم الصنف", required=True, w=180),
-                               dict(name="size", label="المقاس", w=110),
-                               dict(name="category", label="الفئة العامة", w=120),
-                               dict(name="kind", label="النوع (أرضيات/حوائط/ديكور)", w=150),
-                               dict(name="sorting", label="الفرز", w=100),
-                               dict(name="color", label="اللون", w=110),
-                               dict(name="pricing_spec", label="مواصفات التسعير", w=140),
-                               dict(name="tiles_per_box", label="عدد البلاطات بالكرتونة", type="number", w=150),
-                               dict(name="mpb", label="م²/كرتونة", type="number", w=110),
-                               dict(name="price", label="سعر المتر (ج.م)", type="number", w=120),
-                               dict(name="price_usd", label="سعر التصدير للمتر ($)", type="number", w=140),
-                               dict(name="min_stock", label="حد الطلب (م²)", type="number", w=120)] + _cf_fields("item"))
-    ctx["import_cfg"] = _imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر")
-    return ctx
+    from sales.models import Item
+    from sales import custom_fields as cf
+    defs = cf.get_defs("item")
+    edit_id = a.get("edit"); edit_rec = None
+    with db.session() as s:
+        its = s.query(Item).limit(500).all()
+        rows = [_tbl([i.code, i.name, i.size, i.sorting, i.color or "", f"{(i.meters_per_box or 0):,.2f}",
+                      f"{(i.price or 0):,.2f}"] + [cf.read(i).get(d, "") for d in defs] + [_edit_cell("items", i.id)]) for i in its]
+        n = s.query(Item).count()
+        if edit_id and str(edit_id).isdigit():
+            ei = s.get(Item, int(edit_id))
+            if ei:
+                edit_rec = {k: (getattr(ei, k, "") or "") for k in ("code", "gs1", "name", "size", "category", "kind", "sorting", "color", "pricing_spec", "tiles_per_box", "price", "price_usd", "min_stock")}
+                edit_rec["mpb"] = ei.meters_per_box or ""
+                edit_rec.update(cf.read(ei))
+    msg, note = _flash(a, "تم حفظ الصنف.")
+    _act = url_for("item_new", edit=edit_id) if edit_rec else url_for("item_new")
+    form = _prefill(dict(title="➕ إضافة صنف", action=_act, submit="حفظ الصنف",
+                         fields=[dict(name="code", label="كود الصنف", required=True, w=140),
+                                 dict(name="gs1", label="باركود GS1", w=150),
+                                 dict(name="name", label="اسم الصنف", required=True, w=180),
+                                 dict(name="size", label="المقاس", w=110),
+                                 dict(name="category", label="الفئة العامة", w=120),
+                                 dict(name="kind", label="النوع (أرضيات/حوائط/ديكور)", w=150),
+                                 dict(name="sorting", label="الفرز", w=100),
+                                 dict(name="color", label="اللون", w=110),
+                                 dict(name="pricing_spec", label="مواصفات التسعير", w=140),
+                                 dict(name="tiles_per_box", label="عدد البلاطات بالكرتونة", type="number", w=150),
+                                 dict(name="mpb", label="م²/كرتونة", type="number", w=110),
+                                 dict(name="price", label="سعر المتر (ج.م)", type="number", w=120),
+                                 dict(name="price_usd", label="سعر التصدير للمتر ($)", type="number", w=140),
+                                 dict(name="min_stock", label="حد الطلب (م²)", type="number", w=120)] + _cf_fields("item")),
+                   "items", edit_id, edit_rec)
+    return dict(heading="دليل أصناف المبيعات", subtitle="كتالوج الأصناف وأسعارها.",
+                kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")], saved=msg, note=note, form=form,
+                import_cfg=_imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر"),
+                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs + ["تعديل"], rows=rows)
 
 
 @app.route("/p/items/new", methods=["POST"])
@@ -1576,24 +1633,33 @@ def item_new():
     code = (request.form.get("code") or "").strip()
     if not code:
         return redirect(url_for("page", key="items", saved="err", msg="اكتب كود الصنف."))
+    eid = request.args.get("edit")
     try:
+        from sales import custom_fields as _cf
+        def _f(k):
+            try:
+                return float(request.form.get(k) or 0)
+            except ValueError:
+                return 0.0
         with db.session() as s:
-            if s.scalar(select(Item).where(Item.code == code)):
-                return redirect(url_for("page", key="items", saved="err", msg="كود الصنف موجود بالفعل."))
-            from sales import custom_fields as _cf
-            def _f(k):
-                try:
-                    return float(request.form.get(k) or 0)
-                except ValueError:
-                    return 0.0
-            s.add(Item(code=code, gs1=(request.form.get("gs1") or "").strip(),
-                       name=request.form.get("name", "").strip(), size=request.form.get("size", "").strip(),
-                       category=request.form.get("category", "").strip(), kind=request.form.get("kind", "").strip(),
-                       sorting=sv.canon_sorting(request.form.get("sorting", "").strip()),
-                       color=request.form.get("color", "").strip(), pricing_spec=request.form.get("pricing_spec", "").strip(),
-                       tiles_per_box=_f("tiles_per_box"), meters_per_box=_f("mpb"),
-                       price=_f("price"), price_usd=_f("price_usd"), min_stock=_f("min_stock"),
-                       active=True, extra=_cf.dump(_cf_collect("item"))))
+            if eid and str(eid).isdigit():
+                it = s.get(Item, int(eid))
+                if not it:
+                    return redirect(url_for("page", key="items", saved="err", msg="الصنف مش موجود."))
+                if s.scalar(select(Item).where(Item.code == code, Item.id != it.id)):
+                    return redirect(url_for("page", key="items", saved="err", msg="كود الصنف ده مستخدم لصنف تاني."))
+            else:
+                if s.scalar(select(Item).where(Item.code == code)):
+                    return redirect(url_for("page", key="items", saved="err", msg="كود الصنف موجود بالفعل."))
+                it = Item(active=True); s.add(it)
+            it.code = code; it.gs1 = (request.form.get("gs1") or "").strip()
+            it.name = request.form.get("name", "").strip(); it.size = request.form.get("size", "").strip()
+            it.category = request.form.get("category", "").strip(); it.kind = request.form.get("kind", "").strip()
+            it.sorting = sv.canon_sorting(request.form.get("sorting", "").strip())
+            it.color = request.form.get("color", "").strip(); it.pricing_spec = request.form.get("pricing_spec", "").strip()
+            it.tiles_per_box = _f("tiles_per_box"); it.meters_per_box = _f("mpb")
+            it.price = _f("price"); it.price_usd = _f("price_usd"); it.min_stock = _f("min_stock")
+            it.extra = _cf.dump(_cf_collect("item"))
             s.commit()
     except Exception as e:
         return redirect(url_for("page", key="items", saved="err", msg=str(e)[:100]))
