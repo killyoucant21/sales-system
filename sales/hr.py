@@ -650,6 +650,51 @@ def set_late_from_times(mapping):
     set_gate_settings({sh: {"late_from": v} for sh, v in mapping.items()})
 
 
+LATE_TIER2_AFTER = 15   # دقائق بعد بدء التأخير تبدأ عندها «تأخير رقم 2»
+
+
+def gate_attendance(date, shift=None, factory=None):
+    """بيان دخول الموظفين الحاضرين بالبوابة فقط (حضور) — بأوقات الدخول وحالة التأخير."""
+    lf = late_from_times()
+    with db.session() as s:
+        q = select(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id).where(
+            EmployeeEffect.date == date, EmployeeEffect.effect == "حضور")
+        if shift and shift != "all":
+            q = q.where(EmployeeEffect.shift == shift)
+        if factory and factory != "all":
+            q = q.where(Employee.factory == factory)
+        rows = []
+        for l, e in s.execute(q.order_by(Employee.form_emp, Employee.code)).all():
+            lin = l.log_in or ""
+            sh = l.shift or e.shift or "الوردية الأولى"
+            status, tier = "بدون تأخير", 0
+            ls = lf.get(sh)
+            if lin and ls:
+                m = _hhmm_to_min(lin); t = _hhmm_to_min(ls)
+                if m > t:
+                    tier = 2 if m > t + LATE_TIER2_AFTER else 1
+                    status = f"تأخير رقم {tier}"
+            rows.append({"id": e.id, "code": e.code, "name": e.name, "sub": e.sub_form_emp or "",
+                         "dept": e.form_emp or "", "factory": e.factory or "", "shift": sh,
+                         "status": status, "tier": tier, "log_in": lin, "out_time": l.out_time or ""})
+    return rows
+
+
+def gate_attendance_by_dept(date, shift=None, factory=None):
+    """بيان مجمع بالأقسام: عدد الحاضرين وعدد المتأخرين لكل قسم فرعي."""
+    rows = gate_attendance(date, shift, factory)
+    g = {}
+    for r in rows:
+        d = g.setdefault(r["sub"] or r["dept"] or "—", {"dept": r["sub"] or r["dept"] or "—",
+                                                         "present": 0, "late1": 0, "late2": 0})
+        d["present"] += 1
+        if r["tier"] == 1:
+            d["late1"] += 1
+        elif r["tier"] == 2:
+            d["late2"] += 1
+    return sorted(g.values(), key=lambda x: -x["present"])
+
+
 def gate_open_for(shift, now_hhmm=None):
     """هل البوابة مفتوحة للبصم (حضور/انصراف) دلوقتي للوردية دي؟
     يرجّع (مفتوحة؟, رسالة). البصم ممنوع خارج نافذتي الحضور والانصراف."""

@@ -2842,6 +2842,108 @@ class WarningsPage(QWidget):
         self.reload()
 
 
+class GateAttendancePage(QWidget):
+    TITLE = "بيان دخول الموظفين (حضور)"
+    SUB = "حصر حركة حضور ودخول العاملين الفعليين بالبوابة والورديات بالدقائق واللحظات (حضور فقط) — خاص بمكتب الأمن."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user; self.mode = "detail"
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("مكتب الأمن وبوابة الدخول — بيان دخول الموظفين (حضور البوابة)", self.SUB, color="#DC2626"))
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("تاريخ الحضور:"))
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.day.dateChanged.connect(self.reload); bar.addWidget(self.day)
+        bar.addWidget(QLabel("الوردية:"))
+        self.shift = cw.combo(["كل الورديات"] + list(hr.SHIFTS.keys()), first=None); self.shift.currentIndexChanged.connect(self.reload); bar.addWidget(self.shift)
+        bar.addWidget(QLabel("المصنع/الإدارة:"))
+        self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None); self.fac.currentIndexChanged.connect(self.reload); bar.addWidget(self.fac)
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالكود أو الاسم…"); self.q.textChanged.connect(self._fill); bar.addWidget(self.q, 1)
+        v.addLayout(bar)
+        self.k = cw.Kpis(3); v.addWidget(self.k)
+        tog = QHBoxLayout()
+        self.b_detail = theme.btn("📋 بيان تفصيلي (حضور الموظفين)", "primary", lambda: self._set_mode("detail"))
+        self.b_group = theme.btn("🧩 بيان مجمع بالأقسام", "", lambda: self._set_mode("group"))
+        tog.addWidget(self.b_detail); tog.addWidget(self.b_group); tog.addStretch()
+        tog.addWidget(theme.btn("🖨 طباعة بيان الدخول", "", self.print_report))
+        tog.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "بيان_دخول_الموظفين")))
+        v.addLayout(tog)
+        self.hint = QLabel("يعرض هذا التقرير الموظفين الحاضرين بالبوابة فقط لاستبعاد الغائبين وتسهيل عمل الأمن.")
+        self.hint.setStyleSheet("color:#0E7490;background:#ECFEFF;border-radius:6px;padding:6px"); v.addWidget(self.hint)
+        self.t = cw.table([""], (80,), multi=False)
+        self.t.setItemDelegate(BgCellDelegate(self.t)); self.t.setAlternatingRowColors(False)
+        v.addWidget(self.t, 1)
+        self.reload()
+
+    def _set_mode(self, m):
+        self.mode = m
+        self.b_detail.setObjectName("primary" if m == "detail" else ""); self.b_group.setObjectName("primary" if m == "group" else "")
+        self.b_detail.setStyleSheet(theme.QSS); self.b_group.setStyleSheet(theme.QSS)
+        self._fill()
+
+    def reload(self):
+        d = self.day.date().toPython()
+        sh = None if self.shift.currentText() == "كل الورديات" else self.shift.currentText()
+        fac = None if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
+        self.rows = hr.gate_attendance(d, sh, fac)
+        depts = len({r["sub"] or r["dept"] for r in self.rows})
+        shift_lbl = self.shift.currentText()
+        self.k.set([("إجمالي الحاضرين بالبوابة", len(self.rows), theme.GREEN),
+                    ("الأقسام المغطاة بالحضور", depts, "#0E7490"),
+                    ("المتأخرون", sum(1 for r in self.rows if r["tier"]), "#DC2626")])
+        self._fill()
+
+    def _fill(self):
+        if self.mode == "group":
+            self.t.setColumnCount(4)
+            self.t.setHorizontalHeaderLabels(["القسم / المجموعة", "عدد الحاضرين", "تأخير رقم 1", "تأخير رقم 2"])
+            for i, w in enumerate((320, 150, 130, 130)):
+                self.t.setColumnWidth(i, w)
+            data = hr.gate_attendance_by_dept(self.day.date().toPython(),
+                    None if self.shift.currentText() == "كل الورديات" else self.shift.currentText(),
+                    None if self.fac.currentText() == "كل المصانع" else self.fac.currentText())
+            self.t.setRowCount(0)
+            for r in data:
+                i = self.t.rowCount(); self.t.insertRow(i)
+                self.t.setItem(i, 0, _cell(r["dept"])); self.t.setItem(i, 1, _cell(str(r["present"])))
+                c2 = _cell(str(r["late1"])); c3 = _cell(str(r["late2"]))
+                if r["late1"]: c2.setForeground(QColor("#B91C1C"))
+                if r["late2"]: c3.setForeground(QColor("#B91C1C"))
+                self.t.setItem(i, 2, c2); self.t.setItem(i, 3, c3)
+            return
+        self.t.setColumnCount(9)
+        self.t.setHorizontalHeaderLabels(["#", "كود الموظف", "اسم الموظف", "القسم الفرعي (المجموعة)", "المصنع/الإدارة",
+                                          "الوردية", "حالة التأخير", "وقت الدخول", "وقت الانصراف"])
+        for i, w in enumerate((44, 100, 200, 190, 150, 110, 120, 100, 100)):
+            self.t.setColumnWidth(i, w)
+        term = self.q.text().strip()
+        rows = [r for r in self.rows if not term or term in r["code"] or term in r["name"]]
+        self.t.setRowCount(0)
+        for n, r in enumerate(rows, 1):
+            i = self.t.rowCount(); self.t.insertRow(i)
+            vals = [n, r["code"], r["name"], r["sub"], r["dept"], r["shift"], r["status"],
+                    f"AM {r['log_in']}" if r["log_in"] else "—", f"PM {r['out_time']}" if r["out_time"] else "—"]
+            for c, val in enumerate(vals):
+                it = _cell(str(val))
+                if c == 6:
+                    if r["tier"]:
+                        it.setForeground(QColor("#B91C1C")); it.setBackground(QColor("#FEE2E2"))
+                    else:
+                        it.setForeground(QColor("#166534")); it.setBackground(QColor("#DCFCE7"))
+                self.t.setItem(i, c, it)
+
+    def print_report(self):
+        d = self.day.date().toString("yyyy-MM-dd")
+        head = ["#", "كود", "اسم الموظف", "القسم الفرعي", "المصنع/الإدارة", "الوردية", "حالة التأخير", "وقت الدخول", "وقت الانصراف"]
+        rows = [[n, r["code"], r["name"], r["sub"], r["dept"], r["shift"], r["status"],
+                 r["log_in"], r["out_time"]] for n, r in enumerate(self.rows, 1)]
+        sub = f"كشف حضور الموظفين بالبوابة ({len(self.rows)} حاضر) — {d} | {self.shift.currentText()}"
+        tt.print_html(self, "بيان دخول الموظفين", tt.table_html("بيان دخول الموظفين (حضور البوابة)", head, rows, sub), landscape=True)
+
+    def refresh(self):
+        self.reload()
+
+
 class LivePresencePage(QWidget):
     TITLE = "من بالداخل الآن"
     SUB = "متابعة لحظية: مين حضر النهاردة وماسجّلش خروج — مجمّع لكل مصنع. يتحدّث مع كل ضربة كارت."
