@@ -2119,7 +2119,7 @@ class LeaveSheetPage(QWidget):
         rows = hr.leave_reconciles(self.year.currentData())
         cw.fill(self.rt, rows, [("code", ""), ("name", "r"), ("dept", ""), ("annual", "n"), ("casual", "n"),
                                 ("note", "r"), ("by", ""), ("at", "t"), (lambda r: "", "")])
-        cw.add_actions(self.rt, rows, lambda r: [(("trash", "#DC2626", "حذف"), lambda rr=r: self._del(rr["id"]))])
+        cw.add_actions(self.rt, rows, lambda r: [(("x", "#DC2626", "حذف"), lambda rr=r: self._del(rr["id"]))])
 
     def _del(self, rid):
         if theme.ask(self, "حذف الإقرار ده؟"):
