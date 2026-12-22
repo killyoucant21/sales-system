@@ -1224,6 +1224,37 @@ def export_price_set():
     return redirect(url_for("page", key="export_prices", saved="ok"))
 
 
+def p_hr_movement(a):
+    ctx = PF.movement_absence(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تطبيق الحركة الجماعية.")
+    ctx["form"] = dict(title="⚡ حركة جماعية (غياب/راحة/غير مكلف…) بالنطاق", action=url_for("hr_movement_bulk"),
+                       submit="تطبيق الحركة", btn="green",
+                       fields=[dict(name="day", label="اليوم", type="date", required=True, w=150),
+                               dict(name="effect", label="الحركة", type="select", options=[e for e in hr.EFFECTS if e != "لا تغيير"], required=True),
+                               dict(name="scope", label="النطاق", type="select", options=["الكل", "مصنع", "قسم", "قسم فرعي", "كود موظف"]),
+                               dict(name="value", label="القيمة (اسم المصنع/القسم أو الكود)", w=200),
+                               dict(name="only_empty", label="اللي ملهمش حركة بس", type="select", options=["نعم", "لا"])])
+    return ctx
+
+
+@app.route("/p/hr_movement/bulk", methods=["POST"])
+def hr_movement_bulk():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    import datetime as _dt
+    scope = _SCOPE_MAP.get(request.form.get("scope", ""), "all")
+    try:
+        day = _dt.datetime.strptime(request.form.get("day"), "%Y-%m-%d").date()
+        n = hr.bulk_set_effect(day, request.form.get("effect") or "غياب", scope,
+                               (request.form.get("value") or "").strip(),
+                               only_empty=(request.form.get("only_empty", "نعم") == "نعم"), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_movement", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_movement", saved="ok", msg=f"اتطبّقت الحركة على {n} موظف."))
+
+
+PAGES["hr_movement"] = p_hr_movement
 PAGES["export_prices"] = p_export_prices
 PAGES["approve_local"] = p_approve_local
 PAGES["chat"] = p_chat
@@ -2483,7 +2514,36 @@ def p_hr_checkout(a):
     ctx["form"] = dict(title="➕ تسجيل انصراف", action=url_for("hr_checkout_do"), submit="تسجيل الانصراف",
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="out_time", label="وقت الانصراف (HH:MM)", required=True, w=150)])
+    ctx["form2"] = dict(title="⚡ انصراف جماعي (لكل الحاضرين النهاردة)", action=url_for("hr_checkout_bulk"),
+                        submit="تعيين الخروج للكل", btn="green",
+                        fields=[dict(name="out_time", label="وقت الانصراف (HH:MM)", required=True, w=150),
+                                dict(name="only_empty", label="اللي لسه ماسجّلش خروج بس", type="select", options=["نعم", "لا"])])
     return ctx
+
+
+@app.route("/p/hr_checkout/bulk", methods=["POST"])
+def hr_checkout_bulk():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    import datetime as _dt
+    from sales.models import EmployeeEffect
+    out_time = (request.form.get("out_time") or "").strip()
+    only_empty = request.form.get("only_empty", "نعم") == "نعم"
+    today = _dt.date.today()
+    n = 0
+    try:
+        with db.session() as s:
+            q = s.query(EmployeeEffect).filter(EmployeeEffect.date == today,
+                                               EmployeeEffect.log_in.isnot(None))
+            for l in q.all():
+                if only_empty and l.out_time:
+                    continue
+                l.out_time = out_time; n += 1
+            s.commit()
+    except Exception as e:
+        return redirect(url_for("page", key="hr_checkout", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_checkout", saved="ok", msg=f"اتسجّل الخروج لـ {n} موظف."))
 
 
 @app.route("/p/hr_checkout/do", methods=["POST"])
@@ -2773,7 +2833,16 @@ def p_hr_shifts(a):
     ctx["form"] = dict(title="➕ تعيين وردية لموظف", action=url_for("hr_shift_assign"), submit="حفظ الوردية",
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="shift", label="الوردية", type="select", options=list(hr.SHIFTS.keys()), required=True)])
+    ctx["form2"] = dict(title="⚡ تعيين وردية جماعي (بالنطاق)", action=url_for("hr_shift_assign_bulk"), submit="تطبيق على النطاق", btn="green",
+                        fields=[dict(name="scope", label="النطاق", type="select", options=["الكل", "مصنع", "قسم", "قسم فرعي", "كود موظف"]),
+                                dict(name="value", label="القيمة (اسم المصنع/القسم أو الكود)", w=200),
+                                dict(name="shift", label="الوردية", type="select", options=list(hr.SHIFTS.keys()), required=True),
+                                dict(name="d1", label="من تاريخ", type="date", required=True, w=150),
+                                dict(name="d2", label="إلى تاريخ", type="date", required=True, w=150)])
     return ctx
+
+
+_SCOPE_MAP = {"الكل": "all", "مصنع": "factory", "قسم": "dept", "قسم فرعي": "sub", "كود موظف": "code"}
 
 
 @app.route("/p/hr_shifts/assign", methods=["POST"])
@@ -2789,6 +2858,23 @@ def hr_shift_assign():
     except Exception as e:
         return redirect(url_for("page", key="hr_shifts", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_shifts", saved="ok"))
+
+
+@app.route("/p/hr_shifts/assign_bulk", methods=["POST"])
+def hr_shift_assign_bulk():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    import datetime as _dt
+    scope = _SCOPE_MAP.get(request.form.get("scope", ""), "all")
+    value = (request.form.get("value") or "").strip()
+    try:
+        d1 = _dt.datetime.strptime(request.form.get("d1"), "%Y-%m-%d").date()
+        d2 = _dt.datetime.strptime(request.form.get("d2"), "%Y-%m-%d").date()
+        (_rows, cnt) = hr.assign_shift_scope(scope, value, d1, d2, request.form.get("shift") or list(hr.SHIFTS.keys())[0], user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_shifts", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_shifts", saved="ok", msg=f"اتطبّقت الوردية على {cnt} موظف."))
 
 
 def p_invoices_local(a):
