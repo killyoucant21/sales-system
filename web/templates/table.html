@@ -48,7 +48,7 @@
       {% for row in rows %}
       <tr class="{{ row.cls or '' }}">
         {% for cell in row.cells %}
-          <td>{% if cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>
+          <td>{% if cell.href %}<a class="btn" style="padding:4px 12px;font-size:13px" href="{{ cell.href }}">{{ cell.text }}</a>{% elif cell.pill %}<span class="pill {{ cell.pill }}">{{ cell.text }}</span>{% else %}{{ cell.text }}{% endif %}</td>
         {% endfor %}
       </tr>
       {% endfor %}

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} {{ number }} — سيراميكا فينيسيا</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:#eef2f6;color:#1f2937;padding:20px}
+  .sheet{background:#fff;max-width:800px;margin:0 auto;padding:34px 38px;box-shadow:0 2px 16px rgba(0,0,0,.12);border-radius:6px}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #7A1026;padding-bottom:16px;margin-bottom:18px}
+  .co{font-size:22px;font-weight:bold;color:#7A1026}
+  .co span{display:block;font-size:12px;color:#6b7280;font-weight:normal;margin-top:3px}
+  .docbox{text-align:left}
+  .docbox h2{color:#7A1026;font-size:19px}
+  .docbox .num{font-size:15px;font-weight:bold;margin-top:4px}
+  .meta{display:flex;gap:30px;flex-wrap:wrap;margin:14px 0 18px;font-size:14px}
+  .meta div b{color:#374151}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+  th{background:#7A1026;color:#fff;padding:9px 8px;text-align:center;font-weight:600}
+  td{border:1px solid #e5e7eb;padding:8px;text-align:center}
+  tbody tr:nth-child(even){background:#faf7f8}
+  .totals{margin-top:16px;margin-inline-start:auto;width:300px;font-size:14px}
+  .totals div{display:flex;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #eee}
+  .totals .grand{background:#7A1026;color:#fff;font-weight:bold;border-radius:4px;font-size:15px}
+  .words{margin-top:14px;padding:10px 14px;background:#f8f4ec;border:1px solid #e8d9b8;border-radius:5px;font-size:14px}
+  .foot{margin-top:40px;display:flex;justify-content:space-between;font-size:13px;color:#4b5563}
+  .foot div{text-align:center;border-top:1px solid #9ca3af;padding-top:8px;width:200px}
+  .bar{max-width:800px;margin:0 auto 16px;display:flex;gap:10px}
+  .btn{background:#7A1026;color:#fff;border:none;padding:10px 22px;border-radius:7px;font-size:15px;cursor:pointer;text-decoration:none;font-weight:bold}
+  .btn.g{background:#6b7280}
+  @media print{body{background:#fff;padding:0}.sheet{box-shadow:none;max-width:100%}.bar{display:none}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button class="btn" onclick="window.print()">🖨 طباعة / حفظ PDF</button>
+  <a class="btn g" href="{{ back }}">رجوع</a>
+</div>
+<div class="sheet">
+  <div class="top">
+    <div class="co">سيراميكا فينيسيا<span>نظام إدارة الموارد — ERP</span></div>
+    <div class="docbox"><h2>{{ title }}</h2><div class="num">رقم: {{ number }}</div>
+      <div style="font-size:13px;margin-top:4px;color:#6b7280">الحالة: {{ status }}</div></div>
+  </div>
+  <div class="meta">
+    <div><b>العميل:</b> {{ customer }}</div>
+    <div><b>التاريخ:</b> {{ date }}</div>
+    <div><b>السداد:</b> {{ payment }}</div>
+    {% if country %}<div><b>الدولة:</b> {{ country }}</div>{% endif %}
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>الكود</th><th>الصنف</th><th>المقاس</th><th>الفرز</th><th>الكراتين</th><th>الأمتار</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+    <tbody>
+    {% for l in lines %}
+      <tr><td>{{ loop.index }}</td><td>{{ l.code }}</td><td>{{ l.desc }}</td><td>{{ l.size }}</td><td>{{ l.sorting }}</td>
+      <td>{{ "{:,.0f}".format(l.boxes) }}</td><td>{{ "{:,.2f}".format(l.qty) }}</td><td>{{ "{:,.2f}".format(l.price) }}</td><td>{{ "{:,.2f}".format(l.total) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="totals">
+    <div><span>الإجمالي قبل الضريبة</span><span>{{ "{:,.2f}".format(subtotal) }}</span></div>
+    {% if discount %}<div><span>الخصم</span><span>{{ "{:,.2f}".format(discount) }}</span></div>{% endif %}
+    <div><span>ضريبة القيمة المضافة</span><span>{{ "{:,.2f}".format(vat) }}</span></div>
+    <div class="grand"><span>الإجمالي ({{ currency }})</span><span>{{ "{:,.2f}".format(total) }}</span></div>
+  </div>
+  {% if words %}<div class="words"><b>فقط:</b> {{ words }} لا غير.</div>{% endif %}
+  <div class="foot"><div>المحاسب</div><div>مدير المبيعات</div><div>المستلم</div></div>
+</div>
+</body>
+</html>

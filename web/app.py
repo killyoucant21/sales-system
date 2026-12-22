@@ -271,6 +271,47 @@ def _customers():
                 for c in s.query(Customer).order_by(Customer.name).all()]
 
 
+def _words(amount):
+    try:
+        from sales import tafqeet
+        return tafqeet.tafqeet(amount)
+    except Exception:
+        return ""
+
+
+@app.route("/print/permit/<int:pid>")
+def print_permit(pid):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales import cycle
+    p = cycle.get_permit(pid)
+    cust = p.customer.name if getattr(p, "customer", None) else ""
+    lines = [dict(code=l.code, desc=l.description, size=l.size, sorting=l.sorting,
+                  boxes=l.boxes or 0, qty=l.qty or 0, price=l.unit_price or 0, total=l.total or 0) for l in p.lines]
+    key = {"local": "local_permits", "cash": "cash_permits", "export": "export_permits"}.get(p.channel, "local_permits")
+    return render_template("print_doc.html", title="تصريح بيع", number=p.number, date=str(p.date),
+                           customer=cust, payment=p.payment or "", status=p.status, lines=lines,
+                           subtotal=p.subtotal or 0, discount=p.discount or 0, vat=p.vat or 0, total=p.total or 0,
+                           currency=p.currency or "ج.م", country=getattr(p, "country", ""),
+                           words=_words(p.total or 0), back=url_for("page", key=key))
+
+
+@app.route("/print/delivery/<int:did>")
+def print_delivery(did):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales import cycle
+    d = cycle.get_delivery(did)
+    cust = d.customer.name if getattr(d, "customer", None) else ""
+    lines = [dict(code=l.code, desc=l.description, size=l.size, sorting=l.sorting,
+                  boxes=l.boxes or 0, qty=l.qty or 0, price=l.unit_price or 0, total=l.total or 0) for l in d.lines]
+    return render_template("print_doc.html", title="إذن تسليم وفاتورة", number=d.number, date=str(d.date),
+                           customer=cust, payment="", status=d.status, lines=lines,
+                           subtotal=d.subtotal or 0, discount=d.discount or 0, vat=d.vat or 0, total=d.total or 0,
+                           currency="ج.م", country=getattr(d, "country", ""),
+                           words=_words(d.total or 0), back=url_for("page", key="deliveries"))
+
+
 @app.route("/action/<list_key>", methods=["POST"])
 def permit_action(list_key):
     u = _user()
@@ -411,7 +452,8 @@ def _permits_page(args, channel, title, color, list_key=None):
     for n, r in enumerate(rows_src, 1):
         rows.append(_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("governorate", ""),
                           {"text": r["status"], "pill": _ST_PILL.get(r["status"], "")},
-                          f"{nz(r['boxes']):,.0f}", f"{nz(r['meters']):,.2f}", f"{nz(r['total']):,.2f}"]))
+                          f"{nz(r['boxes']):,.0f}", f"{nz(r['meters']):,.2f}", f"{nz(r['total']):,.2f}",
+                          {"text": "🖨 طباعة", "href": url_for("print_permit", pid=r["id"])}]))
     total = sum(nz(r["total"]) for r in rows_src)
     act_msg = {"submitted": "تم إرسال التصريح للاعتماد.", "approved": "تم اعتماد التصريح.",
                "rejected": "تم رفض التصريح.", "notfound": None}.get(args.get("act"))
@@ -429,7 +471,7 @@ def _permits_page(args, channel, title, color, list_key=None):
                 kpis=[(len(rows_src), "عدد التصاريح", color),
                       (f"{sum(nz(r['meters']) for r in rows_src):,.0f}", "إجمالي الأمتار", "#0E7490"),
                       (f"{total:,.0f}", "إجمالي القيمة", "#059669")],
-                headers=["#", "رقم التصريح", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                headers=["#", "رقم التصريح", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي", "طباعة"],
                 rows=rows)
 
 
@@ -450,7 +492,8 @@ def p_deliveries(args):
     rows_src = cycle.deliveries_list()
     rows = [_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""),
                   {"text": r.get("status", ""), "pill": _ST_PILL.get(r.get("status", ""), "")},
-                  f"{r.get('boxes', 0):,.0f}", f"{r.get('meters', 0):,.2f}"]) for n, r in enumerate(rows_src, 1)]
+                  f"{r.get('boxes', 0):,.0f}", f"{r.get('meters', 0):,.2f}",
+                  {"text": "🖨 طباعة", "href": url_for("print_delivery", did=r["id"])}]) for n, r in enumerate(rows_src, 1)]
     msg = {"ok": "تم إنشاء إذن التسليم والصرف من المخزن.", "err": None}.get(args.get("saved"))
     note = ("⚠ " + (args.get("msg") or "تعذّر إنشاء الإذن — تأكد إن التصريح معتمد.")) if args.get("saved") == "err" else None
     return dict(heading="إذون تسليم المبيعات", subtitle="إذون التسليم والصرف من المخزن.", saved=msg, note=note,
@@ -460,7 +503,7 @@ def p_deliveries(args):
                                   dict(name="car", label="السيارة", w=140), dict(name="driver", label="السائق", w=140),
                                   dict(name="driver_phone", label="تليفون السائق", w=140)]),
                 kpis=[(len(rows_src), "عدد الإذون", "#C62A3E")],
-                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار"], rows=rows)
+                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار", "طباعة"], rows=rows)
 
 
 @app.route("/p/deliveries/new", methods=["POST"])
