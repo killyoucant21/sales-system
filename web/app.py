@@ -633,6 +633,125 @@ for _k, _fn in PF.PAGES_FULL.items():
     PAGES.setdefault(_k, _fn)
 
 
+# ===== أزرار إدخال تفاعلية إضافية (تحفظ فعلياً) =====
+def _flash(a, ok_msg):
+    return (ok_msg if a.get("saved") == "ok" else None,
+            ("⚠ " + a.get("msg", "تعذّر الحفظ.")) if a.get("saved") == "err" else None)
+
+
+def p_fin_cash_out(a):
+    ctx = PF.cash_out(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المصروف وحفظه.")
+    ctx["form"] = dict(title="➕ تسجيل مصروف", action=url_for("fin_expense_new"), submit="حفظ المصروف",
+                       fields=[dict(name="category", label="النوع/البند", required=True, w=180),
+                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
+                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "بنك", "شيك"]),
+                               dict(name="notes", label="ملاحظات", w=200)])
+    return ctx
+
+
+@app.route("/p/fin_cash_out/new", methods=["POST"])
+def fin_expense_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import finance as fin
+    try:
+        fin.add_expense(request.form.get("category") or "مصروف", float(request.form.get("amount") or 0),
+                        user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
+                        method=request.form.get("method", "نقدي"), notes=request.form.get("notes", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="fin_cash_out", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="fin_cash_out", saved="ok"))
+
+
+def p_fin_cash_in(a):
+    ctx = PF.cash_in(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الوارد وحفظه.")
+    ctx["form"] = dict(title="➕ تسجيل وارد نقدي", action=url_for("fin_cashin_new"), submit="حفظ الوارد",
+                       fields=[dict(name="amount", label="المبلغ", type="number", required=True, w=130),
+                               dict(name="reason", label="البيان/المصدر", required=True, w=220)])
+    return ctx
+
+
+@app.route("/p/fin_cash_in/new", methods=["POST"])
+def fin_cashin_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import finance as fin
+    try:
+        fin.add_cash("in", float(request.form.get("amount") or 0), request.form.get("reason") or "وارد",
+                     user_name=getattr(u, "full_name", "") or getattr(u, "username", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="fin_cash_in", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="fin_cash_in", saved="ok"))
+
+
+def p_fin_statement(a):
+    ctx = PF.customer_statement(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل التحصيل من العميل وحفظه.")
+    ctx["form"] = dict(title="➕ تحصيل من عميل", action=url_for("collect_new"), submit="حفظ التحصيل",
+                       fields=[dict(name="customer", label="كود العميل", required=True, w=130),
+                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
+                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "بنك", "شيك"])])
+    return ctx
+
+
+@app.route("/p/fin_statement/new", methods=["POST"])
+def collect_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import collections as col
+    cust_raw = (request.form.get("customer") or "").strip()
+    m = re.match(r"^\s*(\d+)", cust_raw)
+    cid = int(m.group(1)) if m else None
+    if not cid:
+        return redirect(url_for("page", key="fin_statement", saved="err", msg="اكتب كود العميل في أول الاسم."))
+    try:
+        col.add_payment(cid, float(request.form.get("amount") or 0),
+                        user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
+                        method=request.form.get("method", "نقدي"))
+    except Exception as e:
+        return redirect(url_for("page", key="fin_statement", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="fin_statement", saved="ok"))
+
+
+def p_security_exit(a):
+    ctx = PF.security_exit(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم اعتماد خروج الشحنة من البوابة.")
+    ctx["form"] = dict(title="⚙ اعتماد خروج شحنة", action=url_for("security_exit_do"), submit="اعتماد الخروج", btn="",
+                       fields=[dict(name="number", label="رقم إذن التسليم", required=True, w=160)])
+    return ctx
+
+
+@app.route("/p/security_exit/do", methods=["POST"])
+def security_exit_do():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    num = (request.form.get("number") or "").strip()
+    did = None
+    for r in cycle.deliveries_list():
+        if str(r.get("number")).strip() == num:
+            did = r["id"]; break
+    if not did:
+        return redirect(url_for("page", key="security_exit", saved="err", msg="لم يتم العثور على الإذن."))
+    try:
+        cycle.gate_exit([did], user_name=getattr(u, "full_name", "") or getattr(u, "username", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="security_exit", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="security_exit", saved="ok"))
+
+
+PAGES["fin_cash_out"] = p_fin_cash_out
+PAGES["fin_cash_in"] = p_fin_cash_in
+PAGES["fin_statement"] = p_fin_statement
+PAGES["security_exit"] = p_security_exit
+
+
 if __name__ == "__main__":
     _ensure_db()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)

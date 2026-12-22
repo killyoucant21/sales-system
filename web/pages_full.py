@@ -32,11 +32,15 @@ LBL = {
     "to_whom": "إلى", "created_at": "أُنشئ", "created_by": "بواسطة", "amount": "المبلغ", "supplier": "المورد",
     "note": "ملاحظات", "late_minutes": "تأخير(د)", "effect": "المؤثر", "job": "الوظيفة", "phone": "التليفون",
     "insurance_no": "رقم التأمين", "nid": "الرقم القومي", "hire_date": "تاريخ التعيين", "state": "الحالة",
+    "method": "طريقة الدفع", "notes": "ملاحظات", "due_date": "الاستحقاق", "bank": "البنك", "cheque": "الشيك",
+    "deliveries": "إذون التسليم", "permits": "التصاريح", "customers": "العملاء", "invoice": "الفاتورة",
+    "paid": "المدفوع", "remain": "المتبقي", "job": "الوظيفة", "shift_name": "الوردية",
 }
 
 _HIDE = {"customer_id", "item_id", "permit_id", "delivery_ids", "invoices", "permits_txt", "customers_txt",
          "channel", "rate", "currency", "total_egp", "agent_code", "reject_reason", "statuses", "exit_at",
-         "approved_at", "submitted_at", "approved_by", "channel_name", "sale_type", "before_tax", "trailer"}
+         "approved_at", "submitted_at", "approved_by", "channel_name", "sale_type", "before_tax", "trailer",
+         "cancel", "ref"}
 
 
 def _fmt(v):
