@@ -359,3 +359,57 @@ class AuditPage(QWidget):
         for r in rows: r["at_s"] = f"{r['at']:%Y-%m-%d %H:%M:%S}"
         cw.fill(self.t, rows, [("at_s", ""), ("user", "b"), ("action", ""), ("target", ""), ("details", "r"), ("result", "s"), ("computer", ""), ("ip", "")])
         self.sum.setText(f"{len(rows):,} حركة")
+
+
+class CustomFieldsPage(QWidget):
+    """تعريف الأعمدة/الحقول الإضافية لكل كيان — بتظهر في البرنامج والويب."""
+    TITLE = "الحقول الإضافية"
+
+    def __init__(self, user):
+        from . import cycle_widgets as cw
+        from .. import custom_fields as cf
+        super().__init__(); self.user = user; self.cf = cf
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("الحقول الإضافية (أعمدة تضيفها بنفسك)",
+                              "عرّف أعمدة زيادة لأي كيان — بتظهر في شاشة الإدخال والجدول، في البرنامج والويب", [], "#7C3AED"))
+        bar = QHBoxLayout()
+        self.ent = QComboBox()
+        for key, label in cf.ENTITIES.items():
+            self.ent.addItem(label, key)
+        self.ent.currentIndexChanged.connect(self.reload)
+        bar.addWidget(QLabel("الكيان:")); bar.addWidget(self.ent, 1)
+        self.fld = QLineEdit(); self.fld.setPlaceholderText("اسم الحقل الجديد (مثلاً: مندوب المبيعات)")
+        bar.addWidget(self.fld, 2)
+        bar.addWidget(theme.btn("➕ إضافة حقل", "primary", self.add))
+        v.addLayout(bar)
+        self.t = QTableWidget(0, 2); self.t.setHorizontalHeaderLabels(["اسم الحقل", "حذف"])
+        self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False)
+        self.t.setColumnWidth(0, 360); self.t.horizontalHeader().setStretchLastSection(True)
+        v.addWidget(self.t, 1)
+        v.addWidget(theme.hint("بعد ما تضيف حقل بيظهر فورًا في شاشة الإدخال وفي الجدول للكيان ده — وبرضه في الموقع (الويب)."))
+        self.fld.returnPressed.connect(self.add)
+        self.reload()
+
+    def _entity(self):
+        return self.ent.currentData()
+
+    def reload(self, *_):
+        ent = self._entity()
+        flds = self.cf.get_defs(ent)
+        self.t.setRowCount(0)
+        for name in flds:
+            i = self.t.rowCount(); self.t.insertRow(i)
+            it = QTableWidgetItem(name); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, 0, it)
+            btn = theme.btn("🗑 حذف", "danger", lambda _=0, n=name: self.remove(n))
+            self.t.setCellWidget(i, 1, btn)
+
+    def add(self):
+        name = self.fld.text().strip()
+        if not name:
+            theme.info(self, "اكتب اسم الحقل الأول."); return
+        self.cf.add_field(self._entity(), name)
+        self.fld.clear(); self.reload()
+
+    def remove(self, name):
+        if theme.ask(self, f"حذف الحقل «{name}»؟ (البيانات المتسجّلة فيه بتفضل محفوظة)"):
+            self.cf.remove_field(self._entity(), name); self.reload()

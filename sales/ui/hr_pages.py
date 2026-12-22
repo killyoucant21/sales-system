@@ -248,7 +248,7 @@ class EmployeeDirectoryPage(QWidget):
             self.t.setCellWidget(i, 8, ops)
         from . import cf_widgets as _cfw
         from ..models import Employee as _Emp
-        _cfw.fill_grid(self.t, "employee", _Emp, [getattr(e, "id", None) for e in self.rows], 9)
+        _cfw.fill_grid(self.t, "employee", _Emp, [getattr(e, "id", None) for e in self.rows], 9, has_actions=True)
 
     def _sel(self):
         r = self.t.currentRow()
