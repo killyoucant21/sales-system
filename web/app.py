@@ -163,13 +163,28 @@ def _tbl(cells, cls=""):
     return {"cells": out, "cls": cls}
 
 
+# خريطة: مفتاح الشاشة ← كيان الحقول الإضافية (لزرار «➕ عمود» السريع)
+_CF_KEY_ENTITY = {
+    "items": "item", "items_gs1": "item", "price_edit": "item",
+    "customers_local": "customer", "customers_export": "customer",
+    "hr_directory": "employee",
+    "sup_register": "supplier", "sup_accounts": "supplier",
+    "local_permits": "permit", "cash_permits": "permit", "export_permits": "permit",
+    "invoices_local": "permit", "deliveries": "permit",
+    "hr_effects": "effect", "hr_warnings": "warning", "hr_certificates": "certificate",
+    "hr_clinic": "clinic", "hr_it_custody": "custody", "hr_exits": "exit", "hr_postal": "letter",
+    "fin_cash_out": "expense", "fin_cash_in": "cashmove",
+    "fin_checks": "payment", "fin_bank": "payment", "fin_statement": "payment",
+}
+
+
 @app.route("/p/<key>")
 def page(key):
     u = _user()
     if not u:
         return redirect(url_for("login"))
     fn = PAGES.get(key)
-    ctx = dict(active=key, open_group=_KEY_GROUP.get(key), **_common())
+    ctx = dict(active=key, open_group=_KEY_GROUP.get(key), cf_entity_for_key=_CF_KEY_ENTITY.get(key), **_common())
     if not fn:
         ctx.update(heading="قيد الإنشاء للويب", subtitle="الشاشة دي بيتم تحويلها للويب حالياً.", headers=["—"], rows=[],
                    note="الصفحة دي موجودة في برنامج سطح المكتب وجاري تحويلها للويب.")
