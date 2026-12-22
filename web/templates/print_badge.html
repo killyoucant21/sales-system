@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><title>بطاقة {{ e.name }}</title>
+<style>
+  body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:#eef2f6;padding:24px;text-align:center}
+  .bar{margin-bottom:16px}
+  .btn{background:#0E7490;color:#fff;border:none;padding:10px 22px;border-radius:7px;font-size:15px;cursor:pointer;text-decoration:none;font-weight:bold}
+  .btn.g{background:#6b7280}
+  .badge{width:340px;margin:0 auto;border:2px solid #0E7490;border-radius:16px;padding:18px;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.12)}
+  .co{color:#0E7490;font-weight:bold;font-size:16px;border-bottom:2px solid #0E7490;padding-bottom:8px;margin-bottom:12px}
+  .nm{font-size:20px;font-weight:bold;margin:8px 0}
+  .row{font-size:14px;color:#374151;margin:3px 0}
+  .code{margin-top:10px;font-size:13px;color:#6b7280}
+  @media print{body{background:#fff;padding:0}.bar{display:none}.badge{box-shadow:none}}
+</style></head>
+<body>
+<div class="bar">
+  <button class="btn" onclick="window.print()">🖨 طباعة البطاقة</button>
+  <a class="btn g" href="{{ back }}">رجوع</a>
+</div>
+<div class="badge">
+  <div class="co">{{ company }}</div>
+  {% if qr %}<img src="{{ qr }}" width="140" height="140" alt="QR">{% endif %}
+  <div class="nm">{{ e.name }}</div>
+  <div class="row">الكود: <b>{{ e.code }}</b></div>
+  {% if e.job %}<div class="row">الوظيفة: {{ e.job }}</div>{% endif %}
+  {% if e.factory %}<div class="row">المصنع: {{ e.factory }}</div>{% endif %}
+  {% if e.dept %}<div class="row">القسم: {{ e.dept }}</div>{% endif %}
+  <div class="code">كود الكارت: {{ e.card_code or e.code }}</div>
+</div>
+</body>
+</html>

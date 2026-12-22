@@ -688,7 +688,7 @@ def fin_cashin_new():
         return redirect(url_for("login"))
     from sales import finance as fin
     try:
-        fin.add_cash("in", float(request.form.get("amount") or 0), request.form.get("reason") or "وارد",
+        fin.add_cash("وارد", float(request.form.get("amount") or 0), request.form.get("reason") or "وارد",
                      user_name=getattr(u, "full_name", "") or getattr(u, "username", ""))
     except Exception as e:
         return redirect(url_for("page", key="fin_cash_in", saved="err", msg=str(e)[:100]))
@@ -1428,6 +1428,54 @@ def eta_send():
     return redirect(url_for("page", key="eta", saved="ok"))
 
 
+def _qr_uri(text):
+    try:
+        import qrcode, io, base64
+        img = qrcode.make(str(text or ""))
+        buf = io.BytesIO(); img.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return ""
+
+
+def p_hr_sheets(a):
+    rows_src = hr.roster() if hasattr(hr, "roster") else []
+    rows = [_tbl([n, r.get("code", ""), r.get("name", ""), r.get("factory", ""), r.get("dept", ""),
+                  r.get("shift", ""), {"text": "🖨 بطاقة", "href": url_for("print_badge", code=r.get("code", ""))}])
+            for n, r in enumerate(rows_src, 1)]
+    return dict(heading="كشوف وبطاقات", subtitle="كشف الحضور اليومي للطباعة + بطاقة موظف QR.",
+                new_url=url_for("print_sheet"), new_label="🖨 طباعة كشف الحضور اليومي",
+                kpis=[(len(rows_src), "عدد الموظفين", "#0E7490")],
+                headers=["#", "الكود", "الاسم", "المصنع", "القسم", "الوردية", "بطاقة"], rows=rows)
+
+
+@app.route("/print/sheet")
+def print_sheet():
+    if not _user():
+        return redirect(url_for("login"))
+    rows = hr.roster() if hasattr(hr, "roster") else []
+    return render_template("print_sheet.html", rows=rows, today=str(dt.date.today()),
+                           company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
+                           back=url_for("page", key="hr_sheets"))
+
+
+@app.route("/print/badge/<code>")
+def print_badge(code):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales.models import Employee
+    with db.session() as s:
+        e = s.scalar(select(Employee).where(Employee.code == code))
+        emp = dict(code=e.code, name=e.name, factory=e.factory or "", job=e.job or "",
+                   card_code=getattr(e, "card_code", "") or "", dept=getattr(e, "form_emp", "") or "") if e else None
+    if not emp:
+        return redirect(url_for("page", key="hr_sheets"))
+    qr = _qr_uri(emp["card_code"] or emp["code"])
+    return render_template("print_badge.html", e=emp, qr=qr,
+                           company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
+                           back=url_for("page", key="hr_sheets"))
+
+
 def p_hr_checkout(a):
     ctx = PF.checkout(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الانصراف وحفظه.")
@@ -1469,6 +1517,7 @@ PAGES["hr_kiosk"] = p_hr_kiosk
 PAGES["hr_leave_sheet"] = p_hr_leave_sheet
 PAGES["returns"] = p_returns
 PAGES["hr_checkout"] = p_hr_checkout
+PAGES["hr_sheets"] = p_hr_sheets
 PAGES["eta"] = p_eta
 for _lk, _kd in _PURCH_KIND.items():
     PAGES[_lk] = _mk_purch_page(_lk, _kd)
