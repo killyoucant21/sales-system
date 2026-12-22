@@ -1254,6 +1254,93 @@ def hr_movement_bulk():
     return redirect(url_for("page", key="hr_movement", saved="ok", msg=f"اتطبّقت الحركة على {n} موظف."))
 
 
+def p_hr_salary_permits(a):
+    perms = hr.salary_permits(status=None) if "status" in hr.salary_permits.__code__.co_varnames else hr.salary_permits()
+    rows = [_tbl([p.get("id"), p.get("code"), p.get("name"), p.get("by"), p.get("reason"),
+                  {"text": p.get("status"), "pill": _PILL.get(p.get("status"), "")},
+                  str(p.get("at") or "")]) for p in perms]
+    ctx = dict(heading="تدقيق تعديل المرتبات", subtitle="طلبات تعديل المرتب — اعتمد التصريح عشان الموظف يقدر يعدّل.",
+               headers=["رقم التصريح", "كود الموظف", "الاسم", "طالب التعديل", "السبب", "الحالة", "التاريخ"], rows=rows)
+    ctx["saved"], ctx["note"] = _flash(a, "تم اعتماد تصريح تعديل المرتب.")
+    ctx["form"] = dict(title="✔ اعتماد تصريح تعديل مرتب", action=url_for("salary_permit_approve"),
+                       submit="اعتماد التصريح", btn="green",
+                       fields=[dict(name="permit_id", label="رقم التصريح (من الجدول)", required=True, w=160)])
+    ctx["form2"] = dict(title="➕ طلب تصريح تعديل مرتب لموظف", action=url_for("salary_permit_request"),
+                        submit="طلب تصريح",
+                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                                dict(name="reason", label="السبب", w=200)])
+    return ctx
+
+
+@app.route("/p/hr_salary_permits/approve", methods=["POST"])
+def salary_permit_approve():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    try:
+        hr.approve_salary_permit(int(request.form.get("permit_id") or 0), getattr(u, "username", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_salary_permits", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_salary_permits", saved="ok"))
+
+
+@app.route("/p/hr_salary_permits/request", methods=["POST"])
+def salary_permit_request():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_salary_permits", saved="err", msg="الموظف مش موجود."))
+    try:
+        hr.request_salary_permit(eid, getattr(u, "username", ""), request.form.get("reason", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_salary_permits", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_salary_permits", saved="ok", msg="تم تسجيل طلب التصريح."))
+
+
+@app.route("/export/certificate/<int:cid>.docx")
+def certificate_docx(cid):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    import io, re as _re
+    from docx import Document
+    from docx.shared import Pt
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from sales.models import Certificate
+    with db.session() as s:
+        c = s.get(Certificate, cid)
+        if not c:
+            return redirect(url_for("page", key="hr_certificates", saved="err", msg="الشهادة مش موجودة."))
+        emp_id, kind, to_whom = c.employee_id, c.kind, c.to_whom
+    html = hr.certificate_html(emp_id, kind, to_whom)
+    text = _re.sub(r"<br\s*/?>", "\n", html)
+    text = _re.sub(r"</(p|div|h[1-6]|tr)>", "\n", text)
+    text = _re.sub(r"<[^>]+>", "", text)
+    import html as _h
+    text = _h.unescape(text)
+    lines = [ln.strip() for ln in text.splitlines()]
+    doc = Document()
+    try:
+        doc.styles["Normal"].font.name = "Arial"; doc.styles["Normal"].font.size = Pt(13)
+    except Exception:
+        pass
+    first = True
+    for ln in lines:
+        if not ln:
+            continue
+        p = doc.add_paragraph(ln)
+        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        if first:
+            p.runs[0].bold = True; p.runs[0].font.size = Pt(16)
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER; first = False
+    buf = io.BytesIO(); doc.save(buf); buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name=f"شهادة_{cid}.docx",
+                     mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+
+
+PAGES["hr_salary_permits"] = p_hr_salary_permits
 PAGES["hr_movement"] = p_hr_movement
 PAGES["export_prices"] = p_export_prices
 PAGES["approve_local"] = p_approve_local
@@ -2624,7 +2711,8 @@ def p_hr_certificates(a):
     _defs, _cv = _cf_bulk("certificate", _Crt, [r.get("id") for r in cs])
     rows = [_tbl([n, r.get("emp_code", r.get("code", "")), r.get("emp_name", r.get("name", "")),
                   r.get("kind", ""), r.get("to_whom", ""), str(r.get("date", "")),
-                  {"text": "🖨 طباعة", "href": url_for("print_certificate", cid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs)))
+                  {"text": "🖨 طباعة", "href": url_for("print_certificate", cid=r["id"])},
+                  {"text": "⤓ Word", "href": url_for("certificate_docx", cid=r["id"])}] + _cv.get(r.get("id"), [""] * len(_defs)))
             for n, r in enumerate(cs, 1)]
     msg, note = _flash(a, "تم إصدار الشهادة وحفظها.")
     return dict(heading="الشهادات والمستخرجات", subtitle="الشهادات الصادرة للموظفين.", saved=msg, note=note,
@@ -2632,7 +2720,7 @@ def p_hr_certificates(a):
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="kind", label="نوع الشهادة", type="select", options=hr.CERT_KINDS, required=True),
                                   dict(name="to_whom", label="إلى جهة", w=200)] + _cf_fields("certificate")),
-                headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة"] + _defs, rows=rows)
+                headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة", "Word"] + _defs, rows=rows)
 
 
 @app.route("/p/hr_certificates/new", methods=["POST"])
