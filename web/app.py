@@ -1257,7 +1257,7 @@ def hr_movement_bulk():
 def p_hr_salary_permits(a):
     perms = hr.salary_permits(status=None) if "status" in hr.salary_permits.__code__.co_varnames else hr.salary_permits()
     rows = [_tbl([p.get("id"), p.get("code"), p.get("name"), p.get("by"), p.get("reason"),
-                  {"text": p.get("status"), "pill": _PILL.get(p.get("status"), "")},
+                  {"text": p.get("status"), "pill": _ST_PILL.get(p.get("status"), "")},
                   str(p.get("at") or "")]) for p in perms]
     ctx = dict(heading="تدقيق تعديل المرتبات", subtitle="طلبات تعديل المرتب — اعتمد التصريح عشان الموظف يقدر يعدّل.",
                headers=["رقم التصريح", "كود الموظف", "الاسم", "طالب التعديل", "السبب", "الحالة", "التاريخ"], rows=rows)
