@@ -1282,9 +1282,15 @@ def p_customers_export(a):
     ctx = PF.customers_export(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم إضافة وكيل التصدير وحفظه.")
     ctx["form"] = dict(title="➕ إضافة وكيل تصدير", action=url_for("agent_new"), submit="حفظ الوكيل",
-                       fields=[dict(name="name", label="اسم الوكيل/الشركة", required=True, w=220),
+                       fields=[dict(name="name", label="اسم العميل / الشركة", required=True, w=220),
+                               dict(name="nickname", label="اسم الشهرة", w=140),
                                dict(name="country", label="الدولة", required=True, w=140),
-                               dict(name="phone", label="التليفون", w=140)])
+                               dict(name="cc", label="كود الدولة", w=90),
+                               dict(name="city", label="المدينة / المقاطعة", w=150),
+                               dict(name="tax_id", label="الرقم الضريبي الدولي", w=160),
+                               dict(name="address", label="العنوان وميناء الاستلام", w=220),
+                               dict(name="phone", label="التليفون", w=140),
+                               dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer"))
     return ctx
 
 
@@ -1294,9 +1300,14 @@ def agent_new():
     if not u:
         return redirect(url_for("login"))
     from sales import export_sales as xp
+    from sales.models import Customer
     try:
-        xp.save_agent(dict(name=request.form.get("name", ""), country=request.form.get("country", ""),
-                           phone=request.form.get("phone", "")))
+        xp.save_agent(dict(name=request.form.get("name", ""), nickname=request.form.get("nickname", ""),
+                           country=request.form.get("country", ""), cc=request.form.get("cc", ""),
+                           city=request.form.get("city", ""), tax_id=request.form.get("tax_id", ""),
+                           address=request.form.get("address", ""), phone=request.form.get("phone", ""),
+                           notes=request.form.get("notes", "")))
+        _apply_cf("customer", Customer, match={"name": request.form.get("name", "").strip()})
     except Exception as e:
         return redirect(url_for("page", key="customers_export", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="customers_export", saved="ok"))
