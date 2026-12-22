@@ -2944,6 +2944,7 @@ class LeaveSheetPage(QWidget):
         bar = QHBoxLayout()
         bar.addWidget(theme.btn("📅 صحيفة الإجازات", "primary", self.reload))
         bar.addWidget(theme.btn("✔ إقرار مطابقة وترحيل الرصيد", "", self.reconcile))
+        bar.addWidget(theme.btn("🚫 استنفاد الرصيد (إيقاف + إقرار)", "danger", self.exhaust_balance))
         bar.addWidget(theme.btn("📊 ملخص السنوات (2022–الآن)", "", self.year_summary))
         bar.addStretch()
         bar.addWidget(theme.btn("📄 قالب فاضي", "excel", lambda: ImportDialog(self, "leaves", self.user).template()))
@@ -2971,7 +2972,9 @@ class LeaveSheetPage(QWidget):
         sh = hr.leave_sheet(self.emp, self.year.currentData(), self.scope.currentData())
         if not sh:
             return
-        self.h_name.setText(f"{sh['name']}  ({sh['code']})")
+        blocked = hr.is_leave_blocked(self.emp)
+        tag = "   🚫 موقوف صرف إجازات (استنفد رصيده)" if blocked else ""
+        self.h_name.setText(f"{sh['name']}  ({sh['code']}){tag}")
         self.h_meta.setText(f"{sh['dept']} — {sh['sub']}   •   {sh['national_id']}")
         self.h_annual.setText(f"الرصيد السنوي الحالي: {sh['annual_left']:.2f}")
         self.h_casual.setText(f"الرصيد العارض الحالي: {sh['casual_left']:.2f}")
@@ -2981,6 +2984,21 @@ class LeaveSheetPage(QWidget):
                     ("إجمالي سنوي + عارضة", sh["annual_total"] + sh["casual_total"], theme.GREEN)])
         cw.fill(self.t, [dict(p=n, **r) for n, r in enumerate(sh["rows"], 1)],
                 [("p", ""), ("date", "d"), ("day", ""), ("type", ""), ("shift", ""), ("by", "")])
+
+    def exhaust_balance(self):
+        if not self.emp:
+            theme.info(self, "اختر موظف الأول."); return
+        if hr.is_leave_blocked(self.emp):
+            if theme.ask(self, "الموظف ده موقوف صرف إجازات حاليًا.\nعايز تعيد تفعيله (تسمح بصرف إجازات تاني)؟"):
+                hr.set_leave_block(self.emp, False, getattr(self.user, "username", ""))
+                theme.info(self, "اتعاد تفعيل صرف الإجازات للموظف.", "تم"); self.reload()
+            return
+        if not theme.ask(self, "إيقاف صرف الإجازات للموظف ده (استنفد رصيده)؟\n"
+                               "هيتمنع تسجيل أي إجازة ليه لحد ما تعيد تفعيله، وهيتطبع إقرار يمضيه."):
+            return
+        hr.set_leave_block(self.emp, True, getattr(self.user, "username", ""))
+        tt.print_html(self, "إقرار استنفاد الرصيد", hr.leave_exhausted_ack_html(self.emp), landscape=False)
+        self.reload()
 
     def reconcile(self):
         if not self.emp:

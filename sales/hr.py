@@ -275,8 +275,15 @@ def cycle_counts(emp_id, year=None, month=None):
     return {"present": present, "absent": absent, "late_days": late_days, "late_minutes": late_min}
 
 
-def set_effect(emp_id, date, effect, shift="", late=0, user=""):
+LEAVE_BLOCK_TYPES = ("يوم سنوي", "نصف يوم سنوي", "عارضة")   # اللي بتتمنع لو الموظف موقوف صرف إجازات
+
+
+def set_effect(emp_id, date, effect, shift="", late=0, user="", force=False):
     with db.session() as s:
+        if not force and effect in LEAVE_BLOCK_TYPES:
+            e = s.get(Employee, emp_id)
+            if e and e.leave_blocked:
+                raise ValueError(f"الموظف «{e.name}» موقوف صرف إجازات (استنفد رصيده). لازم إعادة تفعيل من صحيفة الإجازات.")
         l = s.scalar(select(EmployeeEffect).where(EmployeeEffect.employee_id == emp_id, EmployeeEffect.date == date))
         if effect in ("", "لا تغيير"):
             if l: s.delete(l)
@@ -285,6 +292,59 @@ def set_effect(emp_id, date, effect, shift="", late=0, user=""):
                 l = EmployeeEffect(employee_id=emp_id, date=date); s.add(l)
             l.effect = effect; l.shift = shift; l.late_minutes = int(late or 0); l.created_by = user
         s.commit()
+
+
+def set_leave_block(emp_id, blocked, user=""):
+    """إيقاف/تفعيل صرف الإجازات للموظف (استنفاد الرصيد)."""
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+        if not e:
+            raise ValueError("الموظف غير موجود")
+        e.leave_blocked = bool(blocked); s.commit()
+        try:
+            log_action("إيقاف صرف إجازات" if blocked else "إعادة تفعيل صرف إجازات",
+                       f"{e.code} - {e.name}", user=user or None)
+        except Exception:
+            pass
+
+
+def is_leave_blocked(emp_id):
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+        return bool(e and e.leave_blocked)
+
+
+def leave_exhausted_ack_html(emp_id, date=None):
+    """إقرار استنفاد رصيد الإجازات — للطباعة والتوقيع."""
+    import html as _h
+    date = date or dt.date.today()
+    with db.session() as s:
+        e = s.get(Employee, emp_id)
+    summ = effects_summary(emp_id)
+    name = _h.escape(e.name if e else "")
+    code = _h.escape(e.code if e else "")
+    dept = _h.escape((e.form_emp or "") if e else "")
+    company = _company_name()
+    al = summ.get("annual_left", 0); ca = summ.get("casual_left", 0)
+    return f"""<html dir="rtl"><body style="font-family:'Segoe UI',Tahoma;font-size:13pt;line-height:2.1;padding:16px 28px">
+<div style="text-align:center"><b style="font-size:16pt">{_h.escape(company)}</b><br>
+<span style="color:#555">إدارة الشؤون الإدارية والموارد البشرية</span></div>
+<h2 style="text-align:center;color:#B45309;margin:20px 0;border:2px solid #B45309;border-radius:8px;padding:10px">
+إقرار استنفاد رصيد الإجازات</h2>
+<p style="text-align:left;color:#555">التاريخ: {date.strftime('%Y-%m-%d')}</p>
+<p>أقر أنا الموظف / <b>{name}</b> — الكود <b>{code}</b> — قسم <b>{dept}</b></p>
+<p>بأنني قد استنفدت رصيد إجازاتي لدى الشركة، وأن الرصيد المتبقي كالتالي:</p>
+<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;margin:8px 0">
+<tr style="background:#FEF3C7"><th style="padding:8px">الرصيد السنوي المتبقي</th><th style="padding:8px">الرصيد العارض المتبقي</th></tr>
+<tr><td style="text-align:center"><b>{al}</b> يوم</td><td style="text-align:center"><b>{ca}</b> يوم</td></tr></table>
+<p>وأتعهد بعدم المطالبة بأي إجازة إضافية بعد استنفاد الرصيد إلا وفقًا للوائح الشركة وقانون العمل،
+وأتحمّل ما يترتب على أي انقطاع عن العمل من جزاءات.</p>
+<br><br>
+<table width="100%" style="margin-top:30px"><tr>
+<td style="text-align:center">توقيع الموظف<br><br>.............................</td>
+<td style="text-align:center">مدير الشؤون الإدارية<br><br>.............................</td>
+<td style="text-align:center">يعتمد ،، الإدارة<br><br>.............................</td>
+</tr></table></body></html>"""
 
 
 def add_balance(emp_id, annual=0, casual=0):
@@ -1083,7 +1143,7 @@ def apply_import(kind, parsed, mode="both", user=""):
                 if (had and mode == "add") or (not had and mode == "update"):
                     skipped += 1; continue
                 set_effect(eid, date, _s(d["effect"]), shift=_s(d.get("shift")),
-                           late=int(_f(d.get("late"))), user=user)
+                           late=int(_f(d.get("late"))), user=user, force=True)
                 updated += 1 if had else 0; added += 0 if had else 1
         except Exception as ex:
             rr = dict(r); rr["error"] = str(ex); skipped += 1; errors.append(rr)
