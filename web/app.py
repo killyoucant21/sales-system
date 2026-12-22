@@ -465,9 +465,42 @@ def p_deliveries(args):
     rows = [_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""),
                   {"text": r.get("status", ""), "pill": _ST_PILL.get(r.get("status", ""), "")},
                   f"{r.get('boxes', 0):,.0f}", f"{r.get('meters', 0):,.2f}"]) for n, r in enumerate(rows_src, 1)]
-    return dict(heading="إذون تسليم المبيعات", subtitle="إذون التسليم والصرف من المخزن.",
+    msg = {"ok": "تم إنشاء إذن التسليم والصرف من المخزن.", "err": None}.get(args.get("saved"))
+    note = ("⚠ " + (args.get("msg") or "تعذّر إنشاء الإذن — تأكد إن التصريح معتمد.")) if args.get("saved") == "err" else None
+    return dict(heading="إذون تسليم المبيعات", subtitle="إذون التسليم والصرف من المخزن.", saved=msg, note=note,
+                form=dict(title="➕ إنشاء إذن تسليم (من تصريح معتمد — صرف كامل)", action=url_for("delivery_new"),
+                          submit="إنشاء الإذن",
+                          fields=[dict(name="number", label="رقم التصريح المعتمد", required=True, w=150),
+                                  dict(name="car", label="السيارة", w=140), dict(name="driver", label="السائق", w=140),
+                                  dict(name="driver_phone", label="تليفون السائق", w=140)]),
                 kpis=[(len(rows_src), "عدد الإذون", "#C62A3E")],
                 headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار"], rows=rows)
+
+
+@app.route("/p/deliveries/new", methods=["POST"])
+def delivery_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    num = (request.form.get("number") or "").strip()
+    pid = None
+    for r in cycle.permits_list():
+        if str(r.get("number")).strip() == num:
+            pid = r["id"]; break
+    if not pid:
+        return redirect(url_for("page", key="deliveries", saved="err", msg="لم يتم العثور على التصريح."))
+    try:
+        _p, rem = cycle.permit_remaining(pid)
+        boxes = {l["id"]: l["rem_boxes"] for l in rem if l["rem_boxes"] > 0}
+        if not boxes:
+            return redirect(url_for("page", key="deliveries", saved="err", msg="لا توجد كميات باقية للصرف."))
+        uname = getattr(u, "full_name", "") or getattr(u, "username", "")
+        cycle.create_delivery(pid, boxes, user_name=uname, car=request.form.get("car", ""),
+                              driver=request.form.get("driver", ""), driver_phone=request.form.get("driver_phone", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="deliveries", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="deliveries", saved="ok"))
 
 
 def p_stock(args):
@@ -508,8 +541,30 @@ def p_admin_users(args):
         us = s.scalars(select(User)).all()
         rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
                       {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]) for n, u in enumerate(us, 1)]
-    return dict(heading="المستخدمين والصلاحيات", subtitle="مستخدمي النظام.",
+    msg = {"ok": "تم إنشاء المستخدم وحفظه.", "dup": None}.get(args.get("saved"))
+    note = "⚠ اسم المستخدم موجود بالفعل." if args.get("saved") == "dup" else None
+    return dict(heading="المستخدمين والصلاحيات", subtitle="مستخدمي النظام.", saved=msg, note=note,
+                form=dict(title="➕ إضافة مستخدم", action=url_for("admin_user_new"), submit="إنشاء المستخدم",
+                          fields=[dict(name="username", label="اسم المستخدم", required=True, w=150),
+                                  dict(name="full_name", label="الاسم الكامل", w=180),
+                                  dict(name="password", label="كلمة المرور", type="password", required=True, w=150),
+                                  dict(name="role", label="الصلاحية", type="select", options=["مستخدم", "مدير"], required=True)]),
                 headers=["#", "اسم المستخدم", "الاسم", "الصلاحية", "الحالة"], rows=rows)
+
+
+@app.route("/p/admin_users/new", methods=["POST"])
+def admin_user_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import User
+    username = (request.form.get("username") or "").strip()
+    with db.session() as s:
+        if s.scalar(select(User).where(User.username == username)):
+            return redirect(url_for("page", key="admin_users", saved="dup"))
+    sv.create_user(username, request.form.get("password") or "", full_name=request.form.get("full_name") or "",
+                   is_admin=(request.form.get("role") == "مدير"))
+    return redirect(url_for("page", key="admin_users", saved="ok"))
 
 
 def _date(v):
