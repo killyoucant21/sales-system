@@ -344,6 +344,27 @@ def print_permit(pid):
                            words=_words(p.total or 0), back=url_for("page", key=key))
 
 
+@app.route("/print/receipt/<number>")
+def print_receipt(number):
+    if not _user():
+        return redirect(url_for("login"))
+    from sales import collections as col
+    r = next((x for x in col.payments_list(q=number) if str(x["number"]) == str(number)), None)
+    if not r:
+        return redirect(url_for("page", key="fin_statement", saved="err", msg="الإيصال مش موجود."))
+    cur = "دولار أمريكي" if r["currency"] == "USD" else "جنيه مصري"
+    ci = sv.customer_balance(r["customer_id"])
+    company = sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"
+    method = r["method"] + (f" — رقم {r['ref']}" if r["ref"] else "") + (f" — {r['bank']}" if r["bank"] else "") \
+        + (f" — استحقاق {r['due']:%Y-%m-%d}" if r.get("due") else "")
+    rows = [("رقم الإيصال", r["number"]), ("التاريخ", f"{r['date']:%Y-%m-%d}"), ("استلمنا من", r["customer"]),
+            ("مبلغ وقدره", f"{r['amount']:,.2f} {cur}"), ("بالحروف", _words(r["amount"])),
+            ("طريقة الدفع", method), ("ملاحظات", r.get("notes", "")), ("الرصيد بعد التحصيل", f"{ci['balance']:,.2f}")]
+    return render_template("print_receipt.html", company=company, rows=rows,
+                           canceled=(r["status"] == "ملغي"), cancel=r.get("cancel", ""),
+                           by=r.get("by", ""), number=number, back=url_for("page", key="fin_statement"))
+
+
 @app.route("/print/delivery/<int:did>")
 def print_delivery(did):
     if not _user():
@@ -804,7 +825,12 @@ def p_fin_statement(a):
     ctx["form"] = dict(title="➕ تحصيل من عميل", action=url_for("collect_new"), submit="حفظ التحصيل",
                        fields=[dict(name="customer", label="كود العميل", required=True, w=130),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"])])
+                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
+                               dict(name="ref", label="رقم الشيك/المرجع", w=150),
+                               dict(name="bank", label="البنك", w=140)])
+    rcpt = (a.get("receipt") or "").strip()
+    if rcpt:
+        ctx["extra_note"] = dict(url=url_for("print_receipt", number=rcpt), text=f"🖨 اطبع إيصال رقم {rcpt}")
     return ctx
 
 
@@ -820,12 +846,14 @@ def collect_new():
     if not cid:
         return redirect(url_for("page", key="fin_statement", saved="err", msg="اكتب كود العميل في أول الاسم."))
     try:
-        col.add_payment(cid, float(request.form.get("amount") or 0),
-                        user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
-                        method=request.form.get("method", "نقدي"))
+        num = col.add_payment(cid, float(request.form.get("amount") or 0),
+                              user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
+                              method=request.form.get("method", "نقدي"),
+                              ref=(request.form.get("ref") or "").strip(),
+                              bank=(request.form.get("bank") or "").strip())
     except Exception as e:
         return redirect(url_for("page", key="fin_statement", saved="err", msg=str(e)[:100]))
-    return redirect(url_for("page", key="fin_statement", saved="ok"))
+    return redirect(url_for("page", key="fin_statement", saved="ok", receipt=num))
 
 
 def p_security_exit(a):
