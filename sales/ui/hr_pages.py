@@ -433,6 +433,13 @@ class EmployeeDialog(QDialog):
                         managers_gate=self.gate.isChecked())
             if not data["code"] or not data["name"]:
                 self.err.setText("لازم الكود والاسم."); return
+            nat = data["national_id"].strip()
+            if nat and (len(nat) != 14 or not nat.isdigit()):
+                self.err.setText(f"الرقم القومي لازم يكون 14 رقم بالظبط (دخلت {len(nat)})."); return
+            mob = hr.norm_mobile(data["mobile"])
+            if mob and (len(mob) != 11 or not mob.isdigit()):
+                self.err.setText(f"رقم الموبايل لازم يكون 11 رقم بالظبط (دخلت {len(mob)})."); return
+            data["mobile"] = mob
             if self.photo_path:
                 data["photo"] = save_photo(self.photo_path, data["code"])
             self.emp_id = hr.save_employee(data, self.emp_id)
@@ -2414,8 +2421,8 @@ class AlertsPage(QWidget):
         self.k = cw.Kpis(5); v.addWidget(self.k)
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
         # تبويب لكل نوع تنبيه
-        self.t_pension = self._tab("قرب سن المعاش (60)", ["كود", "الاسم", "القسم", "المصنع", "السن", "تاريخ المعاش", "الحالة"],
-                                   (90, 200, 150, 110, 70, 120, 110), "معاش")
+        self.t_pension = self._tab("قرب سن المعاش", ["كود", "الاسم", "القسم", "المصنع", "السن الحالي", "سن المعاش", "تاريخ المعاش", "الحالة"],
+                                   (90, 190, 140, 100, 90, 90, 120, 110), "معاش")
         self.t_missing = self._tab("بيانات ناقصة", ["كود", "الاسم", "القسم", "المصنع", "الناقص"],
                                    (90, 220, 170, 120, 220), "بيانات_ناقصة")
         self.t_contract = self._tab("عقود قربت تنتهي", ["كود", "الاسم", "القسم", "المصنع", "تاريخ الانتهاء", "باقي (يوم)", "الحالة"],
@@ -2443,13 +2450,13 @@ class AlertsPage(QWidget):
                     ("عقود قربت تنتهي", c["contracts"], "#CA8A04"), ("كروت ناقصة", c["missing_cards"], "#7C3AED"),
                     ("غياب >5", c["absence"], "#B91C1C")])
         # عدّل عنوان كل تبويب بالعدد
-        titles = [("قرب سن المعاش (60)", c["pension"]), ("بيانات ناقصة", c["missing_data"]),
+        titles = [("قرب سن المعاش", c["pension"]), ("بيانات ناقصة", c["missing_data"]),
                   ("عقود قربت تنتهي", c["contracts"]), ("كروت ناقصة", c["missing_cards"]), ("غياب أكثر من 5 أيام", c["absence"])]
         for i, (ttl, n) in enumerate(titles):
             self.tabs.setTabText(i, f"{ttl}  ({n})")
-        self._fill(self.t_pension, [[r["code"], r["name"], r["dept"], r["factory"], r["age"], r["retire_on"],
-                                     "⚠ تعدّى المعاش" if r.get("overdue") else "قرب"] for r in al["pension"]],
-                   red=lambda r: r[6].startswith("⚠"))
+        self._fill(self.t_pension, [[r["code"], r["name"], r["dept"], r["factory"], r["age"], r.get("pension_age", ""),
+                                     r["retire_on"], "⚠ تعدّى المعاش" if r.get("overdue") else "قرب"] for r in al["pension"]],
+                   red=lambda r: r[7].startswith("⚠"))
         self._fill(self.t_missing, [[r["code"], r["name"], r["dept"], r["factory"], r["gaps"]] for r in al["missing_data"]], red=lambda r: True)
         self._fill(self.t_contract, [[r["code"], r["name"], r["dept"], r["factory"], r["end"], r["days_left"],
                                       "⚠ انتهى" if r.get("expired") else "قرب"] for r in al["contracts"]],

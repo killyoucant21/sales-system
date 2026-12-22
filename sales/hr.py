@@ -1034,6 +1034,13 @@ def parse_import(path, kind):
             val = _s(rec.get(key))
             if val and header in allowed and val not in allowed[header]:
                 errs.append(f"«{header}» = «{val}» مش من القيم المسموحة")
+        if kind == "employees":
+            nat = _s(rec.get("national_id"))
+            if nat and (len(nat) != 14 or not nat.isdigit()):
+                errs.append(f"الرقم القومي لازم 14 رقم (دخلت {len(nat)})")
+            mob = norm_mobile(rec.get("mobile"))
+            if mob and (len(mob) != 11 or not mob.isdigit()):
+                errs.append(f"الموبايل لازم 11 رقم (دخلت {len(mob)})")
         code = _s(rec.get("code"))
         eid = _emp_by_code(code)
         exists = eid is not None
@@ -1255,7 +1262,37 @@ def absence_report(year, month, min_days=5, factory=None):
     return rows
 
 
-PENSION_AGE = 60      # سن المعاش في مصر
+PENSION_AGE = 60      # سن المعاش الحالي قبل بدء التدرّج (قانون 148/2019)
+
+# جدول رفع سن المعاش التدريجي — قانون التأمينات 148 لسنة 2019:
+# 60 حتى 30/6/2032 ثم +1 كل سنتين حتى 65 في يوليو 2040
+PENSION_SCHEDULE = [(dt.date(2032, 7, 1), 61), (dt.date(2034, 7, 1), 62),
+                    (dt.date(2036, 7, 1), 63), (dt.date(2038, 7, 1), 64),
+                    (dt.date(2040, 7, 1), 65)]
+
+
+def legal_pension_age(on_date):
+    """سن المعاش المقرّر قانوناً في تاريخ معيّن."""
+    age = 60
+    for d, a in PENSION_SCHEDULE:
+        if on_date >= d:
+            age = a
+    return age
+
+
+def pension_for(birthdate):
+    """سن وتاريخ خروج الموظف على المعاش حسب الجدول التدريجي (يعتمد على تاريخ بلوغه السن)."""
+    if not birthdate:
+        return None, None
+    for age in range(60, 66):
+        try:
+            d = dt.date(birthdate.year + age, birthdate.month, min(birthdate.day, 28))
+        except ValueError:
+            d = birthdate + dt.timedelta(days=int(age * 365.25))
+        if age >= legal_pension_age(d):
+            return age, d
+    d = dt.date(birthdate.year + 65, birthdate.month, min(birthdate.day, 28))
+    return 65, d
 
 
 def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5):
@@ -1270,12 +1307,15 @@ def hr_alerts(factory=None, pension_within=1, contract_within=60, absence_min=5)
     for e in emps:
         base = {"id": e.id, "code": e.code, "name": e.name, "dept": e.form_emp, "factory": e.factory}
         age = age_from_nid(e.national_id)
-        # نافذة المعاش: من (60 - سنة) لحد 70؛ فوق كده غالباً رقم قومي غلط
-        if age is not None and (PENSION_AGE - pension_within) <= age <= 70:
-            b = nid_birthdate(e.national_id)
-            ret = dt.date(b.year + PENSION_AGE, b.month, min(b.day, 28)) if b else None
-            pension.append({**base, "age": age, "retire_on": ret.strftime("%Y-%m-%d") if ret else "",
-                            "overdue": bool(ret and ret < today)})
+        b = nid_birthdate(e.national_id)
+        if b and age is not None and age <= 75:   # فوق 75 غالباً رقم قومي غلط
+            p_age, p_date = pension_for(b)
+            if p_date:
+                days_left = (p_date - today).days
+                if days_left <= pension_within * 365:   # قرب أو تعدّى
+                    pension.append({**base, "age": age, "pension_age": p_age,
+                                    "retire_on": p_date.strftime("%Y-%m-%d"),
+                                    "overdue": p_date < today})
         gaps = []
         if _mobile_quality(e.mobile) != "سليم":
             gaps.append("الموبايل")
