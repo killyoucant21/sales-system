@@ -243,8 +243,32 @@ def p_hr_warnings(args):
     ws = hr.warnings_list()
     rows = [_tbl([n, r["code"], r["name"], r["dept"], {"text": r["kind"], "pill": "bad"}, r["reason"], r["date"]])
             for n, r in enumerate(ws, 1)]
+    msg = {"ok": "تم تسجيل الإنذار وحفظه في قاعدة البيانات.",
+           "nocode": "لم يتم العثور على موظف بهذا الكود."}.get(args.get("saved"))
     return dict(heading="سجل الإنذارات والجزاءات", subtitle="الإنذارات الصادرة للموظفين.",
+                saved=msg if args.get("saved") == "ok" else None,
+                note=("⚠ " + msg) if args.get("saved") == "nocode" else None,
+                form=dict(title="➕ إصدار إنذار جديد", action=url_for("hr_warnings_new"), submit="حفظ الإنذار",
+                          fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                                  dict(name="kind", label="الدرجة", type="select", options=hr.WARNING_KINDS, required=True),
+                                  dict(name="reason", label="السبب", required=True, w=240),
+                                  dict(name="penalty", label="الجزاء (اختياري)", w=160)]),
                 headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ"], rows=rows)
+
+
+@app.route("/p/hr_warnings/new", methods=["POST"])
+def hr_warnings_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    code = (request.form.get("code") or "").strip()
+    emp_id = hr._emp_by_code(code)
+    if not emp_id:
+        return redirect(url_for("page", key="hr_warnings", saved="nocode"))
+    hr.save_warning(emp_id, request.form.get("kind") or hr.WARNING_KINDS[0],
+                    request.form.get("reason") or "", penalty=request.form.get("penalty") or "",
+                    user=u.get("name") if isinstance(u, dict) else getattr(u, "name", ""))
+    return redirect(url_for("page", key="hr_warnings", saved="ok"))
 
 
 def p_hr_tasqeen(args):

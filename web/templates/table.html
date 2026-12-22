@@ -24,6 +24,20 @@
 </form>
 {% endif %}
 {% if note %}<div class="card" style="background:#ECFEFF;border-color:#A5F3FC;color:#0E7490;padding:10px 14px">{{ note }}</div>{% endif %}
+{% if saved %}<div class="card" style="background:#DCFCE7;border-color:#86EFAC;color:#166534;padding:10px 14px">✓ {{ saved }}</div>{% endif %}
+{% if form %}
+<div class="card">
+  <h2>{{ form.title }}</h2>
+  <form method="post" action="{{ form.action }}" class="toolbar">
+    {% for fld in form.fields %}
+      {% if fld.type=='select' %}<label class="muted">{{ fld.label }}:</label><select name="{{ fld.name }}" {{ 'required' if fld.required }}>{% for o in fld.options %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select>
+      {% else %}<input type="{{ fld.type or 'text' }}" name="{{ fld.name }}" placeholder="{{ fld.label }}" {{ 'required' if fld.required }} style="min-width:{{ fld.w or 160 }}px">
+      {% endif %}
+    {% endfor %}
+    <button class="btn green" type="submit">{{ form.submit or 'حفظ' }}</button>
+  </form>
+</div>
+{% endif %}
 <div class="card">
   {% if caption %}<div class="muted" style="margin-bottom:10px">{{ caption }}</div>{% endif %}
   <div style="overflow-x:auto">
