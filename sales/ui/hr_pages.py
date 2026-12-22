@@ -501,7 +501,7 @@ class CardRegistrationPage(QWidget):
         cl.addLayout(g)
         hb = QHBoxLayout()
         hb.addWidget(theme.btn("🎲 توليد كود جديد", "", self.generate))
-        hb.addWidget(theme.btn("💾 حفظ الكارت", "primary", self.save)); hb.addStretch()
+        hb.addWidget(theme.btn("💾 حفظ الكارت", "primary", self.save)); hb.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كروت_الموظفين"))); hb.addStretch()
         cl.addLayout(hb)
         v.addWidget(self.card_box)
         self.card_box.setEnabled(False)
@@ -2704,7 +2704,7 @@ class SheetsBadgesPage(QWidget):
         f.addWidget(QLabel("القسم:")); f.addWidget(self.dept)
         f.addWidget(QLabel("الوردية:")); f.addWidget(self.shift)
         f.addWidget(theme.btn("👁 عرض", "primary", self.load_sheet)); f.addStretch()
-        f.addWidget(theme.btn("🖨 طباعة كشف التوقيع", "green", self.print_sheet)); l1.addLayout(f)
+        f.addWidget(theme.btn("🖨 طباعة كشف التوقيع", "green", self.print_sheet)); f.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كشف_الحضور"))); l1.addLayout(f)
         l1.addWidget(theme.hint("كشف بأسماء العاملين وخانات توقيع الحضور والانصراف — للتوقيع اليدوي أو الطوارئ لو الكارت وقع."))
         self.t = cw.table(["#", "كود الموظف", "اسم الموظف", "القسم", "الوردية", "توقيع الحضور", "توقيع الانصراف"],
                           (44, 110, 240, 180, 110, 150, 150), multi=False)
@@ -2946,6 +2946,7 @@ class ExportCarsPage(QWidget):
         bar.addWidget(self.q, 1)
         bar.addWidget(theme.btn("🔎 بحث", "primary", self.reload))
         bar.addWidget(theme.btn("🖨 طباعة البيان A4", "", self.print_report))
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سيارات_التصدير")))
         v.addLayout(bar)
         self.k = cw.Kpis(5); v.addWidget(self.k)
         self.t = cw.table(["الدولة", "عدد السيارات", "تصاريح خروج", "خرجت من البوابة", "داخل المصنع (انتظار)",
