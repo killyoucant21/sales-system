@@ -1010,9 +1010,21 @@ def security_exit_do():
 
 
 def p_sup_register(a):
+    from sales.models import Supplier
+    from sales import custom_fields as cf
     ctx = PF.suppliers_reg(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة المورد وحفظه.")
-    ctx["form"] = dict(title="➕ إضافة مورد", action=url_for("supplier_new"), submit="حفظ المورد",
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ المورد.")
+    edit_id = _edit_param(a); edit_rec = None
+    with db.session() as s:
+        sups = s.query(Supplier).order_by(Supplier.name).limit(1000).all()
+        _add_edit_column(ctx, "sup_register", sups)
+        if edit_id and str(edit_id).isdigit():
+            su = s.get(Supplier, int(edit_id))
+            if su:
+                edit_rec = {k: (getattr(su, k, "") or "") for k in ("name", "tax_id", "reg_no", "category", "activity", "contact", "phone", "governorate", "opening")}
+                edit_rec.update(cf.read(su))
+    _act = url_for("supplier_new", edit=edit_id) if edit_rec else url_for("supplier_new")
+    ctx["form"] = _prefill(dict(title="➕ إضافة مورد", action=_act, submit="حفظ المورد",
                        fields=[dict(name="name", label="اسم المورد الرسمي", required=True, w=220),
                                dict(name="tax_id", label="الرقم الضريبي", w=140),
                                dict(name="reg_no", label="السجل التجاري", w=130),
@@ -1021,7 +1033,8 @@ def p_sup_register(a):
                                dict(name="contact", label="مسؤول الاتصال", w=150),
                                dict(name="phone", label="الهاتف / الموبايل", w=140),
                                dict(name="governorate", label="المحافظة", w=130),
-                               dict(name="opening", label="رصيد افتتاحي (علينا)", type="number", w=150)] + _cf_fields("supplier"))
+                               dict(name="opening", label="رصيد افتتاحي (علينا)", type="number", w=150)] + _cf_fields("supplier")),
+                       "sup_register", edit_id, edit_rec)
     ctx["import_cfg"] = _imp("suppliers", "استيراد موردين Excel/CSV",
                              template=url_for("blank_template", key="sup_register"),
                              hint="الأعمدة: اسم المورد، الهاتف، التصنيف، الرقم الضريبي، السجل، النشاط، مسؤول الاتصال، المحافظة، رصيد افتتاحي")
@@ -1033,15 +1046,19 @@ def supplier_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("sup_register")
+    if blk: return blk
     from sales import suppliers as sup
     from sales.models import Supplier
+    eid = request.args.get("edit")
+    sid = int(eid) if eid and str(eid).isdigit() else None
     try:
         sup.save_supplier(dict(name=request.form.get("name", ""), tax_id=request.form.get("tax_id", ""),
                                reg_no=request.form.get("reg_no", ""), category=request.form.get("category", ""),
                                activity=request.form.get("activity", ""), contact=request.form.get("contact", ""),
                                phone=request.form.get("phone", ""), governorate=request.form.get("governorate", ""),
-                               opening=request.form.get("opening") or 0))
-        _apply_cf("supplier", Supplier, match={"name": request.form.get("name", "").strip()})
+                               opening=request.form.get("opening") or 0), sid=sid)
+        _apply_cf("supplier", Supplier, match=({"id": sid} if sid else {"name": request.form.get("name", "").strip()}))
     except Exception as e:
         return redirect(url_for("page", key="sup_register", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="sup_register", saved="ok"))
@@ -1459,9 +1476,38 @@ def _edit_cell(key, rid):
     return {"text": "✏️ تعديل", "href": url_for("page", key=key, edit=rid)}
 
 
+def _may_edit():
+    """هل المستخدم الحالي عنده صلاحية تعديل السجلات الموجودة."""
+    return sv.can(_user(), "edit_records")
+
+
+def _edit_param(a):
+    """id السجل المطلوب تعديله — بس لو المستخدم عنده صلاحية التعديل، غير كده None."""
+    return a.get("edit") if _may_edit() else None
+
+
+def _edit_block(key):
+    """لو جه طلب تعديل (POST فيه edit) من غير صلاحية، يرجّع redirect؛ غير كده None."""
+    if request.args.get("edit") and not _may_edit():
+        return redirect(url_for("page", key=key, saved="err", msg="مالكش صلاحية تعديل السجلات — كلّم المدير."))
+    return None
+
+
+def _add_edit_column(ctx, key, records):
+    """بيضيف عمود «تعديل» لكل صف في ctx (جاي من PF) بنفس ترتيب records (كائنات ليها .id)."""
+    if not _may_edit():
+        return ctx
+    rows = ctx.get("rows", [])
+    for row, rec in zip(rows, records):
+        rid = rec.get("id") if isinstance(rec, dict) else rec.id
+        row["cells"].append(_edit_cell(key, rid))
+    ctx["headers"] = list(ctx.get("headers", [])) + ["تعديل"]
+    return ctx
+
+
 def _prefill(form, key, edit_id, rec):
     """يملأ الفورم من سجل موجود (dict اسم الحقل→قيمته) ويخلّيه وضع تعديل."""
-    if not rec:
+    if not rec or not _may_edit():
         return form
     for f in form.get("fields", []):
         nm = f.get("name")
@@ -1479,15 +1525,17 @@ def p_customers_local(a):
     from sales import custom_fields as cf
     from sales.models import Customer
     defs = cf.get_defs("customer")
-    edit_id = a.get("edit")
+    edit_id = _edit_param(a)
     edit_rec = None
+    can_ed = _may_edit()
     with db.session() as s:
         cs = s.query(Customer).filter(Customer.kind != "export").limit(500).all()
         rows = []
         for n, c in enumerate(cs, 1):
             ex = cf.read(c)
             rows.append(_tbl([n, c.id, c.name, getattr(c, "phone", "") or "", getattr(c, "governorate", "") or ""]
-                             + [ex.get(f, "") for f in defs] + [_wa_phone(getattr(c, "phone", ""), c.name), _edit_cell("customers_local", c.id)]))
+                             + [ex.get(f, "") for f in defs] + [_wa_phone(getattr(c, "phone", ""), c.name)]
+                             + ([_edit_cell("customers_local", c.id)] if can_ed else [])))
         if edit_id and str(edit_id).isdigit():
             ec = s.get(Customer, int(edit_id))
             if ec:
@@ -1509,7 +1557,7 @@ def p_customers_local(a):
                                   dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer")),
                           "customers_local", edit_id, edit_rec),
                 import_cfg=_imp("customers", "استيراد عملاء Excel"),
-                headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs + ["واتساب", "تعديل"], rows=rows)
+                headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs + ["واتساب"] + (["تعديل"] if can_ed else []), rows=rows)
 
 
 @app.route("/p/customers_local/new", methods=["POST"])
@@ -1517,6 +1565,8 @@ def customer_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("customers_local")
+    if blk: return blk
     from sales.models import Customer
     from sales import custom_fields as cf
     name = (request.form.get("name") or "").strip()
@@ -1550,9 +1600,24 @@ def customer_new():
 
 
 def p_customers_export(a):
+    from sales import export_sales as xp
+    from sales.models import Customer
+    from sales import custom_fields as cf
     ctx = PF.customers_export(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم إضافة وكيل التصدير وحفظه.")
-    ctx["form"] = dict(title="➕ إضافة وكيل تصدير", action=url_for("agent_new"), submit="حفظ الوكيل",
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ وكيل التصدير.")
+    agents = xp.agents_list() if hasattr(xp, "agents_list") else []
+    _add_edit_column(ctx, "customers_export", agents)
+    edit_id = _edit_param(a); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        with db.session() as s:
+            ag = s.get(Customer, int(edit_id))
+            if ag:
+                edit_rec = dict(name=ag.name or "", nickname=ag.nickname or "", country=getattr(ag, "country", "") or "",
+                                cc=getattr(ag, "country_code", "") or "", city=ag.governorate or "", tax_id=ag.tax_id or "",
+                                address=ag.address or "", phone=ag.phone or "", notes=ag.notes or "")
+                edit_rec.update(cf.read(ag))
+    _act = url_for("agent_new", edit=edit_id) if edit_rec else url_for("agent_new")
+    ctx["form"] = _prefill(dict(title="➕ إضافة وكيل تصدير", action=_act, submit="حفظ الوكيل",
                        fields=[dict(name="name", label="اسم العميل / الشركة", required=True, w=220),
                                dict(name="nickname", label="اسم الشهرة", w=140),
                                dict(name="country", label="الدولة", required=True, w=140),
@@ -1561,7 +1626,8 @@ def p_customers_export(a):
                                dict(name="tax_id", label="الرقم الضريبي الدولي", w=160),
                                dict(name="address", label="العنوان وميناء الاستلام", w=220),
                                dict(name="phone", label="التليفون", w=140),
-                               dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer"))
+                               dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer")),
+                       "customers_export", edit_id, edit_rec)
     return ctx
 
 
@@ -1570,15 +1636,19 @@ def agent_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("customers_export")
+    if blk: return blk
     from sales import export_sales as xp
     from sales.models import Customer
+    eid = request.args.get("edit")
+    aid = int(eid) if eid and str(eid).isdigit() else None
     try:
-        xp.save_agent(dict(name=request.form.get("name", ""), nickname=request.form.get("nickname", ""),
+        new_id = xp.save_agent(dict(name=request.form.get("name", ""), nickname=request.form.get("nickname", ""),
                            country=request.form.get("country", ""), cc=request.form.get("cc", ""),
                            city=request.form.get("city", ""), tax_id=request.form.get("tax_id", ""),
                            address=request.form.get("address", ""), phone=request.form.get("phone", ""),
-                           notes=request.form.get("notes", "")))
-        _apply_cf("customer", Customer, match={"name": request.form.get("name", "").strip()})
+                           notes=request.form.get("notes", "")), aid=aid)
+        _apply_cf("customer", Customer, match={"id": new_id})
     except Exception as e:
         return redirect(url_for("page", key="customers_export", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="customers_export", saved="ok"))
@@ -1588,11 +1658,12 @@ def p_items(a):
     from sales.models import Item
     from sales import custom_fields as cf
     defs = cf.get_defs("item")
-    edit_id = a.get("edit"); edit_rec = None
+    edit_id = _edit_param(a); edit_rec = None
+    can_ed = _may_edit()
     with db.session() as s:
         its = s.query(Item).limit(500).all()
         rows = [_tbl([i.code, i.name, i.size, i.sorting, i.color or "", f"{(i.meters_per_box or 0):,.2f}",
-                      f"{(i.price or 0):,.2f}"] + [cf.read(i).get(d, "") for d in defs] + [_edit_cell("items", i.id)]) for i in its]
+                      f"{(i.price or 0):,.2f}"] + [cf.read(i).get(d, "") for d in defs] + ([_edit_cell("items", i.id)] if can_ed else [])) for i in its]
         n = s.query(Item).count()
         if edit_id and str(edit_id).isdigit():
             ei = s.get(Item, int(edit_id))
@@ -1621,7 +1692,7 @@ def p_items(a):
     return dict(heading="دليل أصناف المبيعات", subtitle="كتالوج الأصناف وأسعارها.",
                 kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")], saved=msg, note=note, form=form,
                 import_cfg=_imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر"),
-                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs + ["تعديل"], rows=rows)
+                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs + (["تعديل"] if can_ed else []), rows=rows)
 
 
 @app.route("/p/items/new", methods=["POST"])
@@ -1629,6 +1700,8 @@ def item_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("items")
+    if blk: return blk
     from sales.models import Item
     code = (request.form.get("code") or "").strip()
     if not code:
