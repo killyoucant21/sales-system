@@ -13,9 +13,14 @@
   <h2>الأقسام</h2>
   <div class="kpis" style="margin:0">
     {% for grp, icon, color, items in nav %}
-    <a href="{{ url_for('page', key=items[0][0]) }}" class="kpi" style="--c:{{ color }};text-decoration:none">
+    {% set ns = namespace(c=0, first=items[0][0]) %}
+    {% for it in items %}
+      {% if it[0] == '::sub' %}{% set ns.c = ns.c + (it[2]|length) %}{% if ns.first == '::sub' %}{% set ns.first = it[2][0][0] %}{% endif %}
+      {% else %}{% set ns.c = ns.c + 1 %}{% endif %}
+    {% endfor %}
+    <a href="{{ url_for('page', key=ns.first) }}" class="kpi" style="--c:{{ color }};text-decoration:none">
       <div class="v" style="font-size:19px">{{ icon }} {{ grp }}</div>
-      <div class="l">{{ items|length }} شاشة</div>
+      <div class="l">{{ ns.c }} شاشة</div>
     </a>
     {% endfor %}
   </div>
