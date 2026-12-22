@@ -1060,9 +1060,10 @@ def comprehensive(day, factory=None, kind=None):
         absent = sum(1 for r in rows if r["effect"] == "غياب")
         missions = sum(1 for r in rows if r["effect"] == "مأمورية") + len(exits)
         leaves = sum(1 for r in rows if r["effect"] in ("يوم سنوي", "نصف يوم سنوي", "عارضة", "مرضى"))
+        rests = sum(1 for r in rows if r["effect"] in ("راحة", "بدل راحة"))
         glist = [{"dept": k, "c": v["c"], "late": v["late"], "total": v["total"]} for k, v in sorted(grouped.items())]
         return {"rows": rows, "total": len(rows), "present": pres, "absent": absent,
-                "missions": missions, "leaves": leaves, "grouped": glist}
+                "missions": missions, "leaves": leaves, "rests": rests, "grouped": glist}
 
 
 # ====== استعلام المؤثرات (مصفوفة) ======

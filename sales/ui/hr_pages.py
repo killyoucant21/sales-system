@@ -675,6 +675,7 @@ class EffectsStatsPage(QWidget):
         v.addLayout(cyc)
         self.k = cw.Kpis(6); v.addWidget(self.k)
         self.k2 = cw.Kpis(6); v.addWidget(self.k2)
+        self.k3 = cw.Kpis(6); v.addWidget(self.k3)
         self.totals = QLabel(""); self.totals.setStyleSheet("font-weight:bold;color:#92400E;background:#FEF3C7;border-radius:6px;padding:6px")
         v.addWidget(self.totals)
         tabs = QTabWidget(); v.addWidget(tabs, 1)
@@ -704,12 +705,16 @@ class EffectsStatsPage(QWidget):
         y = self.year.currentData(); m = self.month.currentData()
         fac = "all" if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
         d = hr.effects_stats(y, m, fac); c = d["counts"]
-        self.k.set([("إجمالي الموظفين", d["employees"], "#0891B2"), ("حضور", c.get("حضور", 0), theme.GREEN),
+        g = theme.GREEN
+        self.k.set([("إجمالي الموظفين", d["employees"], "#0891B2"), ("حضور", c.get("حضور", 0), g),
                     ("غياب", c.get("غياب", 0), "#DC2626"), ("يوم سنوي", c.get("يوم سنوي", 0), "#D97706"),
-                    ("نصف يوم سنوي", c.get("نصف يوم سنوي", 0), "#CA8A04"), ("عارضة", c.get("عارضة", 0), "#0E7490")])
-        self.k2.set([("مرضى", c.get("مرضى", 0), "#7C3AED"), ("إصابة", c.get("إصابة", 0), "#DB2777"),
-                     ("راحة", c.get("راحة", 0), "#64748B"), ("مأمورية", c.get("مأمورية", 0), "#2563EB"),
-                     ("بدون أجر", c.get("بدون أجر", 0), "#334155"), ("إجمالي التأخيرات", d["late_total"], "#9333EA")])
+                    ("عارضة", c.get("عارضة", 0), "#0E7490"), ("نصف يوم سنوي", c.get("نصف يوم سنوي", 0), "#CA8A04")])
+        self.k2.set([("مرضى", c.get("مرضى", 0), "#7C3AED"), ("بدل إصابي", c.get("بدل إصابي", 0), "#2563EB"),
+                     ("عيادة", c.get("عيادة", 0), "#8B5CF6"), ("راحة أسبوعية", c.get("راحة", 0), "#0891B2"),
+                     ("يوم مجموعة الأجر", c.get("يوم مجموعة الأجر", 0), "#3B82F6"), ("بدون أجر", c.get("بدون أجر", 0), "#334155")])
+        self.k3.set([("إصابة", c.get("إصابة", 0), "#DB2777"), ("مأمورية", c.get("مأمورية", 0), "#2563EB"),
+                     ("نصف يوم بدون أجر", c.get("نصف يوم بدون أجر", 0), "#64748B"), ("بدل راحة", c.get("بدل راحة", 0), "#CA8A04"),
+                     ("غير مكلف", c.get("غير مكلف", 0), "#94A3B8"), ("إجمالي التأخيرات", d["late_total"], "#9333EA")])
         self.totals.setText(f"📊 إجمالي الحركات المسجّلة بالفترة: {d['total_moves']:,}   —   عدد الموظفين المشمولين: {d['employees']:,}")
         self.t.setRowCount(0)
         for name in hr.EFFECTS:
@@ -1705,9 +1710,9 @@ class ComprehensiveReportPage(QWidget):
         if mode == "تقرير مكتب الأمن (حضور فقط)":
             kind = "حضور"
         d = hr.comprehensive(day, fac, kind)
-        self.k.set([("إجمالي الحركات", d["total"], COLOR), ("حضور فعلي", d["present"], theme.GREEN),
+        self.k.set([("إجمالي القوة", d["total"], COLOR), ("حضور فعلي", d["present"], theme.GREEN),
                     ("غياب", d["absent"], "#DC2626"), ("مأموريات/أذونات", d.get("missions", 0), "#2563EB"),
-                    ("إجازات سنوي/مرضي", d.get("leaves", 0), "#D4A017"), ("التاريخ", day.strftime("%Y-%m-%d"), "#334155")])
+                    ("إجازات سنوي/مرضي", d.get("leaves", 0), "#D4A017"), ("راحات أسبوعية", d.get("rests", 0), "#64748B")])
         self.t.setRowCount(0)
         if mode == "إحصائيات مجمعة بالأقسام":
             self.t.setHorizontalHeaderLabels(["الإدارة / القسم", "إجمالي", "حضور", "غياب", "سنوي", "عارضة", "مرضى", "مأمورية", "راحة", "تأخير"])
