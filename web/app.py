@@ -23,11 +23,11 @@ def _ensure_db():
 
 # ======= القائمة (نفس ترتيب البرنامج) =======
 NAV = [
-    ("المبيعات المحلية", "📄", "#C62A3E", [("sales_items", "دليل أصناف المبيعات")]),
+    ("المبيعات المحلية", "📄", "#C62A3E", [("local_permits", "تصاريح المبيعات المحلية"), ("deliveries", "إذون تسليم المبيعات")]),
     ("المبيعات النقدية", "💵", "#059669", [("cash_permits", "تصاريح مبيعات نقدي")]),
     ("مبيعات التصدير", "🌐", "#0E7490", [("export_permits", "تصاريح مبيعات التصدير")]),
     ("المخازن", "📦", "#B45309", [("stock", "أرصدة المخزون")]),
-    ("الإدارة المالية والحسابات", "🏦", "#7C3AED", [("treasury", "يومية حركة الخزينة")]),
+    ("الإدارة المالية والحسابات", "🏦", "#7C3AED", [("dashboard", "لوحة المدير")]),
     ("الشؤون الإدارية", "👥", "#0E7490", [
         ("hr_directory", "دليل شؤون الموظفين"),
         ("hr_alerts", "لوحة التنبيهات"),
@@ -258,6 +258,93 @@ def p_hr_tasqeen(args):
                 headers=["البيان", "القيمة"], rows=rows)
 
 
+_ST_PILL = {"مسودة": "warn", "بانتظار الاعتماد": "warn", "معتمد": "ok", "تم التسليم": "ok",
+            "مرفوض": "bad", "ملغي": "bad", "خرجت": "ok", "بانتظار الخروج": "warn"}
+
+
+def _permits_page(args, channel, title, color):
+    from sales import cycle
+    rows_src = cycle.permits_list(channel=channel)
+    nz = lambda x: x or 0
+    rows = []
+    for n, r in enumerate(rows_src, 1):
+        rows.append(_tbl([n, r["number"], str(r["date"]), r["customer"], r.get("governorate", ""),
+                          {"text": r["status"], "pill": _ST_PILL.get(r["status"], "")},
+                          f"{nz(r['boxes']):,.0f}", f"{nz(r['meters']):,.2f}", f"{nz(r['total']):,.2f}"]))
+    total = sum(nz(r["total"]) for r in rows_src)
+    return dict(heading=title, hdr_class="", subtitle="تصاريح البيع — نفس بيانات البرنامج.",
+                kpis=[(len(rows_src), "عدد التصاريح", color),
+                      (f"{sum(nz(r['meters']) for r in rows_src):,.0f}", "إجمالي الأمتار", "#0E7490"),
+                      (f"{total:,.0f}", "إجمالي القيمة", "#059669")],
+                headers=["#", "رقم التصريح", "التاريخ", "العميل", "المحافظة", "الحالة", "الكراتين", "الأمتار", "الإجمالي"],
+                rows=rows)
+
+
+def p_local_permits(args):
+    return _permits_page(args, "local", "تصاريح المبيعات المحلية", "#C62A3E")
+
+
+def p_cash_permits(args):
+    return _permits_page(args, "cash", "تصاريح المبيعات النقدية", "#059669")
+
+
+def p_export_permits(args):
+    return _permits_page(args, "export", "تصاريح مبيعات التصدير", "#0E7490")
+
+
+def p_deliveries(args):
+    from sales import cycle
+    rows_src = cycle.deliveries_list()
+    rows = [_tbl([n, r.get("number", ""), str(r.get("date", "")), r.get("customer", ""),
+                  {"text": r.get("status", ""), "pill": _ST_PILL.get(r.get("status", ""), "")},
+                  f"{r.get('boxes', 0):,.0f}", f"{r.get('meters', 0):,.2f}"]) for n, r in enumerate(rows_src, 1)]
+    return dict(heading="إذون تسليم المبيعات", subtitle="إذون التسليم والصرف من المخزن.",
+                kpis=[(len(rows_src), "عدد الإذون", "#C62A3E")],
+                headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار"], rows=rows)
+
+
+def p_stock(args):
+    rows_src = sv.stock_balances()
+    rows = [_tbl([n, r["code"], r["name"], r["size"], r["sorting"], f"{r['qty']:,.2f}", f"{r['boxes']:,.0f}"])
+            for n, r in enumerate(rows_src, 1)]
+    return dict(heading="أرصدة المخزون", subtitle="أرصدة الأصناف الحالية بالمخزن.",
+                kpis=[(len(rows_src), "عدد الأصناف", "#B45309")],
+                headers=["#", "كود الصنف", "الصنف", "المقاس", "الفرز", "الرصيد (م²)", "الكراتين"], rows=rows)
+
+
+def p_dashboard(args):
+    try:
+        d = sv.dashboard_stats() or {}
+    except Exception:
+        d = {}
+    g = lambda k: d.get(k) or 0
+    rows = [_tbl([k, v]) for k, v in [
+        ("مبيعات اليوم", f"{g('sales_today'):,.2f}"), ("فواتير اليوم", g('inv_today')),
+        ("مُرسل للضرائب اليوم", g('sent_today')), ("عملاء الشهر", g('customers_month'))]]
+    return dict(heading="لوحة المدير", hdr_class="teal", subtitle="مؤشرات الأداء المالي.",
+                kpis=[(f"{g('sales_today'):,.0f}", "مبيعات اليوم", "#7C3AED"),
+                      (g('inv_today'), "فواتير اليوم", "#0E7490"),
+                      (f"{g('pct'):+.0f}%", "مقارنة بالأمس", "#059669")],
+                headers=["البيان", "القيمة"], rows=rows)
+
+
+def p_eta(args):
+    c = sv.eta_counts()
+    rows = [_tbl([k, v]) for k, v in (c.items() if isinstance(c, dict) else [])]
+    return dict(heading="الفواتير الإلكترونية (ETA)", subtitle="حالة الربط مع مصلحة الضرائب.",
+                headers=["البيان", "العدد"], rows=rows)
+
+
+def p_admin_users(args):
+    from sales.models import User
+    with db.session() as s:
+        us = s.scalars(select(User)).all()
+        rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
+                      {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]) for n, u in enumerate(us, 1)]
+    return dict(heading="المستخدمين والصلاحيات", subtitle="مستخدمي النظام.",
+                headers=["#", "اسم المستخدم", "الاسم", "الصلاحية", "الحالة"], rows=rows)
+
+
 def _date(v):
     try:
         return dt.date.fromisoformat(v)
@@ -277,6 +364,14 @@ PAGES = {
     "hr_directory": p_hr_directory,
     "hr_warnings": p_hr_warnings,
     "hr_tasqeen": p_hr_tasqeen,
+    "local_permits": p_local_permits,
+    "cash_permits": p_cash_permits,
+    "export_permits": p_export_permits,
+    "deliveries": p_deliveries,
+    "stock": p_stock,
+    "dashboard": p_dashboard,
+    "eta": p_eta,
+    "admin_users": p_admin_users,
 }
 
 
