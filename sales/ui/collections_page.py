@@ -41,6 +41,8 @@ class PaymentDialog(QDialog):
         self.bank.lineEdit().setPlaceholderText("اختار أو اكتب اسم البنك"); f.addRow("البنك", self.bank)
         self.due = QDateEdit(QDate.currentDate()); self.due.setCalendarPopup(True); self.due.setDisplayFormat("yyyy-MM-dd"); f.addRow("استحقاق الشيك", self.due)
         self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("payment"); _cfw.add_to_form(f, self._cf)
         v.addLayout(f)
         self.method.currentTextChanged.connect(self.sync); self.sync()
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(self.err)
@@ -73,6 +75,11 @@ class PaymentDialog(QDialog):
                                           self.ref.text(), self.bank.currentText().strip(), self.due.date().toPython() if self.method.currentText() == "شيك" else None,
                                           self.notes.text())
         except ValueError as e: self.err.setText(str(e)); return
+        from . import cf_widgets as _cfw
+        from ..models import Payment as _Pay
+        with db.session() as _s:
+            _o = _s.query(_Pay).filter_by(number=self.number).first() if self.number else None
+            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
         if prn: print_receipt(self, self.number)
         self.accept()
 

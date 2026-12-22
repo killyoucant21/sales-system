@@ -1634,6 +1634,8 @@ class ITCustodyPage(QWidget):
         self.serial = QLineEdit(); self.serial.setPlaceholderText("السيريال")
         self.qty = QSpinBox(); self.qty.setRange(1, 999); self.qty.setValue(1)
         f.addWidget(self.item, 2); f.addWidget(self.serial, 1); f.addWidget(QLabel("عدد:")); f.addWidget(self.qty)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("custody"); _cfw.add_to_bar(f, self._cf)
         f.addWidget(theme.btn("➕ تسليم عهدة", "primary", self.add)); v.addLayout(f)
         b2 = QHBoxLayout(); b2.addWidget(theme.btn("↩ استرداد العهدة المحددة", "", self.ret)); b2.addStretch()
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "عهد_IT"))); v.addLayout(b2)
@@ -1647,6 +1649,12 @@ class ITCustodyPage(QWidget):
         if not self.item.text().strip():
             theme.info(self, "اكتب الصنف."); return
         hr.save_custody(self.pick_id, self.item.text().strip(), self.serial.text().strip(), self.qty.value())
+        from . import cf_widgets as _cfw
+        from ..models import ITCustody as _ITC
+        with db.session() as _s:
+            _o = _s.query(_ITC).filter_by(employee_id=self.pick_id).order_by(_ITC.id.desc()).first()
+            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+        for _w in self._cf.values(): _w.clear()
         self.item.clear(); self.serial.clear(); self.reload()
 
     def ret(self):
@@ -1679,6 +1687,8 @@ class ClinicPage(QWidget):
         self.complaint = QLineEdit(); self.diag = QLineEdit(); self.treat = QLineEdit()
         self.rest = QSpinBox(); self.rest.setRange(0, 60)
         f.addRow("الشكوى", self.complaint); f.addRow("التشخيص", self.diag); f.addRow("العلاج", self.treat); f.addRow("أيام الراحة", self.rest)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("clinic"); _cfw.add_to_form(f, self._cf)
         v.addLayout(f)
         b = QHBoxLayout(); b.addWidget(theme.btn("💾 تسجيل زيارة", "primary", self.add)); b.addStretch()
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "العيادة"))); v.addLayout(b)
@@ -1693,6 +1703,12 @@ class ClinicPage(QWidget):
             theme.info(self, "اكتب الشكوى."); return
         hr.save_clinic(self.pick_id, self.complaint.text().strip(), self.diag.text().strip(),
                        self.treat.text().strip(), self.rest.value(), user=getattr(self.user, "username", ""))
+        from . import cf_widgets as _cfw
+        from ..models import ClinicVisit as _CV
+        with db.session() as _s:
+            _o = _s.query(_CV).filter_by(employee_id=self.pick_id).order_by(_CV.id.desc()).first()
+            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+        for _w in self._cf.values(): _w.clear()
         self.complaint.clear(); self.diag.clear(); self.treat.clear(); self.rest.setValue(0); self.reload()
 
     def reload(self):
@@ -1941,7 +1957,10 @@ class ExitReturnPage(QWidget):
         self.reason = QLineEdit(); self.reason.setPlaceholderText("سبب الخروج")
         self.out = QLineEdit(); self.out.setPlaceholderText("وقت الخروج (HH:MM)"); self.out.setMaximumWidth(140)
         f.addWidget(QLabel("النوع:")); f.addWidget(self.kind); f.addWidget(self.reason, 1)
-        f.addWidget(self.out); f.addWidget(theme.btn("➕ تسجيل خروج", "primary", self.add)); v.addLayout(f)
+        f.addWidget(self.out)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("exit"); _cfw.add_to_bar(f, self._cf)
+        f.addWidget(theme.btn("➕ تسجيل خروج", "primary", self.add)); v.addLayout(f)
         b2 = QHBoxLayout(); b2.addWidget(theme.btn("↩ تسجيل العودة للمحدد", "green", self.ret)); b2.addStretch()
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "إذن_خروج_وعودة"))); v.addLayout(b2)
         self.t = cw.table(["كود", "اسم الموظف", "القسم", "التاريخ", "السبب", "النوع", "وقت الخروج", "وقت العودة"],
@@ -1953,6 +1972,12 @@ class ExitReturnPage(QWidget):
             theme.info(self, "اختار موظف الأول."); return
         hr.save_exit(self.emp_id, self.reason.text().strip(), self.out.text().strip(),
                      kind=self.kind.currentText(), user=getattr(self.user, "username", ""))
+        from . import cf_widgets as _cfw
+        from ..models import EmployeeExit as _EEx
+        with db.session() as _s:
+            _o = _s.query(_EEx).filter_by(employee_id=self.emp_id).order_by(_EEx.id.desc()).first()
+            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+        for _w in self._cf.values(): _w.clear()
         self.reason.clear(); self.out.clear(); self.reload()
 
     def ret(self):
@@ -2143,6 +2168,8 @@ class PostalQRPage(QWidget):
         self.addr = QLineEdit(); self.addr.setPlaceholderText("العنوان")
         self.phone = QLineEdit(); self.phone.setPlaceholderText("رقم التليفون"); self.phone.setMaximumWidth(160)
         f.addWidget(self.to, 1); f.addWidget(self.gov); f.addWidget(self.govno); f.addWidget(self.addr, 1); f.addWidget(self.phone)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("letter"); _cfw.add_to_bar(f, self._cf)
         f.addWidget(theme.btn("➕ إضافة صف", "primary", self.add)); v.addLayout(f)
         self.t = cw.table(["#", "اسم المرسل إليه", "المحافظة", "رقم المحافظة", "العنوان", "رقم التليفون",
                            "QR الاسم", "QR كود المحافظة", "QR العنوان", "QR التليفون"],
@@ -2162,6 +2189,12 @@ class PostalQRPage(QWidget):
             theme.info(self, "اكتب اسم المرسل إليه."); return
         hr.save_letter(self.to.text().strip(), self.gov.currentText(), self.govno.text().strip(),
                        self.addr.text().strip(), self.phone.text().strip())
+        from . import cf_widgets as _cfw
+        from ..models import PostalLetter as _PL
+        with db.session() as _s:
+            _o = _s.query(_PL).order_by(_PL.id.desc()).first()
+            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+        for _w in self._cf.values(): _w.clear()
         self.to.clear(); self.govno.clear(); self.addr.clear(); self.phone.clear(); self.reload()
 
     def from_employees(self):
@@ -2728,6 +2761,8 @@ class CertificatesPage(QWidget):
         self.kind = cw.combo(hr.CERT_KINDS, first=None); f.addRow("نوع الشهادة", self.kind)
         self.to_whom = QLineEdit(); self.to_whom.setPlaceholderText("الجهة الموجّه إليها (اختياري) — مثلاً: البنك الأهلي / لمن يهمه الأمر")
         f.addRow("الجهة", self.to_whom)
+        from . import cf_widgets as _cfw
+        self._cf = _cfw.inputs("certificate"); _cfw.add_to_form(f, self._cf)
         bl.addLayout(f)
         ab = QHBoxLayout()
         ab.addWidget(theme.btn("🖨 طباعة / PDF", "primary", self.print_cert))
@@ -2783,6 +2818,11 @@ class CertificatesPage(QWidget):
             return
         hr.save_certificate(self.emp_id, self.kind.currentText(), self.to_whom.text().strip(),
                             user=getattr(self.user, "username", ""))
+        from . import cf_widgets as _cfw
+        from ..models import Certificate as _Crt
+        with db.session() as _s:
+            _o = _s.query(_Crt).filter_by(employee_id=self.emp_id).order_by(_Crt.id.desc()).first()
+            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
         theme.info(self, "اتسجّلت الشهادة في السجل.", "تم"); self.reload()
 
     def reload(self):

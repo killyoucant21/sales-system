@@ -15,6 +15,13 @@ def add_to_form(form_layout, widgets):
         form_layout.addRow(lbl, w)
 
 
+def add_to_bar(hbox, widgets):
+    """يضيف الحقول الإضافية لشريط أفقي (QHBoxLayout) مع placeholder باسم الحقل."""
+    for lbl, w in widgets.items():
+        w.setPlaceholderText(lbl)
+        hbox.addWidget(w)
+
+
 def load(widgets, obj):
     """يملأ الحقول من سجل موجود."""
     ex = cf.read(obj)
