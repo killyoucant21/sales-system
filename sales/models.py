@@ -66,6 +66,7 @@ class Customer(Base):
 
 class Item(Base):
     __tablename__ = "items"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     gs1: Mapped[str] = mapped_column(String(20), default="")
@@ -359,6 +360,7 @@ class ImportLog(Base):
 
 class Supplier(Base):
     __tablename__ = "suppliers"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(30), default="", index=True)           # كود المورد
     name: Mapped[str] = mapped_column(String(160), index=True)
@@ -379,6 +381,7 @@ class Supplier(Base):
 class Purchase(Base):
     """فاتورة مشتريات من مورد — بتزوّد المخزن ورصيد المورد"""
     __tablename__ = "purchases"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # PU-1
     date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
@@ -437,6 +440,7 @@ class SupplierPayment(Base):
 class Expense(Base):
     """مصروفات الشركة — بتخصم من الخزنة لو نقدي"""
     __tablename__ = "expenses"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # EX-1
     date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
@@ -454,6 +458,7 @@ class Expense(Base):
 class CashMove(Base):
     """حركة خزنة يدوية: إيداع (منصرف من الخزنة للبنك) أو سحب/إضافة كاش"""
     __tablename__ = "cash_moves"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(30), unique=True, index=True)        # CM-1
     date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
@@ -469,6 +474,7 @@ class CashMove(Base):
 class Payment(Base):
     """التحصيل: فلوس العميل اللي اتحصّلت — بتنزّل رصيده (آجل) وبتظهر في كشف الحساب"""
     __tablename__ = "payments"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(30), unique=True, index=True)       # RC-1
     date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
@@ -561,6 +567,7 @@ class ChatMessage(Base):
 class Employee(Base):
     """موظف في الشركة — ماستر شؤون العاملين (التسكين). واحد لكل كود."""
     __tablename__ = "employees"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(20), unique=True, index=True)          # كود الموظف
     name: Mapped[str] = mapped_column(String(160), index=True)                      # الاسم
@@ -693,6 +700,7 @@ class LeaveReconcile(Base):
 class Warning(Base):
     """سجل الإنذارات والجزاءات (لفت نظر / إنذار أول/ثانٍ/ثالث/نهائي)."""
     __tablename__ = "warnings"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
     emp_code: Mapped[str] = mapped_column(String(20), default="")
@@ -710,6 +718,7 @@ class Warning(Base):
 class Certificate(Base):
     """سجل الشهادات والمستخرجات (خبرة / إفادة تأمينية / بيان حالة…)."""
     __tablename__ = "certificates"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id", ondelete="CASCADE"), index=True)
     emp_code: Mapped[str] = mapped_column(String(20), default="")
@@ -747,6 +756,7 @@ class Station(Base):
 class ITCustody(Base):
     """عهدة تكنولوجيا المعلومات المسلّمة لموظف."""
     __tablename__ = "it_custody"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
     item: Mapped[str] = mapped_column(String(120))
@@ -761,6 +771,7 @@ class ITCustody(Base):
 class ClinicVisit(Base):
     """زيارة عيادة / خدمة طبية لموظف."""
     __tablename__ = "clinic_visits"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
     date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
@@ -774,6 +785,7 @@ class ClinicVisit(Base):
 class PostalLetter(Base):
     """مراسلة/خطاب بريد لموظف — بكود QR."""
     __tablename__ = "postal_letters"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     to_name: Mapped[str] = mapped_column(String(160))
     governorate: Mapped[str] = mapped_column(String(60), default="")
@@ -786,6 +798,7 @@ class PostalLetter(Base):
 class EmployeeExit(Base):
     """إذن خروج وعودة أثناء الوردية."""
     __tablename__ = "employee_exits"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")   # حقول إضافية (JSON) يعرّفها المستخدم
     id: Mapped[int] = mapped_column(primary_key=True)
     employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
     date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)

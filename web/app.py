@@ -303,7 +303,7 @@ def p_hr_warnings(args):
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="kind", label="الدرجة", type="select", options=hr.WARNING_KINDS, required=True),
                                   dict(name="reason", label="السبب", required=True, w=240),
-                                  dict(name="penalty", label="الجزاء (اختياري)", w=160)]),
+                                  dict(name="penalty", label="الجزاء (اختياري)", w=160)] + _cf_fields("warning")),
                 headers=["#", "كود", "اسم الموظف", "القسم", "الدرجة", "السبب", "التاريخ", "خطاب"], rows=rows)
 
 
@@ -319,6 +319,8 @@ def hr_warnings_new():
     hr.save_warning(emp_id, request.form.get("kind") or hr.WARNING_KINDS[0],
                     request.form.get("reason") or "", penalty=request.form.get("penalty") or "",
                     user=u.get("name") if isinstance(u, dict) else getattr(u, "name", ""))
+    from sales.models import Warning as _Wrn
+    _apply_cf("warning", _Wrn, match={"employee_id": emp_id})
     return redirect(url_for("page", key="hr_warnings", saved="ok"))
 
 
@@ -797,7 +799,7 @@ def p_fin_cash_out(a):
                        fields=[dict(name="category", label="النوع/البند", required=True, w=180),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
                                dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
-                               dict(name="notes", label="ملاحظات", w=200)])
+                               dict(name="notes", label="ملاحظات", w=200)] + _cf_fields("expense"))
     return ctx
 
 
@@ -811,6 +813,8 @@ def fin_expense_new():
         fin.add_expense(request.form.get("category") or "مصروف", float(request.form.get("amount") or 0),
                         user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
                         method=request.form.get("method", "نقدي"), notes=request.form.get("notes", ""))
+        from sales.models import Expense as _Exp
+        _apply_cf("expense", _Exp)
     except Exception as e:
         return redirect(url_for("page", key="fin_cash_out", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fin_cash_out", saved="ok"))
@@ -821,7 +825,7 @@ def p_fin_cash_in(a):
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الوارد وحفظه.")
     ctx["form"] = dict(title="➕ تسجيل وارد نقدي", action=url_for("fin_cashin_new"), submit="حفظ الوارد",
                        fields=[dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="reason", label="البيان/المصدر", required=True, w=220)])
+                               dict(name="reason", label="البيان/المصدر", required=True, w=220)] + _cf_fields("cashmove"))
     return ctx
 
 
@@ -834,6 +838,8 @@ def fin_cashin_new():
     try:
         fin.add_cash("وارد", float(request.form.get("amount") or 0), request.form.get("reason") or "وارد",
                      user_name=getattr(u, "full_name", "") or getattr(u, "username", ""))
+        from sales.models import CashMove as _CM
+        _apply_cf("cashmove", _CM)
     except Exception as e:
         return redirect(url_for("page", key="fin_cash_in", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fin_cash_in", saved="ok"))
@@ -847,7 +853,7 @@ def p_fin_statement(a):
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
                                dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
                                dict(name="ref", label="رقم الشيك/المرجع", w=150),
-                               dict(name="bank", label="البنك", w=140)])
+                               dict(name="bank", label="البنك", w=140)] + _cf_fields("payment"))
     rcpt = (a.get("receipt") or "").strip()
     if rcpt:
         ctx["extra_note"] = dict(url=url_for("print_receipt", number=rcpt), text=f"🖨 اطبع إيصال رقم {rcpt}")
@@ -871,6 +877,8 @@ def collect_new():
                               method=request.form.get("method", "نقدي"),
                               ref=(request.form.get("ref") or "").strip(),
                               bank=(request.form.get("bank") or "").strip())
+        from sales.models import Payment as _Pay
+        _apply_cf("payment", _Pay)
     except Exception as e:
         return redirect(url_for("page", key="fin_statement", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fin_statement", saved="ok", receipt=num))
@@ -911,7 +919,7 @@ def p_sup_register(a):
                        fields=[dict(name="name", label="اسم المورد", required=True, w=220),
                                dict(name="phone", label="التليفون", w=140),
                                dict(name="category", label="النوع", w=140),
-                               dict(name="opening", label="رصيد افتتاحي", type="number", w=130)])
+                               dict(name="opening", label="رصيد افتتاحي", type="number", w=130)] + _cf_fields("supplier"))
     return ctx
 
 
@@ -921,9 +929,11 @@ def supplier_new():
     if not u:
         return redirect(url_for("login"))
     from sales import suppliers as sup
+    from sales.models import Supplier
     try:
         sup.save_supplier(dict(name=request.form.get("name", ""), phone=request.form.get("phone", ""),
                                category=request.form.get("category", ""), opening=request.form.get("opening") or 0))
+        _apply_cf("supplier", Supplier, match={"name": request.form.get("name", "").strip()})
     except Exception as e:
         return redirect(url_for("page", key="sup_register", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="sup_register", saved="ok"))
@@ -1091,6 +1101,26 @@ def _cf_collect(entity):
     return {f: (request.form.get("cf_" + f) or "").strip() for f in cf.get_defs(entity)}
 
 
+def _apply_cf(entity, model, match=None):
+    """يحفظ قيم الحقول الإضافية على أحدث سجل تم إنشاؤه للكيان.
+    match: dict اختياري لاستهداف السجل بدقة (مثلاً {'code': 'X'})."""
+    from sales import custom_fields as cf
+    vals = _cf_collect(entity)
+    if not vals:
+        return
+    try:
+        with db.session() as s:
+            q = s.query(model)
+            for k, v in (match or {}).items():
+                q = q.filter(getattr(model, k) == v)
+            obj = q.order_by(model.id.desc()).first()
+            if obj is not None:
+                obj.extra = cf.dump(vals)
+                s.commit()
+    except Exception:
+        pass
+
+
 def p_customers_local(a):
     from sales import custom_fields as cf
     from sales.models import Customer
@@ -1167,7 +1197,7 @@ def p_items(a):
                                dict(name="name", label="اسم الصنف", required=True, w=180),
                                dict(name="size", label="المقاس", w=110), dict(name="sorting", label="الفرز", w=100),
                                dict(name="mpb", label="م/كرتونة", type="number", w=110),
-                               dict(name="price", label="السعر", type="number", w=110)])
+                               dict(name="price", label="السعر", type="number", w=110)] + _cf_fields("item"))
     ctx["import_cfg"] = _imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر")
     return ctx
 
@@ -1185,10 +1215,11 @@ def item_new():
         with db.session() as s:
             if s.scalar(select(Item).where(Item.code == code)):
                 return redirect(url_for("page", key="items", saved="err", msg="كود الصنف موجود بالفعل."))
+            from sales import custom_fields as _cf
             s.add(Item(code=code, name=request.form.get("name", "").strip(), size=request.form.get("size", "").strip(),
                        sorting=request.form.get("sorting", "").strip(),
                        meters_per_box=float(request.form.get("mpb") or 0), price=float(request.form.get("price") or 0),
-                       active=True))
+                       active=True, extra=_cf.dump(_cf_collect("item"))))
             s.commit()
     except Exception as e:
         return redirect(url_for("page", key="items", saved="err", msg=str(e)[:100]))
@@ -1261,7 +1292,7 @@ def p_hr_directory_full(a):
                                dict(name="name", label="الاسم", required=True, w=200),
                                dict(name="factory", label="المصنع", w=130), dict(name="job", label="الوظيفة", w=140),
                                dict(name="national_id", label="الرقم القومي", w=160),
-                               dict(name="mobile", label="الموبايل", w=140)])
+                               dict(name="mobile", label="الموبايل", w=140)] + _cf_fields("employee"))
     ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel", template=url_for("download_template", kind="employees"))
     return ctx
 
@@ -1279,6 +1310,8 @@ def employee_new():
         hr.save_employee(dict(code=code, name=name, factory=request.form.get("factory", ""),
                               job=request.form.get("job", ""), national_id=request.form.get("national_id", ""),
                               mobile=request.form.get("mobile", "")))
+        from sales.models import Employee as _Emp
+        _apply_cf("employee", _Emp, match={"code": code})
     except Exception as e:
         return redirect(url_for("page", key="hr_directory", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_directory", saved="ok"))
@@ -1290,7 +1323,7 @@ def p_fin_bank(a):
     ctx["form"] = dict(title="➕ مقبوض بنكي", action=url_for("bank_new"), submit="حفظ المقبوض",
                        fields=[dict(name="code", label="كود العميل", required=True, w=120),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="bank", label="البنك", w=150)])
+                               dict(name="bank", label="البنك", w=150)] + _cf_fields("payment"))
     return ctx
 
 
@@ -1307,6 +1340,8 @@ def bank_new():
     try:
         col.add_payment(cid, float(request.form.get("amount") or 0), user_name=_uname(u),
                         method="تحويل بنكي", bank=request.form.get("bank", ""))
+        from sales.models import Payment as _Pay
+        _apply_cf("payment", _Pay)
     except Exception as e:
         return redirect(url_for("page", key="fin_bank", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fin_bank", saved="ok"))
@@ -1712,7 +1747,7 @@ def p_hr_postal(a):
                        fields=[dict(name="to_name", label="إلى (الاسم)", required=True, w=200),
                                dict(name="governorate", label="المحافظة", w=140),
                                dict(name="address", label="العنوان", w=200),
-                               dict(name="phone", label="التليفون", w=140)])
+                               dict(name="phone", label="التليفون", w=140)] + _cf_fields("letter"))
     return ctx
 
 
@@ -1727,6 +1762,8 @@ def letter_new():
     try:
         hr.save_letter(to_name, governorate=request.form.get("governorate", ""),
                        address=request.form.get("address", ""), phone=request.form.get("phone", ""))
+        from sales.models import PostalLetter as _PL
+        _apply_cf("letter", _PL)
     except Exception as e:
         return redirect(url_for("page", key="hr_postal", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_postal", saved="ok"))
@@ -2064,7 +2101,7 @@ def p_hr_exits(a):
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="kind", label="النوع", type="select", options=["مهمة عمل", "إذن شخصي", "خروج مبكر"]),
                                dict(name="out_time", label="وقت الخروج", w=110), dict(name="back_time", label="وقت العودة", w=110),
-                               dict(name="reason", label="السبب", required=True, w=200)])
+                               dict(name="reason", label="السبب", required=True, w=200)] + _cf_fields("exit"))
     return ctx
 
 
@@ -2079,6 +2116,8 @@ def hr_exit_new():
     try:
         hr.save_exit(eid, request.form.get("reason") or "", out_time=request.form.get("out_time", ""),
                      back_time=request.form.get("back_time", ""), kind=request.form.get("kind", "مهمة عمل"), user=_uname(u))
+        from sales.models import EmployeeExit as _EEx
+        _apply_cf("exit", _EEx, match={"employee_id": eid})
     except Exception as e:
         return redirect(url_for("page", key="hr_exits", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_exits", saved="ok"))
@@ -2095,7 +2134,7 @@ def p_hr_certificates(a):
                 form=dict(title="➕ إصدار شهادة", action=url_for("hr_cert_new"), submit="إصدار الشهادة",
                           fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                   dict(name="kind", label="نوع الشهادة", type="select", options=hr.CERT_KINDS, required=True),
-                                  dict(name="to_whom", label="إلى جهة", w=200)]),
+                                  dict(name="to_whom", label="إلى جهة", w=200)] + _cf_fields("certificate")),
                 headers=["#", "كود", "اسم الموظف", "نوع الشهادة", "إلى جهة", "التاريخ", "طباعة"], rows=rows)
 
 
@@ -2110,6 +2149,8 @@ def hr_cert_new():
     try:
         hr.save_certificate(eid, request.form.get("kind") or hr.CERT_KINDS[0],
                             to_whom=request.form.get("to_whom", ""), user=_uname(u))
+        from sales.models import Certificate as _Crt
+        _apply_cf("certificate", _Crt, match={"employee_id": eid})
     except Exception as e:
         return redirect(url_for("page", key="hr_certificates", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_certificates", saved="ok"))
@@ -2122,7 +2163,7 @@ def p_hr_clinic(a):
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="complaint", label="الشكوى", required=True, w=200),
                                dict(name="diagnosis", label="التشخيص", w=180),
-                               dict(name="rest_days", label="أيام الراحة", type="number", w=110)])
+                               dict(name="rest_days", label="أيام الراحة", type="number", w=110)] + _cf_fields("clinic"))
     return ctx
 
 
@@ -2137,6 +2178,8 @@ def hr_clinic_new():
     try:
         hr.save_clinic(eid, request.form.get("complaint") or "", diagnosis=request.form.get("diagnosis", ""),
                        rest_days=int(float(request.form.get("rest_days") or 0)), user=_uname(u))
+        from sales.models import ClinicVisit as _CV
+        _apply_cf("clinic", _CV, match={"employee_id": eid})
     except Exception as e:
         return redirect(url_for("page", key="hr_clinic", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_clinic", saved="ok"))
@@ -2149,7 +2192,7 @@ def p_hr_it_custody(a):
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="item", label="الصنف/الجهاز", required=True, w=200),
                                dict(name="serial", label="الرقم المسلسل", w=150),
-                               dict(name="qty", label="الكمية", type="number", w=100)])
+                               dict(name="qty", label="الكمية", type="number", w=100)] + _cf_fields("custody"))
     return ctx
 
 
@@ -2164,6 +2207,8 @@ def hr_custody_new():
     try:
         hr.save_custody(eid, request.form.get("item") or "", serial=request.form.get("serial", ""),
                         qty=int(float(request.form.get("qty") or 1)))
+        from sales.models import ITCustody as _ITC
+        _apply_cf("custody", _ITC, match={"employee_id": eid})
     except Exception as e:
         return redirect(url_for("page", key="hr_it_custody", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_it_custody", saved="ok"))
@@ -2222,7 +2267,7 @@ def p_fin_checks(a):
                                dict(name="cheque_no", label="رقم الشيك", required=True, w=130),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
                                dict(name="bank", label="البنك", w=150),
-                               dict(name="due_date", label="تاريخ الاستحقاق", type="date", w=150)])
+                               dict(name="due_date", label="تاريخ الاستحقاق", type="date", w=150)] + _cf_fields("payment"))
     return ctx
 
 
@@ -2242,6 +2287,8 @@ def check_new():
         col.add_payment(cid, float(request.form.get("amount") or 0), user_name=_uname(u),
                         method="شيك", ref=(request.form.get("cheque_no") or "").strip(),
                         bank=request.form.get("bank", ""), due_date=due)
+        from sales.models import Payment as _Pay
+        _apply_cf("payment", _Pay)
     except Exception as e:
         return redirect(url_for("page", key="fin_checks", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="fin_checks", saved="ok"))
