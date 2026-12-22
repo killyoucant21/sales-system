@@ -873,6 +873,149 @@ for _lk, _kd in _PURCH_KIND.items():
     PAGES[_lk] = _mk_purch_page(_lk, _kd)
 
 
+# ===== حركات الشؤون الإدارية التفاعلية =====
+def _uname(u):
+    return getattr(u, "full_name", "") or getattr(u, "username", "")
+
+
+def p_hr_exits(a):
+    ctx = PF.exits(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل إذن الخروج والعودة وحفظه.")
+    ctx["form"] = dict(title="➕ إذن خروج وعودة", action=url_for("hr_exit_new"), submit="حفظ الإذن",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="kind", label="النوع", type="select", options=["مهمة عمل", "إذن شخصي", "خروج مبكر"]),
+                               dict(name="out_time", label="وقت الخروج", w=110), dict(name="back_time", label="وقت العودة", w=110),
+                               dict(name="reason", label="السبب", required=True, w=200)])
+    return ctx
+
+
+@app.route("/p/hr_exits/new", methods=["POST"])
+def hr_exit_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_exits", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        hr.save_exit(eid, request.form.get("reason") or "", out_time=request.form.get("out_time", ""),
+                     back_time=request.form.get("back_time", ""), kind=request.form.get("kind", "مهمة عمل"), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_exits", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_exits", saved="ok"))
+
+
+def p_hr_certificates(a):
+    ctx = PF.certificates(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم إصدار الشهادة وحفظها.")
+    ctx["form"] = dict(title="➕ إصدار شهادة", action=url_for("hr_cert_new"), submit="إصدار الشهادة",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="kind", label="نوع الشهادة", type="select", options=hr.CERT_KINDS, required=True),
+                               dict(name="to_whom", label="إلى جهة", w=200)])
+    return ctx
+
+
+@app.route("/p/hr_certificates/new", methods=["POST"])
+def hr_cert_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_certificates", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        hr.save_certificate(eid, request.form.get("kind") or hr.CERT_KINDS[0],
+                            to_whom=request.form.get("to_whom", ""), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_certificates", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_certificates", saved="ok"))
+
+
+def p_hr_clinic(a):
+    ctx = PF.clinic(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل زيارة العيادة وحفظها.")
+    ctx["form"] = dict(title="➕ تسجيل زيارة عيادة", action=url_for("hr_clinic_new"), submit="حفظ الزيارة",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="complaint", label="الشكوى", required=True, w=200),
+                               dict(name="diagnosis", label="التشخيص", w=180),
+                               dict(name="rest_days", label="أيام الراحة", type="number", w=110)])
+    return ctx
+
+
+@app.route("/p/hr_clinic/new", methods=["POST"])
+def hr_clinic_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_clinic", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        hr.save_clinic(eid, request.form.get("complaint") or "", diagnosis=request.form.get("diagnosis", ""),
+                       rest_days=int(float(request.form.get("rest_days") or 0)), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_clinic", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_clinic", saved="ok"))
+
+
+def p_hr_it_custody(a):
+    ctx = PF.it_custody(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل العهدة وحفظها.")
+    ctx["form"] = dict(title="➕ تسجيل عهدة", action=url_for("hr_custody_new"), submit="حفظ العهدة",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="item", label="الصنف/الجهاز", required=True, w=200),
+                               dict(name="serial", label="الرقم المسلسل", w=150),
+                               dict(name="qty", label="الكمية", type="number", w=100)])
+    return ctx
+
+
+@app.route("/p/hr_it_custody/new", methods=["POST"])
+def hr_custody_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_it_custody", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        hr.save_custody(eid, request.form.get("item") or "", serial=request.form.get("serial", ""),
+                        qty=int(float(request.form.get("qty") or 1)))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_it_custody", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_it_custody", saved="ok"))
+
+
+def p_hr_cards(a):
+    ctx = PF.card_registration(a)
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل كود الكارت وحفظه.")
+    ctx["form"] = dict(title="➕ تسجيل/تغيير كود كارت", action=url_for("hr_card_new"), submit="حفظ الكود",
+                       fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                               dict(name="card_code", label="كود الكارت", required=True, w=160)])
+    return ctx
+
+
+@app.route("/p/hr_cards/new", methods=["POST"])
+def hr_card_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    eid = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not eid:
+        return redirect(url_for("page", key="hr_cards", saved="err", msg="لم يتم العثور على الموظف."))
+    try:
+        hr.set_card(eid, (request.form.get("card_code") or "").strip(), user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="hr_cards", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="hr_cards", saved="ok"))
+
+
+PAGES["hr_exits"] = p_hr_exits
+PAGES["hr_certificates"] = p_hr_certificates
+PAGES["hr_clinic"] = p_hr_clinic
+PAGES["hr_it_custody"] = p_hr_it_custody
+PAGES["hr_cards"] = p_hr_cards
+
+
 if __name__ == "__main__":
     _ensure_db()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
