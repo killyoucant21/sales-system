@@ -2516,14 +2516,26 @@ def print_covers():
 
 
 def p_hr_postal(a):
+    from sales.models import PostalLetter as _PL
+    from sales import custom_fields as _cfm
     ctx = PF.postal_qr(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المراسلة وحفظها.")
+    ctx["saved"], ctx["note"] = _flash(a, "تم حفظ المراسلة.")
     ctx["extra_note"] = dict(url=url_for("print_covers"), text="🖨 طباعة الأغلفة (A4) مع QR")
-    ctx["form"] = dict(title="➕ تسجيل مراسلة/خطاب", action=url_for("letter_new"), submit="حفظ المراسلة",
+    _add_edit_column(ctx, "hr_postal", hr.letters_list())
+    edit_id = _edit_param(a); edit_rec = None
+    if edit_id and str(edit_id).isdigit():
+        with db.session() as s:
+            l = s.get(_PL, int(edit_id))
+            if l:
+                edit_rec = dict(to_name=l.to_name or "", governorate=l.governorate or "", address=l.address or "", phone=l.phone or "")
+                edit_rec.update(_cfm.read(l))
+    _act = url_for("letter_new", edit=edit_id) if edit_rec else url_for("letter_new")
+    ctx["form"] = _prefill(dict(title="➕ تسجيل مراسلة/خطاب", action=_act, submit="حفظ المراسلة",
                        fields=[dict(name="to_name", label="إلى (الاسم)", required=True, w=200),
                                dict(name="governorate", label="المحافظة", w=140),
                                dict(name="address", label="العنوان", w=200),
-                               dict(name="phone", label="التليفون", w=140)] + _cf_fields("letter"))
+                               dict(name="phone", label="التليفون", w=140)] + _cf_fields("letter")),
+                       "hr_postal", edit_id, edit_rec)
     return ctx
 
 
@@ -2532,14 +2544,19 @@ def letter_new():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    blk = _edit_block("hr_postal")
+    if blk:
+        return blk
     to_name = (request.form.get("to_name") or "").strip()
     if not to_name:
         return redirect(url_for("page", key="hr_postal", saved="err", msg="اكتب اسم المرسل إليه."))
+    _e = request.args.get("edit")
+    lid = int(_e) if _e and str(_e).isdigit() else None
     try:
-        hr.save_letter(to_name, governorate=request.form.get("governorate", ""),
-                       address=request.form.get("address", ""), phone=request.form.get("phone", ""))
+        new_id = hr.save_letter(to_name, governorate=request.form.get("governorate", ""),
+                       address=request.form.get("address", ""), phone=request.form.get("phone", ""), lid=lid)
         from sales.models import PostalLetter as _PL
-        _apply_cf("letter", _PL)
+        _apply_cf("letter", _PL, match={"id": new_id})
     except Exception as e:
         return redirect(url_for("page", key="hr_postal", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="hr_postal", saved="ok"))

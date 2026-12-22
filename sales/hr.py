@@ -1732,10 +1732,14 @@ def delete_certificate(cid):
 
 
 # ====== مراسلات البريد (QR) ======
-def save_letter(to_name, governorate="", gov_no="", address="", phone=""):
+def save_letter(to_name, governorate="", gov_no="", address="", phone="", lid=None):
     with db.session() as s:
-        s.add(PostalLetter(to_name=to_name, governorate=governorate, gov_no=gov_no, address=address, phone=phone))
+        l = s.get(PostalLetter, lid) if lid else None
+        if not l:
+            l = PostalLetter(); s.add(l)
+        l.to_name = to_name; l.governorate = governorate; l.gov_no = gov_no; l.address = address; l.phone = phone
         s.commit()
+        return l.id
 
 
 def letters_list(limit=300):
