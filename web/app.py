@@ -30,6 +30,7 @@ NAV = [
     ("الإدارة المالية والحسابات", "🏦", "#7C3AED", [("dashboard", "لوحة المدير")]),
     ("الشؤون الإدارية", "👥", "#0E7490", [
         ("hr_directory", "دليل شؤون الموظفين"),
+        ("hr_effects", "تسجيل المؤثرات والجزاءات"),
         ("hr_alerts", "لوحة التنبيهات"),
         ("hr_warnings", "سجل الإنذارات والجزاءات"),
         ("hr_tasqeen", "تحليل التسكين (داش بورد)"),
@@ -357,6 +358,49 @@ def permit_new(list_key):
     return render_template("permit_new.html", **ctx)
 
 
+def p_hr_effects(args):
+    from sales.models import EmployeeEffect, Employee
+    msg = {"ok": "تم تسجيل المؤثر وحفظه في قاعدة البيانات.", "nocode": None,
+           "blocked": None}.get(args.get("saved"))
+    note = {"nocode": "⚠ لم يتم العثور على موظف بهذا الكود.",
+            "blocked": "⚠ الموظف موقوف لاستنفاد الرصيد — لا يمكن منح الإجازة."}.get(args.get("saved"))
+    rows = []
+    with db.session() as s:
+        q = (s.query(EmployeeEffect, Employee).join(Employee, Employee.id == EmployeeEffect.employee_id)
+             .order_by(EmployeeEffect.created_at.desc()).limit(25).all())
+        for n, (e, emp) in enumerate(q, 1):
+            rows.append(_tbl([n, emp.code, emp.name, {"text": e.effect, "pill": "bad" if e.effect == "غياب" else ""},
+                              str(e.date), e.shift or "—", e.late_minutes or 0]))
+    return dict(heading="تسجيل المؤثرات والجزاءات", subtitle="سجّل مؤثر يومي لأي موظف بالكود — يُحفظ فعلياً.",
+                saved=msg, note=note,
+                form=dict(title="➕ تسجيل مؤثر", action=url_for("hr_effects_new"), submit="حفظ المؤثر",
+                          fields=[dict(name="code", label="كود الموظف", required=True, w=120),
+                                  dict(name="date", label="التاريخ", type="date", required=True),
+                                  dict(name="effect", label="المؤثر", type="select", options=hr.EFFECTS, required=True)]),
+                headers=["#", "كود", "اسم الموظف", "المؤثر", "التاريخ", "الوردية", "تأخير (د)"], rows=rows)
+
+
+@app.route("/p/hr_effects/new", methods=["POST"])
+def hr_effects_new():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    emp_id = hr._emp_by_code((request.form.get("code") or "").strip())
+    if not emp_id:
+        return redirect(url_for("page", key="hr_effects", saved="nocode"))
+    _d = request.form.get("date") or ""
+    try:
+        d = dt.datetime.strptime(_d, "%Y-%m-%d").date() if _d else dt.date.today()
+    except ValueError:
+        d = dt.date.today()
+    uname = getattr(u, "full_name", "") or getattr(u, "username", "")
+    try:
+        hr.set_effect(emp_id, d, request.form.get("effect") or "حضور", user=uname, force=True)
+    except Exception:
+        return redirect(url_for("page", key="hr_effects", saved="blocked"))
+    return redirect(url_for("page", key="hr_effects", saved="ok"))
+
+
 def p_hr_tasqeen(args):
     a = hr.tasqeen_analysis()
     rows = [_tbl([k, f"{v:,}"]) for k, v in [
@@ -486,6 +530,7 @@ PAGES = {
     "hr_alerts": p_hr_alerts,
     "hr_directory": p_hr_directory,
     "hr_warnings": p_hr_warnings,
+    "hr_effects": p_hr_effects,
     "hr_tasqeen": p_hr_tasqeen,
     "local_permits": p_local_permits,
     "cash_permits": p_cash_permits,
