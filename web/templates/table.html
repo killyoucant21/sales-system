@@ -31,13 +31,15 @@
   <h2>⬆ {{ import_cfg.title }}</h2>
   <form method="post" action="{{ import_cfg.action }}" enctype="multipart/form-data" class="toolbar">
     <input type="file" name="file" accept=".xlsx,.xls,.xlsm,.csv" required>
-    <button class="btn" type="submit">استيراد الملف</button>
+    <input type="password" name="user_pw" placeholder="باسورد المستخدم" required style="min-width:150px">
+    <input type="password" name="import_pw" placeholder="باسورد الاستيراد" required style="min-width:150px">
+    <button class="btn" type="submit">🔒 استيراد الملف</button>
     {% if import_cfg.template %}<a class="btn" href="{{ import_cfg.template }}" style="background:#6b7280">⬇ نموذج Excel فاضي</a>{% endif %}
   </form>
-  {% if import_cfg.hint %}<div class="muted" style="margin-top:6px">{{ import_cfg.hint }}</div>{% endif %}
+  <div class="muted" style="margin-top:6px">الاستيراد محمي بباسورد، وبيتسجّل باسمك ومن جهازك.{% if import_cfg.hint %} {{ import_cfg.hint }}{% endif %}</div>
 </div>
 {% endif %}
-{% for f in [form, form2] if f %}
+{% for f in [form, form2, form3] if f %}
 <div class="card">
   <h2>{{ f.title }}</h2>
   <form method="post" action="{{ f.action }}" class="toolbar">

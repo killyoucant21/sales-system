@@ -87,6 +87,19 @@ def recover():
     return render_template("recover.html")
 
 
+@app.route("/p/admin_users/import_pw", methods=["POST"])
+def admin_import_pw():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import import_guard as ig
+    try:
+        ig.set_import_password(u, request.form.get("import_pw", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="admin_users", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="admin_users", saved="imppw"))
+
+
 @app.route("/p/admin_users/recovery_key", methods=["POST"])
 def admin_recovery_key():
     u = _user()
@@ -608,7 +621,8 @@ def p_admin_users(args):
         us = s.scalars(select(User)).all()
         rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
                       {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]) for n, u in enumerate(us, 1)]
-    msg = "تم إنشاء المستخدم وحفظه." if args.get("saved") == "ok" else None
+    msg = ("تم إنشاء المستخدم وحفظه." if args.get("saved") == "ok"
+           else "تم ضبط باسورد الاستيراد." if args.get("saved") == "imppw" else None)
     note = ("⚠ اسم المستخدم موجود بالفعل." if args.get("saved") == "dup"
             else ("⚠ " + args.get("msg", "تعذّر الحفظ.")) if args.get("saved") == "err" else None)
     from sales import recovery
@@ -627,6 +641,9 @@ def p_admin_users(args):
                                   dict(name="role", label="الصلاحية", type="select", options=["مستخدم", "مدير"], required=True)]),
                 form2=dict(title="🔑 مفتاح الطوارئ (لو نسيت الباسورد)", action=url_for("admin_recovery_key"),
                            submit="إنشاء/تجديد مفتاح طوارئ", btn="", fields=[]),
+                form3=dict(title="🔒 باسورد استيراد Excel", action=url_for("admin_import_pw"),
+                           submit="حفظ باسورد الاستيراد", btn="",
+                           fields=[dict(name="import_pw", label="باسورد الاستيراد (6 على الأقل)", type="password", required=True, w=180)]),
                 caption=key_note,
                 headers=["#", "اسم المستخدم", "الاسم", "الصلاحية", "الحالة"], rows=rows)
 
@@ -1282,19 +1299,33 @@ def do_import(kind):
     back = {"invoices_local": "invoices_local", "invoices_export": "export_invoice", "items": "items",
             "customers": "customers_local", "prices": "price_edit", "gs1": "items_gs1",
             "employees": "hr_directory", "effects": "hr_effects", "leaves": "hr_leave_balances"}.get(kind, "items")
+    from sales import import_guard as ig
+    # ١) صلاحية + باسورد الاستيراد متعمل + مش مقفول
+    ok, why = ig.can_import(u)
+    if not ok:
+        return redirect(url_for("page", key=back, saved="err", msg=why.replace("\n", " ")))
+    # ٢) تحقق من باسورد المستخدم + باسورد الاستيراد
+    ok, why = ig.verify(u, request.form.get("user_pw", ""), request.form.get("import_pw", ""), back)
+    if not ok:
+        return redirect(url_for("page", key=back, saved="err", msg=why))
     f = request.files.get("file")
     if not f or not f.filename:
         return redirect(url_for("page", key=back, saved="err", msg="اختر ملف Excel الأول."))
     ext = os.path.splitext(f.filename)[1] or ".xlsx"
     tmp = _tempfile.NamedTemporaryFile(delete=False, suffix=ext)
     f.save(tmp.name); tmp.close()
+    uname = getattr(u, "full_name", "") or getattr(u, "username", "")
     try:
-        n, errs = _do_import(kind, tmp.name, getattr(u, "full_name", "") or getattr(u, "username", ""))
+        n, errs = _do_import(kind, tmp.name, uname)
         if errs and not n:
+            ig.log(u.username, back, file_name=f.filename, result="فشل", note=str(errs[0])[:200])
             return redirect(url_for("page", key=back, saved="err", msg=f"فشل الاستيراد: {errs[0][:90]}"))
+        ig.log(u.username, back, file_name=f.filename, added=n, result="تم",
+               note=(f"{len(errs)} تحذير" if errs else ""))
         msg = f"تم استيراد {n} سجل" + (f" (مع {len(errs)} تحذير)" if errs else "")
         return redirect(url_for("page", key=back, saved="imported", msg=msg))
     except Exception as e:
+        ig.log(u.username, back, file_name=f.filename, result="خطأ", note=str(e)[:200])
         return redirect(url_for("page", key=back, saved="err", msg=str(e)[:120]))
     finally:
         try:
