@@ -76,9 +76,27 @@ def import_tasqeen(path: str, sheet: str = "التسكين 2026م", deleted_shee
                     return v
         return None
 
+    def _find_master():
+        # لو الاسم الافتراضي موجود استخدمه، وإلا دوّر على شيت فيه كود + اسم
+        if sheet in wb.sheetnames:
+            return wb[sheet]
+        for cand in ("التسكين 2026م", "التسكين", "تسكين", "قاعدة العاملين"):
+            if cand in wb.sheetnames:
+                return wb[cand]
+        for ws_ in wb.worksheets:
+            try:
+                hdr = [_norm(_s(c)) for c in next(ws_.iter_rows(values_only=True))]
+            except StopIteration:
+                continue
+            has_code = any(h.startswith("الكود") or h.startswith("كود") for h in hdr)
+            has_name = any(h.startswith("الاسم") for h in hdr)
+            if has_code and has_name:
+                return ws_
+        return wb.active
+
     with db.session() as s:
-        # الشيت الأساسي: التسكين
-        ws = wb[sheet]
+        # الشيت الأساسي: التسكين (باكتشاف تلقائي للاسم)
+        ws = _find_master()
         for d in rows(ws, header_row=1):
             code = _s(col(d, "الكود", "الكـــود"))
             name = _s(col(d, "الاسم", "الاســــم"))
@@ -101,9 +119,11 @@ def import_tasqeen(path: str, sheet: str = "التسكين 2026م", deleted_shee
             emp.insurance_no = _s(col(d, "الرقم التامينى", "الرقم التاميني"))
             emp.insurance_job = _s(col(d, "الوظيفة بالتأمينات", "الوظيفه بالتامينات"))
             emp.education = _s(col(d, "المؤهل"))
+            emp.specialty = _s(col(d, "التخصص", "الشعبة", "التخصص اوالشعبة"))
             emp.marital = _s(col(d, "الحالة الاجتماعية"))
             emp.address = _s(col(d, "العنــــوان", "العنوان"))
             emp.box_no = _s(col(d, "رقم البوكس"))
+            emp.mobile = _s(col(d, "رقم الموبايل", "الموبايل", "موبايل"))
             emp.contract = _s(col(d, "عقد")) or "عقد"
             if emp.status != "suspended_final":
                 emp.status = "active"
@@ -855,8 +875,8 @@ def get_employee(emp_id):
         if not e:
             return None
         return {c: getattr(e, c) for c in ("id", "code", "name", "factory", "form_emp", "sub_form_emp", "job",
-                "hire_date", "hire_date_old", "national_id", "insurance_no", "insurance_job", "education",
-                "marital", "address", "box_no", "phone", "card_code", "contract", "shift", "status", "status_note", "photo", "managers_gate")}
+                "hire_date", "hire_date_old", "national_id", "insurance_no", "insurance_job", "education", "specialty",
+                "marital", "address", "box_no", "phone", "mobile", "card_code", "contract", "shift", "status", "status_note", "photo", "managers_gate")}
 
 
 def save_employee(data, emp_id=None):
@@ -872,7 +892,7 @@ def save_employee(data, emp_id=None):
                 raise ValueError(f"الكود {code} متسجّل قبل كده")
             e = Employee(code=code); s.add(e)
         for k in ("name", "factory", "form_emp", "sub_form_emp", "job", "national_id", "insurance_no",
-                  "insurance_job", "education", "marital", "address", "box_no", "phone", "contract", "shift", "photo"):
+                  "insurance_job", "education", "specialty", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo"):
             if k in data:
                 setattr(e, k, _s(data[k]))
         if "code" in data and not emp_id:
@@ -1624,3 +1644,198 @@ def leave_year_summary(emp_id, y1, y2):
                         "total": sh["annual_used"] + sh["casual_used"],
                         "annual_left": sh["annual_left"], "casual_left": sh["casual_left"]})
     return out
+
+
+# ====== تحليل التسكين: مشتقّات الرقم القومي + الداش بورد ======
+import re as _re
+
+
+def nid_birthdate(nid):
+    """تاريخ الميلاد من الرقم القومي المصري (14 رقم)."""
+    s = _s(nid).strip()
+    if len(s) < 7 or not s[:7].isdigit():
+        return None
+    cen = {"2": 1900, "3": 2000, "4": 2100}.get(s[0])
+    if not cen:
+        return None
+    try:
+        return dt.date(cen + int(s[1:3]), int(s[3:5]), int(s[5:7]))
+    except ValueError:
+        return None
+
+
+def nid_gender(nid):
+    """النوع من الرقم القومي: الرقم 13 فردي=ذكر، زوجي=أنثى."""
+    s = _s(nid).strip()
+    if len(s) >= 13 and s[12].isdigit():
+        return "ذكر" if int(s[12]) % 2 == 1 else "أنثى"
+    return ""
+
+
+def age_from_nid(nid, ref=None):
+    b = nid_birthdate(nid)
+    if not b:
+        return None
+    ref = ref or dt.date.today()
+    return (ref - b).days // 365
+
+
+def service_years(hire_date, ref=None):
+    if not hire_date:
+        return None
+    ref = ref or dt.date.today()
+    return round((ref - hire_date).days / 365.25, 1)
+
+
+def base_job(job):
+    """الوظيفة الأساسية = قبل أي قوس توضيحي."""
+    return _s(job).split("(")[0].strip()
+
+
+QUAL_GROUPS = ["بدون مؤهل", "محو أمية", "ابتدائية", "إعدادية", "ثانوية عامة",
+               "دبلوم / متوسط", "معهد فني", "بكالوريوس", "ليسانس", "أخرى / غير مكتوب"]
+
+
+def qual_group(education):
+    t = _norm(_s(education))
+    if not t or "بدون" in t:
+        return "بدون مؤهل"
+    if "محو" in t:
+        return "محو أمية"
+    if "ابتدائ" in t:
+        return "ابتدائية"
+    if "اعداد" in t or "إعداد" in t:
+        return "إعدادية"
+    if "ثانوي" in t:
+        return "ثانوية عامة"
+    if "معهد" in t:
+        return "معهد فني"
+    if t.startswith("ب") and ("/" in _s(education)[:3] or "بكالوريوس" in t):
+        return "بكالوريوس"
+    if "ليسانس" in t or t.startswith("ل"):
+        return "ليسانس"
+    if t.startswith("د") or "دبلوم" in t or "متوسط" in t or "صنايع" in t or "تلمذة" in t:
+        return "دبلوم / متوسط"
+    return "أخرى / غير مكتوب"
+
+
+def _nid_quality(nid, seen):
+    s = _s(nid).strip()
+    if not s:
+        return "ناقص"
+    if s in seen:
+        return "مكرر"
+    if len(s) == 14 and s.isdigit() and nid_birthdate(s):
+        return "سليم"
+    return "غلط"
+
+
+def _mobile_quality(m):
+    s = _s(m).strip().replace(" ", "")
+    if not s:
+        return "ناقص"
+    if len(s) == 11 and s.startswith("01") and s.isdigit():
+        return "سليم"
+    return "غلط"
+
+
+def tasqeen_analysis(factory=None):
+    """داش بورد تحليل التسكين — كل المقاييس من قاعدة الموظفين (مطابق لملف تسكين.xlsm)."""
+    today = dt.date.today()
+    with db.session() as s:
+        q = select(Employee)
+        emps = s.scalars(q).all()
+    active = [e for e in emps if e.status != "suspended_final"]
+    if factory and factory != "all":
+        active = [e for e in active if e.factory == factory]
+    deleted = sum(1 for e in emps if e.status == "suspended_final")
+
+    ages, services = [], []
+    males = females = aqd = bedoon = 0
+    by_fac, by_dept, by_job, by_qual, by_qual_raw = {}, {}, {}, {}, {}
+    nid_q = {"سليم": 0, "ناقص": 0, "غلط": 0, "مكرر": 0}
+    mob_q = {"سليم": 0, "ناقص": 0, "غلط": 0}
+    ins_q = {"سليم": 0, "ناقص": 0}
+    seen_nid = set()
+
+    for e in active:
+        g = nid_gender(e.national_id)
+        if g == "ذكر":
+            males += 1
+        elif g == "أنثى":
+            females += 1
+        is_aqd = "بدون" not in _s(e.contract)
+        aqd += is_aqd; bedoon += (not is_aqd)
+        a = age_from_nid(e.national_id, today)
+        if a and 15 < a < 80:
+            ages.append(a)
+        sv = service_years(e.hire_date, today)
+        if sv and 0 <= sv < 60:
+            services.append(sv)
+        grp = qual_group(e.education)
+        bj = base_job(e.job) or "—"
+        fac = e.factory or "مشترك"
+        dept = e.form_emp or "—"
+
+        f = by_fac.setdefault(fac, {"factory": fac, "total": 0, "aqd": 0, "bedoon": 0, "males": 0, "females": 0, "ages": [], "svc": []})
+        f["total"] += 1; f["aqd"] += is_aqd; f["bedoon"] += (not is_aqd)
+        f["males"] += (g == "ذكر"); f["females"] += (g == "أنثى")
+        if a and 15 < a < 80: f["ages"].append(a)
+        if sv and 0 <= sv < 60: f["svc"].append(sv)
+
+        d = by_dept.setdefault(dept, {"dept": dept, "factory": fac, "total": 0, "aqd": 0, "bedoon": 0,
+                                      "males": 0, "females": 0, "ages": [], "svc": [], "jobs": set()})
+        d["total"] += 1; d["aqd"] += is_aqd; d["bedoon"] += (not is_aqd)
+        d["males"] += (g == "ذكر"); d["females"] += (g == "أنثى"); d["jobs"].add(bj)
+        if a and 15 < a < 80: d["ages"].append(a)
+        if sv and 0 <= sv < 60: d["svc"].append(sv)
+
+        j = by_job.setdefault(bj, {"job": bj, "total": 0, "depts": set(), "variants": {}})
+        j["total"] += 1; j["depts"].add(dept)
+        j["variants"][_s(e.job)] = j["variants"].get(_s(e.job), 0) + 1
+
+        by_qual[grp] = by_qual.get(grp, 0) + 1
+        raw = _s(e.education) or "غير مكتوب"
+        by_qual_raw[raw] = by_qual_raw.get(raw, 0) + 1
+
+        nq = _nid_quality(e.national_id, seen_nid); nid_q[nq] = nid_q.get(nq, 0) + 1
+        if e.national_id.strip():
+            seen_nid.add(e.national_id.strip())
+        mob_q[_mobile_quality(e.mobile or e.phone)] += 1
+        ins_q["سليم" if _s(e.insurance_no).strip() else "ناقص"] += 1
+
+    n = len(active)
+    _avg = lambda xs: round(sum(xs) / len(xs), 1) if xs else 0
+
+    def _finish_group(dd, pct_base):
+        out = []
+        for v in dd.values():
+            v["pct"] = round(v["total"] / pct_base * 100, 1) if pct_base else 0
+            v["avg_age"] = _avg(v.pop("ages")); v["avg_svc"] = _avg(v.pop("svc"))
+            if "jobs" in v:
+                v["n_jobs"] = len(v.pop("jobs"))
+            out.append(v)
+        out.sort(key=lambda r: -r["total"])
+        return out
+
+    facs = _finish_group(by_fac, n)
+    depts = _finish_group(by_dept, n)
+    jobs = []
+    for v in sorted(by_job.values(), key=lambda r: -r["total"]):
+        variants = sorted(v["variants"].items(), key=lambda kv: -kv[1])
+        jobs.append({"job": v["job"], "total": v["total"], "pct": round(v["total"] / n * 100, 1) if n else 0,
+                     "n_depts": len(v["depts"]),
+                     "variants": " | ".join(f"{k} ({c})" for k, c in variants[:6])})
+    quals = [{"group": gname, "count": by_qual.get(gname, 0),
+              "pct": round(by_qual.get(gname, 0) / n * 100, 1) if n else 0} for gname in QUAL_GROUPS if by_qual.get(gname)]
+    quals_raw = [{"edu": k, "count": v, "pct": round(v / n * 100, 1) if n else 0}
+                 for k, v in sorted(by_qual_raw.items(), key=lambda kv: -kv[1])]
+
+    return {
+        "total": n, "aqd": aqd, "bedoon": bedoon, "males": males, "females": females, "deleted": deleted,
+        "avg_age": _avg(ages), "avg_svc": _avg(services),
+        "n_depts": len(by_dept), "n_jobs": len(by_job),
+        "nid_bad": nid_q["ناقص"] + nid_q["غلط"] + nid_q["مكرر"], "ins_bad": ins_q["ناقص"],
+        "by_factory": facs, "by_dept": depts, "by_job": jobs, "by_qual": quals, "by_qual_raw": quals_raw,
+        "quality": {"الرقم القومي": nid_q, "الموبايل": mob_q, "الرقم التأميني": ins_q},
+    }

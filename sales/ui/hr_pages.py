@@ -260,11 +260,16 @@ class EmployeeDialog(QDialog):
         self.ins = QLineEdit(); f.addRow("الرقم التأميني", self.ins)
         self.insjob = QLineEdit(); f.addRow("الوظيفة بالتأمينات", self.insjob)
         self.edu = QLineEdit(); f.addRow("المؤهل الدراسي", self.edu)
+        self.specialty = QLineEdit(); f.addRow("التخصص / الشعبة", self.specialty)
         self.marital = QComboBox(); self.marital.addItems([""] + hr.MARITAL); f.addRow("الحالة الاجتماعية", self.marital)
         self.gov = QComboBox(); self.gov.setEditable(True); self.gov.addItems([""] + hr.GOVERNORATES); f.addRow("المحافظة", self.gov)
         self.addr = QLineEdit(); f.addRow("العنوان", self.addr)
         self.box_no = QLineEdit(); f.addRow("رقم البوكس", self.box_no)
         self.phone = QLineEdit(); f.addRow("التليفون", self.phone)
+        self.mobile = QLineEdit(); f.addRow("رقم الموبايل", self.mobile)
+        self.derived = QLabel(""); self.derived.setStyleSheet("color:#0E7490;background:#ECFEFF;border-radius:6px;padding:6px")
+        self.derived.setWordWrap(True); f.addRow("مشتقّات الرقم القومي", self.derived)
+        self.nat.textChanged.connect(self._show_derived)
         from PySide6.QtWidgets import QCheckBox
         self.gate = QCheckBox("مسجّل ببوابة المديرين"); f.addRow("", self.gate)
         top.addLayout(f, 1)
@@ -328,8 +333,9 @@ class EmployeeDialog(QDialog):
         self.shift.setCurrentText(e["shift"] or "الوردية الأولى")
         self.contract.setCurrentText(e["contract"] or "عقد")
         self.nat.setText(e["national_id"]); self.ins.setText(e["insurance_no"]); self.insjob.setText(e["insurance_job"])
-        self.edu.setText(e["education"]); self.marital.setCurrentText(e["marital"] or "")
+        self.edu.setText(e["education"]); self.specialty.setText(e.get("specialty", "")); self.marital.setCurrentText(e["marital"] or "")
         self.gov.setCurrentText(""); self.addr.setText(e["address"]); self.box_no.setText(e["box_no"]); self.phone.setText(e["phone"])
+        self.mobile.setText(e.get("mobile", "")); self._show_derived()
         self.gate.setChecked(bool(e.get("managers_gate")))
         if e["photo"] and os.path.exists(e["photo"]):
             self.pic.setPixmap(QPixmap(e["photo"]).scaled(150, 170, Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -344,6 +350,14 @@ class EmployeeDialog(QDialog):
                     sp.setReadOnly(True)
                 self.lock_note.setText("🔒 المرتب متقفل — محتاج تصريح من المدير لتعديله.")
 
+    def _show_derived(self):
+        nid = self.nat.text().strip()
+        b = hr.nid_birthdate(nid); g = hr.nid_gender(nid); a = hr.age_from_nid(nid)
+        if b:
+            self.derived.setText(f"النوع: {g or '—'}  •  تاريخ الميلاد: {b:%Y-%m-%d}  •  السن: {a} سنة")
+        else:
+            self.derived.setText("— اكتب رقم قومي صحيح لعرض النوع والسن —")
+
     def save(self):
         try:
             data = dict(code=self.code.text().strip(), name=self.name.text().strip(),
@@ -354,6 +368,7 @@ class EmployeeDialog(QDialog):
                         insurance_no=self.ins.text().strip(), insurance_job=self.insjob.text().strip(),
                         education=self.edu.text().strip(), marital=self.marital.currentText(),
                         address=self.addr.text().strip(), box_no=self.box_no.text().strip(), phone=self.phone.text().strip(),
+                        mobile=self.mobile.text().strip(), specialty=self.specialty.text().strip(),
                         managers_gate=self.gate.isChecked())
             if not data["code"] or not data["name"]:
                 self.err.setText("لازم الكود والاسم."); return
@@ -2208,3 +2223,93 @@ class LeaveSheetPage(QWidget):
             hr.delete_reconcile(rid); self.reload_reconciles()
 
     def refresh(self): self.reload(); self.reload_reconciles()
+
+
+# ====================================================================== تحليل التسكين (داش بورد)
+class TasqeenDashboardPage(QWidget):
+    TITLE = "تحليل التسكين (داش بورد)"
+    SUB = "إجمالي العاملين ومتوسطات وتوزيعات وجودة البيانات (الرقم القومي والموبايل والرقم التأميني) — يتحدّث من قاعدة الموظفين."
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(12)
+        v.addWidget(cw.banner("داش بورد تحليل التسكين", self.SUB, color=COLOR))
+        bar = QHBoxLayout()
+        self.fac = cw.combo(["كل المصانع"] + hr.factories(), first=None)
+        bar.addWidget(QLabel("المصنع:")); bar.addWidget(self.fac)
+        bar.addWidget(theme.btn("📊 تحديث", "primary", self.reload)); bar.addStretch()
+        bar.addWidget(theme.btn("⤓ تصدير التحليل كامل Excel", "excel", self.export_all))
+        v.addLayout(bar)
+        self.k = cw.Kpis(6); v.addWidget(self.k)
+        self.k2 = cw.Kpis(6); v.addWidget(self.k2)
+        tabs = QTabWidget(); v.addWidget(tabs, 1)
+        # تحليل بالمصنع
+        self.t_fac = cw.table(["المصنع", "الإجمالي", "عقد", "بدون عقد", "ذكور", "إناث", "متوسط السن", "متوسط مدة الخدمة"],
+                              (150, 90, 80, 90, 80, 80, 110, 140), multi=False)
+        tabs.addTab(self._tab(self.t_fac, "تحليل بالمصنع"), "تحليل بالمصنع")
+        # حصر الأقسام
+        self.t_dept = cw.table(["القسم", "المصنع", "العدد", "النسبة %", "عقد", "بدون", "ذكور", "إناث", "عدد الوظائف", "متوسط السن", "متوسط الخدمة"],
+                               (230, 110, 70, 80, 70, 70, 70, 70, 100, 100, 110), multi=False)
+        tabs.addTab(self._tab(self.t_dept, "حصر الأقسام"), "حصر الأقسام")
+        # حصر الوظائف
+        self.t_job = cw.table(["الوظيفة", "العدد", "النسبة %", "عدد الأقسام", "أشكال كتابة الوظيفة (وعددها)"],
+                              (200, 80, 90, 100, 560), multi=False)
+        tabs.addTab(self._tab(self.t_job, "حصر الوظائف"), "حصر الوظائف")
+        # حصر المؤهلات
+        self.t_qual = cw.table(["مجموعة المؤهل", "العدد", "النسبة %"], (260, 110, 110), multi=False)
+        self.t_qual_raw = cw.table(["المؤهل (كما هو مكتوب)", "العدد", "النسبة %"], (300, 110, 110), multi=False)
+        qw = QWidget(); qh = QHBoxLayout(qw); qh.setContentsMargins(0, 0, 0, 0)
+        c1 = QVBoxLayout(); c1.addWidget(theme.h2("مجموعات المؤهلات")); c1.addWidget(self.t_qual)
+        c2 = QVBoxLayout(); c2.addWidget(theme.h2("المؤهل كما هو مكتوب")); c2.addWidget(self.t_qual_raw)
+        qh.addLayout(c1, 1); qh.addLayout(c2, 1); tabs.addTab(qw, "حصر المؤهلات")
+        # جودة البيانات
+        self.t_q = cw.table(["البيان", "سليم", "ناقص", "غلط", "مكرر"], (200, 110, 110, 110, 110), multi=False)
+        tabs.addTab(self._tab(self.t_q, "جودة البيانات"), "جودة البيانات")
+        self.reload()
+
+    def _tab(self, table, name):
+        w = QWidget(); lay = QVBoxLayout(w)
+        b = QHBoxLayout(); b.addStretch(); b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, table, name))); lay.addLayout(b)
+        lay.addWidget(table, 1); return w
+
+    def reload(self, *_):
+        fac = "all" if self.fac.currentText() == "كل المصانع" else self.fac.currentText()
+        d = hr.tasqeen_analysis(fac); self.d = d
+        self.k.set([("إجمالي العاملين", f"{d['total']:,}", "#0F172A"), ("عقد", f"{d['aqd']:,}", theme.GREEN),
+                    ("بدون عقد", f"{d['bedoon']:,}", "#D97706"), ("ذكور", f"{d['males']:,}", "#2563EB"),
+                    ("إناث", f"{d['females']:,}", "#DB2777"), ("المحذوفين (استقالات)", f"{d['deleted']:,}", "#DC2626")])
+        self.k2.set([("متوسط السن", d["avg_age"], "#0E7490"), ("متوسط مدة الخدمة (سنة)", d["avg_svc"], "#7C3AED"),
+                     ("عدد الأقسام", d["n_depts"], "#334155"), ("عدد الوظائف المجمّعة", d["n_jobs"], "#0891B2"),
+                     ("رقم قومي فيه مشكلة", d["nid_bad"], "#DC2626"), ("رقم تأميني فيه مشكلة", d["ins_bad"], "#B45309")])
+        cw.fill(self.t_fac, d["by_factory"], [("factory", ""), ("total", ""), ("aqd", ""), ("bedoon", ""),
+                                              ("males", ""), ("females", ""), ("avg_age", ""), ("avg_svc", "")])
+        cw.fill(self.t_dept, d["by_dept"], [("dept", "r"), ("factory", ""), ("total", ""), ("pct", ""), ("aqd", ""),
+                                            ("bedoon", ""), ("males", ""), ("females", ""), ("n_jobs", ""), ("avg_age", ""), ("avg_svc", "")])
+        cw.fill(self.t_job, d["by_job"], [("job", "r"), ("total", ""), ("pct", ""), ("n_depts", ""), ("variants", "r")])
+        cw.fill(self.t_qual, d["by_qual"], [("group", "r"), ("count", ""), ("pct", "")])
+        cw.fill(self.t_qual_raw, d["by_qual_raw"], [("edu", "r"), ("count", ""), ("pct", "")])
+        qrows = [{"k": k, **v} for k, v in d["quality"].items()]
+        self.t_q.setRowCount(0)
+        for k, v in d["quality"].items():
+            i = self.t_q.rowCount(); self.t_q.insertRow(i)
+            for c, val in enumerate([k, v.get("سليم", 0), v.get("ناقص", 0), v.get("غلط", 0), v.get("مكرر", "—")]):
+                self.t_q.setItem(i, c, _cell(val))
+
+    def export_all(self):
+        p, _ = QFileDialog.getSaveFileName(self, "تصدير تحليل التسكين", "تحليل_التسكين.xlsx", "Excel (*.xlsx)")
+        if not p:
+            return
+        d = self.d
+        sheets = {
+            "حصر الأقسام": (["القسم", "المصنع", "العدد", "النسبة%", "عقد", "بدون", "ذكور", "إناث", "عدد الوظائف", "متوسط السن", "متوسط الخدمة"],
+                           [[r["dept"], r["factory"], r["total"], r["pct"], r["aqd"], r["bedoon"], r["males"], r["females"], r["n_jobs"], r["avg_age"], r["avg_svc"]] for r in d["by_dept"]]),
+            "حصر الوظائف": (["الوظيفة", "العدد", "النسبة%", "عدد الأقسام", "أشكال الكتابة"],
+                           [[r["job"], r["total"], r["pct"], r["n_depts"], r["variants"]] for r in d["by_job"]]),
+            "حصر المؤهلات": (["مجموعة المؤهل", "العدد", "النسبة%"], [[r["group"], r["count"], r["pct"]] for r in d["by_qual"]]),
+            "تحليل بالمصنع": (["المصنع", "الإجمالي", "عقد", "بدون", "ذكور", "إناث", "متوسط السن", "متوسط الخدمة"],
+                            [[r["factory"], r["total"], r["aqd"], r["bedoon"], r["males"], r["females"], r["avg_age"], r["avg_svc"]] for r in d["by_factory"]]),
+        }
+        tt.write_xlsx_multi(p, sheets) if hasattr(tt, "write_xlsx_multi") else tt.write_xlsx(p, "حصر الأقسام", *sheets["حصر الأقسام"])
+        theme.info(self, "اتحفظ ملف التحليل.", "تم")
+
+    def refresh(self): self.reload()

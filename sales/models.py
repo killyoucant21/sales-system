@@ -576,6 +576,8 @@ class Employee(Base):
     address: Mapped[str] = mapped_column(String(250), default="")                   # العنوان
     box_no: Mapped[str] = mapped_column(String(20), default="")                     # رقم البوكس
     phone: Mapped[str] = mapped_column(String(60), default="")                      # رقم التليفون
+    mobile: Mapped[str] = mapped_column(String(30), default="")                     # رقم الموبايل
+    specialty: Mapped[str] = mapped_column(String(120), default="")                 # التخصص / الشعبة
     card_code: Mapped[str] = mapped_column(String(30), default="", index=True)      # كود الكارت (ZKTeco)
     contract: Mapped[str] = mapped_column(String(10), default="عقد")                # عقد / بدون
     shift: Mapped[str] = mapped_column(String(30), default="الوردية الأولى")        # الوردية الحالية
