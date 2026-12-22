@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr"><h1>{{ heading }}</h1><p>{{ subtitle }}</p></div>
+{% if error %}<div class="card" style="background:#FEE2E2;border-color:#FCA5A5;color:#991B1B;padding:10px 14px">⚠ {{ error }}</div>{% endif %}
+
+<form method="post" id="purchForm">
+<div class="card">
+  <div class="toolbar">
+    <label class="muted">التاريخ:</label><input type="date" name="date" value="{{ today }}" required>
+    <label class="muted">المورد:</label>
+    <input list="suplist" name="supplier" placeholder="اكتب كود أو اسم المورد" required style="min-width:280px">
+    <datalist id="suplist">{% for s in suppliers %}<option value="{{ s.id }} — {{ s.name }}">{% endfor %}</datalist>
+    <label class="muted">نوع التعامل:</label>
+    <select name="deal_type"><option>توريدات</option><option>مقاولات</option><option>خدمات</option></select>
+  </div>
+  <div class="toolbar"><label class="muted">ملاحظات:</label><input type="text" name="notes" style="min-width:420px"></div>
+</div>
+
+<div class="card">
+  <h2>أصناف الفاتورة</h2>
+  <table><thead><tr>
+    <th style="width:40px">#</th><th>كود الصنف</th><th style="width:120px">الكراتين</th>
+    <th style="width:140px">سعر التكلفة</th><th style="width:60px"></th>
+  </tr></thead><tbody id="pbody"></tbody></table>
+  <div style="margin-top:10px"><button type="button" class="btn" onclick="addRow()">➕ إضافة صنف</button></div>
+</div>
+
+<div class="card" style="display:flex;gap:14px;justify-content:flex-end">
+  <a class="btn" href="{{ url_for('page', key=list_key) }}">إلغاء</a>
+  <button type="submit" class="btn green" style="font-size:16px;padding:10px 26px">💾 حفظ الفاتورة</button>
+</div>
+</form>
+<script>
+function addRow(){
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td class="rn">${document.querySelectorAll('#pbody tr').length+1}</td>
+    <td><input name="code" placeholder="كود الصنف" style="width:95%"></td>
+    <td><input name="boxes" type="number" step="any" style="width:90%"></td>
+    <td><input name="unit_cost" type="number" step="any" style="width:90%"></td>
+    <td><button type="button" class="btn" style="background:#FEE2E2;color:#991B1B" onclick="this.closest('tr').remove()">✕</button></td>`;
+  document.getElementById('pbody').appendChild(tr);
+}
+addRow();addRow();
+</script>
+{% endblock %}

@@ -804,12 +804,73 @@ def supplier_pay():
     return redirect(url_for("page", key="sup_accounts", saved="ok"))
 
 
+def _suppliers_dl():
+    from sales.models import Supplier
+    with db.session() as s:
+        return [type("S", (), {"id": x.id, "name": x.name}) for x in s.query(Supplier).order_by(Supplier.name).all()]
+
+
+_PURCH_KIND = {"purch_raw": "خام", "purch_spare": "قطع غيار", "purch_oil": "زيوت ومحروقات",
+               "purch_pack": "تعبئة وتغليف"}
+
+
+def _mk_purch_page(list_key, kind):
+    def loader(a):
+        from sales import suppliers as sup
+        rows_src = sup.purchases_list() if hasattr(sup, "purchases_list") else []
+        hd, rr = PF.auto(rows_src)
+        return dict(heading="مشتريات " + kind, subtitle="فواتير المشتريات — " + kind + ".",
+                    saved=("تم حفظ فاتورة الشراء." if a.get("saved") == "ok" else None),
+                    note=("⚠ " + a.get("msg", "تعذّر الحفظ.")) if a.get("saved") == "err" else None,
+                    new_url=url_for("purchase_new", list_key=list_key), new_label="➕ فاتورة شراء جديدة",
+                    headers=hd, rows=rr)
+    return loader
+
+
+@app.route("/newpurch/<list_key>", methods=["GET", "POST"])
+def purchase_new(list_key):
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    kind = _PURCH_KIND.get(list_key)
+    if not kind:
+        return redirect(url_for("page", key=list_key))
+    from sales import suppliers as sup
+    ctx = dict(active=list_key, open_group=_KEY_GROUP.get(list_key), heading="فاتورة مشتريات — " + kind,
+               subtitle="اختَر المورد وأضف الأصناف بالتكلفة ثم احفظ — يُحفظ ويزوّد المخزون.",
+               list_key=list_key, suppliers=_suppliers_dl(), **_common())
+    if request.method == "POST":
+        sraw = (request.form.get("supplier") or "").strip()
+        m = re.match(r"^\s*(\d+)", sraw)
+        sid = int(m.group(1)) if m else None
+        codes = request.form.getlist("code"); boxes = request.form.getlist("boxes"); costs = request.form.getlist("unit_cost")
+        lines = []
+        for i, c in enumerate(codes):
+            c = (c or "").strip()
+            bx = (boxes[i] if i < len(boxes) else "").strip()
+            if not c or not bx:
+                continue
+            lines.append(dict(code=c, boxes=bx, unit_cost=(costs[i] if i < len(costs) else "").strip() or 0))
+        try:
+            if not sid:
+                raise ValueError("اختر المورد")
+            sup.add_purchase(sid, lines, user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
+                             kind=kind, deal_type=request.form.get("deal_type", "توريدات"),
+                             notes=request.form.get("notes", ""))
+            return redirect(url_for("page", key=list_key, saved="ok"))
+        except Exception as e:
+            ctx["error"] = str(e)
+    return render_template("purchase_new.html", **ctx)
+
+
 PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement
 PAGES["security_exit"] = p_security_exit
 PAGES["sup_register"] = p_sup_register
 PAGES["sup_accounts"] = p_sup_accounts
+for _lk, _kd in _PURCH_KIND.items():
+    PAGES[_lk] = _mk_purch_page(_lk, _kd)
 
 
 if __name__ == "__main__":
