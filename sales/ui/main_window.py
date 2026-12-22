@@ -330,6 +330,10 @@ class MainWindow(QMainWindow):
         super().__init__(); self.user = user
         from .. import audit, hr as _hr
         audit.CURRENT = user.username; _hr.CURRENT_USER = user.username
+        try:
+            _hr.normalize_all_mobiles()   # يرجّع الصفر الأول للأرقام القديمة (استيراد إكسل بيشيله)
+        except Exception:
+            pass
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION} — {sv.get_setting('company_name_ar')} — {user.full_name or user.username}"); self.resize(1440, 860)
         root = QWidget(); self.setCentralWidget(root); h = QHBoxLayout(root); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
         side = QFrame(); side.setObjectName("side"); side.setFixedWidth(330); sl = QVBoxLayout(side); sl.setContentsMargins(16, 22, 16, 16); sl.setSpacing(4)

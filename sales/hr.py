@@ -123,7 +123,7 @@ def import_tasqeen(path: str, sheet: str = "التسكين 2026م", deleted_shee
             emp.marital = _s(col(d, "الحالة الاجتماعية"))
             emp.address = _s(col(d, "العنــــوان", "العنوان"))
             emp.box_no = _s(col(d, "رقم البوكس"))
-            emp.mobile = _s(col(d, "رقم الموبايل", "الموبايل", "موبايل"))
+            emp.mobile = norm_mobile(col(d, "رقم الموبايل", "الموبايل", "موبايل", "رقم التليفون", "التليفون", "الموبايل (11 رقم)"))
             emp.contract = _s(col(d, "عقد")) or "عقد"
             if emp.status != "suspended_final":
                 emp.status = "active"
@@ -894,7 +894,7 @@ def save_employee(data, emp_id=None):
         for k in ("name", "factory", "form_emp", "sub_form_emp", "job", "national_id", "insurance_no",
                   "insurance_job", "education", "specialty", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo"):
             if k in data:
-                setattr(e, k, _s(data[k]))
+                setattr(e, k, norm_mobile(data[k]) if k == "mobile" else _s(data[k]))
         if "code" in data and not emp_id:
             pass  # الكود اتحط فوق
         elif "code" in data:
@@ -1730,8 +1730,37 @@ def _nid_quality(nid, seen):
     return "غلط"
 
 
+def norm_mobile(m):
+    """توحيد رقم الموبايل المصري: إكسل بيشيل الصفر الأول لأنه رقم.
+    نرجّع الصفر: 1100873766 → 01100873766 ، ونشيل كود الدولة 20/+20."""
+    s = _s(m).strip()
+    s = "".join(ch for ch in s if ch.isdigit())  # أرقام بس
+    if not s:
+        return ""
+    if s.startswith("0020"):
+        s = s[4:]
+    elif s.startswith("20") and len(s) >= 12:
+        s = s[2:]
+    if len(s) == 10 and s.startswith("1"):   # ناقص الصفر الأول (من إكسل)
+        s = "0" + s
+    return s
+
+
+def normalize_all_mobiles():
+    """إصلاح لمرة واحدة: يوحّد كل أرقام الموبايل المخزّنة (يرجّع الصفر الأول)."""
+    with db.session() as s:
+        n = 0
+        for e in s.scalars(select(Employee)).all():
+            fixed = norm_mobile(e.mobile)
+            if fixed != _s(e.mobile):
+                e.mobile = fixed; n += 1
+        if n:
+            s.commit()
+        return n
+
+
 def _mobile_quality(m):
-    s = _s(m).strip().replace(" ", "")
+    s = norm_mobile(m)
     if not s:
         return "ناقص"
     if len(s) == 11 and s.startswith("01") and s.isdigit():
