@@ -278,7 +278,7 @@ def cycle_counts(emp_id, year=None, month=None):
 LEAVE_BLOCK_TYPES = ("يوم سنوي", "نصف يوم سنوي", "عارضة")   # اللي بتتمنع لو الموظف موقوف صرف إجازات
 
 
-def set_effect(emp_id, date, effect, shift="", late=0, user="", force=False):
+def set_effect(emp_id, date, effect, shift="", late=0, user="", force=False, extra=""):
     with db.session() as s:
         if not force and effect in LEAVE_BLOCK_TYPES:
             e = s.get(Employee, emp_id)
@@ -291,6 +291,7 @@ def set_effect(emp_id, date, effect, shift="", late=0, user="", force=False):
             if not l:
                 l = EmployeeEffect(employee_id=emp_id, date=date); s.add(l)
             l.effect = effect; l.shift = shift; l.late_minutes = int(late or 0); l.created_by = user
+            if extra: l.extra = extra
         s.commit()
 
 

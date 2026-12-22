@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, 
                                QDateEdit, QAbstractItemView, QLabel, QHeaderView, QGridLayout, QFrame, QInputDialog, QDoubleSpinBox)
 from sqlalchemy import select, func
 from .. import db, services as sv, cycle as cy
-from ..models import Customer, Item
+from ..models import Customer, Item, Permit
 from . import theme, table_tools as tt
 from . import cycle_widgets as cw
 from .icons import icon
@@ -78,7 +78,18 @@ class PermitEditor(QDialog):
         else:
             g.addWidget(lab("الدفع"), 2, 0); g.addWidget(self.pay, 3, 0)
         g.addWidget(lab("ملاحظات"), 2, 1, 1, 2); g.addWidget(self.notes, 3, 1, 1, 2)
-        dl.addLayout(g); main.addWidget(df)
+        dl.addLayout(g)
+        # الحقول الإضافية اللي عرّفها المستخدم للتصريح
+        from .. import custom_fields as _cf
+        self._cf = {}
+        _defs = _cf.get_defs("permit")
+        if _defs:
+            cg = QGridLayout(); cg.setHorizontalSpacing(14); cg.setVerticalSpacing(6)
+            for _i, _lbl in enumerate(_defs):
+                _w = QLineEdit(); self._cf[_lbl] = _w
+                cg.addWidget(lab(_lbl), (_i // 2) * 2, _i % 2); cg.addWidget(_w, (_i // 2) * 2 + 1, _i % 2)
+            dl.addLayout(cg)
+        main.addWidget(df)
 
         itf, il = theme.card(); ih = QHBoxLayout(); self.items_title = theme.h2("الأصناف"); ih.addWidget(self.items_title); ih.addStretch()
         self.scan = QLineEdit(); self.scan.setObjectName("scan"); self.scan.setPlaceholderText("اكتب كود الصنف أو امسح الباركود… (F2 للبحث)")
@@ -164,6 +175,10 @@ class PermitEditor(QDialog):
         if self.cust.currentIndex() < 0: self.cust.addItem(p.customer.name, p.customer_id); self.cust.setCurrentIndex(self.cust.count() - 1)
         self.date.setDate(QDate(p.date.year, p.date.month, p.date.day)); self.pay.setCurrentText(p.payment); self.notes.setText(p.notes)
         self.stype.setCurrentText(p.sale_type or "بيع عادي")
+        if self._cf:
+            from .. import custom_fields as _cf
+            _ex = _cf.read(p)
+            for _lbl, _w in self._cf.items(): _w.setText(str(_ex.get(_lbl, "")))
         for l in p.lines:
             r = self.add_row(blocked=True); self.rows[r] = dict(item_id=l.item_id, mpb=l.m_per_box)
             for c, v in ((C_CODE, l.code), (C_DESC, l.description), (C_SIZE, l.size), (C_SORT, l.sorting), (C_COLOR, l.color), (C_TONE, l.tone),
@@ -333,6 +348,12 @@ class PermitEditor(QDialog):
             if submit and self.channel in ("cash", "export"): cy.instant_approve(pid, self.user.username)
         except ValueError as e:
             self.err.setText(str(e)); return
+        if self._cf:
+            from .. import custom_fields as _cf
+            with db.session() as _s:
+                _p = _s.get(Permit, pid)
+                if _p is not None:
+                    _p.extra = _cf.dump({_lbl: _w.text().strip() for _lbl, _w in self._cf.items()}); _s.commit()
         self.pid = pid; p = cy.get_permit(pid); self.number, self.status = p.number, p.status
         if self.channel in ("cash", "export"):
             msg = " واتعتمد — جاهز للصرف في المخزن." if submit else " كمسودة."

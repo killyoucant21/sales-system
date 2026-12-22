@@ -1818,6 +1818,16 @@ class EffectsRegisterPage(QWidget):
         f.addWidget(QLabel("من:")); f.addWidget(self.d1); f.addWidget(QLabel("إلى:")); f.addWidget(self.d2)
         f.addWidget(QLabel("المؤثر:")); f.addWidget(self.eff); f.addWidget(QLabel("الوردية:")); f.addWidget(self.shift)
         f.addWidget(theme.btn("💾 تسجيل", "primary", self.apply)); v.addLayout(f)
+        # الحقول الإضافية اللي عرّفها المستخدم للمؤثر
+        from .. import custom_fields as _cf
+        self._cf = {}
+        _defs = _cf.get_defs("effect")
+        if _defs:
+            cf_bar = QHBoxLayout()
+            for _lbl in _defs:
+                _w = QLineEdit(); _w.setPlaceholderText(_lbl); self._cf[_lbl] = _w
+                cf_bar.addWidget(QLabel(_lbl + ":")); cf_bar.addWidget(_w)
+            cf_bar.addStretch(); v.addLayout(cf_bar)
         v.addWidget(theme.hint("بيسجّل المؤثر لكل يوم في الفترة المحددة. يظهر فورًا في مؤثرات الموظف والإحصائيات."))
         v.addStretch()
 
@@ -1827,9 +1837,11 @@ class EffectsRegisterPage(QWidget):
         d1 = self.d1.date().toPython(); d2 = self.d2.date().toPython()
         if d2 < d1:
             d1, d2 = d2, d1
+        from .. import custom_fields as _cf
+        _extra = _cf.dump({_lbl: _w.text().strip() for _lbl, _w in self._cf.items()}) if self._cf else ""
         n = 0; d = d1
         while d <= d2:
-            hr.set_effect(self.emp_id, d, self.eff.currentText(), shift=self.shift.currentText(), user=getattr(self.user, "username", ""))
+            hr.set_effect(self.emp_id, d, self.eff.currentText(), shift=self.shift.currentText(), user=getattr(self.user, "username", ""), extra=_extra)
             n += 1; d += dt.timedelta(days=1)
         theme.info(self, f"اتسجّل المؤثر «{self.eff.currentText()}» لـ {n} يوم.", "تم")
 
