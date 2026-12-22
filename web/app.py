@@ -100,6 +100,19 @@ def admin_import_pw():
     return redirect(url_for("page", key="admin_users", saved="imppw"))
 
 
+@app.route("/p/admin_users/lock_import", methods=["POST"])
+def admin_lock_import():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import import_guard as ig
+    try:
+        ig.lock_import(u)
+    except Exception as e:
+        return redirect(url_for("page", key="admin_users", saved="err", msg=str(e)[:100]))
+    return redirect(url_for("page", key="admin_users", saved="implock"))
+
+
 @app.route("/p/admin_users/recovery_key", methods=["POST"])
 def admin_recovery_key():
     u = _user()
@@ -672,7 +685,8 @@ def p_admin_users(args):
         rows = [_tbl([n, u.username, u.full_name or "", {"text": "مدير" if u.is_admin else "مستخدم", "pill": "ok" if u.is_admin else ""},
                       {"text": "نشط" if u.active else "موقوف", "pill": "ok" if u.active else "bad"}]) for n, u in enumerate(us, 1)]
     msg = ("تم إنشاء المستخدم وحفظه." if args.get("saved") == "ok"
-           else "تم ضبط باسورد الاستيراد." if args.get("saved") == "imppw" else None)
+           else "تم ضبط باسورد الاستيراد." if args.get("saved") == "imppw"
+           else "⛔ اتقفل الاستيراد على الكل — حط باسورد جديد عشان حد يقدر يستورد تاني." if args.get("saved") == "implock" else None)
     note = ("⚠ اسم المستخدم موجود بالفعل." if args.get("saved") == "dup"
             else ("⚠ " + args.get("msg", "تعذّر الحفظ.")) if args.get("saved") == "err" else None)
     from sales import recovery
@@ -694,6 +708,9 @@ def p_admin_users(args):
                 form3=dict(title="🔒 باسورد استيراد Excel", action=url_for("admin_import_pw"),
                            submit="حفظ باسورد الاستيراد", btn="",
                            fields=[dict(name="import_pw", label="باسورد الاستيراد (6 على الأقل)", type="password", required=True, w=180)]),
+                form4=dict(title="⛔ قفل الاستيراد دلوقتي", action=url_for("admin_lock_import"),
+                           submit="اقفل الاستيراد على الكل", btn="danger", fields=[],
+                           hint="الباسورد القديم هيبطل فوراً ومحدش يقدر يستورد لحد ما تحط باسورد جديد."),
                 caption=key_note,
                 headers=["#", "اسم المستخدم", "الاسم", "الصلاحية", "الحالة"], rows=rows)
 
@@ -1637,9 +1654,25 @@ def export_issue():
     return redirect(url_for("page", key="export_invoice", saved="ok"))
 
 
+@app.route("/print/covers")
+def print_covers():
+    if not _user():
+        return redirect(url_for("login"))
+    rows = hr.letters_list()
+    cards = []
+    for r in rows:
+        cards.append(dict(to=r["to"], gov=r["gov"], gov_no=r.get("gov_no", ""), address=r["address"], phone=r["phone"],
+                          qr_name=_qr_uri(r["to"]), qr_addr=_qr_uri(r["address"]),
+                          qr_gov=_qr_uri(r["gov"]), qr_ph=_qr_uri(r["phone"])))
+    return render_template("print_covers.html", cards=cards,
+                           company=sv.get_setting("company_name_ar") or "سيراميكا فينيسيا",
+                           back=url_for("page", key="hr_postal"))
+
+
 def p_hr_postal(a):
     ctx = PF.postal_qr(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المراسلة وحفظها.")
+    ctx["extra_note"] = dict(url=url_for("print_covers"), text="🖨 طباعة الأغلفة (A4) مع QR")
     ctx["form"] = dict(title="➕ تسجيل مراسلة/خطاب", action=url_for("letter_new"), submit="حفظ المراسلة",
                        fields=[dict(name="to_name", label="إلى (الاسم)", required=True, w=200),
                                dict(name="governorate", label="المحافظة", w=140),

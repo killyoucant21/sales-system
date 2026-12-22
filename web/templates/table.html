@@ -43,7 +43,7 @@
   <div class="muted" style="margin-top:6px">الاستيراد محمي بباسورد، وبيتسجّل باسمك ومن جهازك.{% if import_cfg.hint %} {{ import_cfg.hint }}{% endif %}</div>
 </div>
 {% endif %}
-{% for f in [form, form2, form3] if f %}
+{% for f in [form, form2, form3, form4] if f %}
 <div class="card">
   <h2>{{ f.title }}</h2>
   <form method="post" action="{{ f.action }}" class="toolbar">
@@ -54,6 +54,7 @@
     {% endfor %}
     <button class="btn {{ f.btn or 'green' }}" type="submit">{{ f.submit or 'حفظ' }}</button>
   </form>
+  {% if f.hint %}<div class="muted" style="margin-top:8px">{{ f.hint }}</div>{% endif %}
 </div>
 {% endfor %}
 <div class="card">

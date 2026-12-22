@@ -1,0 +1,42 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8">
+<title>أغلفة خطابات البريد</title>
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  body { font-family: Tahoma, "Segoe UI", sans-serif; color: #0B1B2B; }
+  h3 { text-align: center; color: #7A1026; }
+  .cover { border: 2px solid #7A1026; border-radius: 8px; padding: 14px; margin: 8px;
+           width: 13cm; display: inline-block; vertical-align: top; }
+  .to { font-size: 16pt; font-weight: bold; margin-bottom: 4px; }
+  .qr { margin-top: 8px; }
+  .qr img { width: 70px; height: 70px; margin-left: 6px; }
+  .bar { margin-bottom: 12px; text-align: center; }
+  .bar button { padding: 8px 18px; font-size: 12pt; cursor: pointer; }
+  @media print { .bar { display: none; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button onclick="window.print()">🖨 طباعة</button>
+    <a href="{{ back }}">رجوع</a>
+  </div>
+  <h3>أغلفة خطابات البريد — {{ company }}</h3>
+  {% if not cards %}<p style="text-align:center">مفيش خطابات مسجّلة.</p>{% endif %}
+  {% for r in cards %}
+  <div class="cover">
+    <div class="to">{{ r.to }}</div>
+    <div>المحافظة: {{ r.gov }}{% if r.gov_no %} ({{ r.gov_no }}){% endif %}</div>
+    <div>العنوان: {{ r.address }}</div>
+    <div>ت: {{ r.phone }}</div>
+    <div class="qr">
+      {% if r.qr_name %}<img src="{{ r.qr_name }}" alt="QR الاسم">{% endif %}
+      {% if r.qr_addr %}<img src="{{ r.qr_addr }}" alt="QR العنوان">{% endif %}
+      {% if r.qr_gov %}<img src="{{ r.qr_gov }}" alt="QR المحافظة">{% endif %}
+      {% if r.qr_ph %}<img src="{{ r.qr_ph }}" alt="QR التليفون">{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</body>
+</html>
