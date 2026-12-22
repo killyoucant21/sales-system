@@ -1434,6 +1434,15 @@ def print_table(kind):
                 keys = [k for k in data[0].keys()][:8]
                 headers = [PF.LBL.get(k, k) for k in keys]
                 rows = [[_fmt_cell(r.get(k)) for k in keys] for r in data[:500]]
+        elif kind == "form41":
+            from sales import form41
+            d = form41.monthly(dt.date.today().year, dt.date.today().month)
+            title = "إقرار الخصم والإضافة (نموذج 41)"; subtitle = f"عن شهر {d.get('month')}/{d.get('year')}"
+            headers = ["#", "النوع", "رقم", "الفاتورة", "التاريخ", "المورد", "الرقم الضريبي", "القيمة", "ض.ق.م", "الخصم", "الصافي"]
+            rows = [[r.get("n", n), r.get("kind", ""), r.get("number", ""), r.get("invoice", ""), str(r.get("date", "")),
+                     r.get("supplier", ""), r.get("tax_no", ""), _fmt_cell(r.get("base")), _fmt_cell(r.get("vat")),
+                     _fmt_cell(r.get("wht")), _fmt_cell(r.get("net"))] for n, r in enumerate(d.get("rows", []), 1)]
+            subtitle += f" — الإجمالي: قيمة {d.get('base', 0):,.2f} / خصم م.ن {d.get('wht', 0):,.2f} / صافي {d.get('net', 0):,.2f}"
         elif kind == "cps":
             data = cycle.cps_list() if hasattr(cycle, "cps_list") else []
             title = "إذون مخزن التصدير (CPS)"; subtitle = ""
@@ -1461,6 +1470,15 @@ def download_template(kind):
             from sales import invoice_form
             invoice_form.save_template(out, kind="local" if kind == "invoice_local" else "export")
             fname = ("نموذج_فاتورة_محلي.xlsx" if kind == "invoice_local" else "نموذج_فاتورة_تصدير.xlsx")
+        elif kind == "prices":
+            from sales.models import Item
+            from openpyxl import Workbook
+            wb = Workbook(); ws = wb.active; ws.title = "الأسعار"
+            ws.append(["كود الصنف", "اسم الصنف", "المقاس", "الفرز", "السعر الحالي", "السعر الجديد"])
+            with db.session() as s:
+                for it in s.query(Item).filter(Item.price > 0).limit(200).all():
+                    ws.append([it.code, it.name, it.size, it.sorting, it.price or 0, ""])
+            wb.save(out); fname = "نموذج_الأسعار.xlsx"
         elif kind in ("effects", "leaves", "employees"):
             from sales import hr
             from openpyxl import Workbook
@@ -2268,6 +2286,16 @@ if _orig_gate_disp:
     PAGES["gate_dispatch"] = _with_print(_orig_gate_disp, "dispatch", "🖨 طباعة البيان")
 PAGES["cps"] = _with_print(PF.cps, "cps", "🖨 طباعة CPS")
 PAGES["hr_comprehensive"] = _with_print(PF.comprehensive, "comprehensive", "🖨 طباعة التقرير الشامل")
+PAGES["form41"] = _with_print(PF.form41_page, "form41", "🖨 طباعة نموذج 41")
+
+
+def _price_edit_with_template(a):
+    ctx = p_price_edit(a)
+    ctx["import_cfg"] = _imp("prices", "استيراد أسعار Excel", template=url_for("download_template", kind="prices"))
+    return ctx
+
+
+PAGES["price_edit"] = _price_edit_with_template
 PAGES["hr_exits"] = p_hr_exits
 PAGES["hr_certificates"] = p_hr_certificates
 PAGES["hr_clinic"] = p_hr_clinic
