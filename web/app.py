@@ -1328,8 +1328,8 @@ def p_hr_movement(a):
                        submit="تطبيق الحركة", btn="green",
                        fields=[dict(name="day", label="اليوم", type="date", required=True, w=150),
                                dict(name="effect", label="الحركة", type="select", options=[e for e in hr.EFFECTS if e != "لا تغيير"], required=True),
-                               dict(name="scope", label="النطاق", type="select", options=["الكل", "مصنع", "قسم", "قسم فرعي", "كود موظف"]),
-                               dict(name="value", label="القيمة (اسم المصنع/القسم أو الكود)", w=200),
+                               dict(name="scope", label="النطاق", type="select", options=["الكل", "مصنع", "قسم", "قسم فرعي", "كود موظف", "أكواد (قائمة)"]),
+                               dict(name="value", label="القيمة (مصنع/قسم/كود — أو أكواد مفصولة بفاصلة)", w=240),
                                dict(name="only_empty", label="اللي ملهمش حركة بس", type="select", options=["نعم", "لا"])])
     return ctx
 
@@ -3414,15 +3414,15 @@ def p_hr_shifts(a):
                        fields=[dict(name="code", label="كود الموظف", required=True, w=120),
                                dict(name="shift", label="الوردية", type="select", options=list(hr.SHIFTS.keys()), required=True)])
     ctx["form2"] = dict(title="⚡ تعيين وردية جماعي (بالنطاق)", action=url_for("hr_shift_assign_bulk"), submit="تطبيق على النطاق", btn="green",
-                        fields=[dict(name="scope", label="النطاق", type="select", options=["الكل", "مصنع", "قسم", "قسم فرعي", "كود موظف"]),
-                                dict(name="value", label="القيمة (اسم المصنع/القسم أو الكود)", w=200),
+                        fields=[dict(name="scope", label="النطاق", type="select", options=["الكل", "مصنع", "قسم", "قسم فرعي", "كود موظف", "أكواد (قائمة)"]),
+                                dict(name="value", label="القيمة (مصنع/قسم/كود — أو أكواد مفصولة بفاصلة)", w=240),
                                 dict(name="shift", label="الوردية", type="select", options=list(hr.SHIFTS.keys()), required=True),
                                 dict(name="d1", label="من تاريخ", type="date", required=True, w=150),
                                 dict(name="d2", label="إلى تاريخ", type="date", required=True, w=150)])
     return ctx
 
 
-_SCOPE_MAP = {"الكل": "all", "مصنع": "factory", "قسم": "dept", "قسم فرعي": "sub", "كود موظف": "code"}
+_SCOPE_MAP = {"الكل": "all", "مصنع": "factory", "قسم": "dept", "قسم فرعي": "sub", "كود موظف": "code", "أكواد (قائمة)": "codes"}
 
 
 @app.route("/p/hr_shifts/assign", methods=["POST"])

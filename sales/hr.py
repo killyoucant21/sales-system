@@ -2519,6 +2519,11 @@ def employees_in_scope(scope, value="", only_active=True):
             q = q.where(Employee.sub_form_emp.like(f"%{v}%"))
         elif scope == "code" and v:
             q = q.where(Employee.code == v)
+        elif scope == "codes" and v:
+            import re as _re
+            codes = [x.strip() for x in _re.split(r"[,،\s]+", v) if x.strip()]
+            if codes:
+                q = q.where(Employee.code.in_(codes))
         elif scope == "employee" and v:
             q = q.where(Employee.id == int(v))
         return [r[0] for r in s.execute(q).all()]
