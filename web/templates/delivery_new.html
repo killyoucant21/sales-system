@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr {{ hdr_class }}">
+  <h1>{{ heading }}</h1>
+  <p>{{ subtitle }}</p>
+</div>
+
+{% if error %}<div class="card" style="background:#FEE2E2;border-color:#FCA5A5;color:#991B1B;padding:10px 14px">⚠ {{ error }}</div>{% endif %}
+
+<form method="get" action="{{ url_for('delivery_create') }}">
+<div class="card">
+  <div class="toolbar">
+    <label class="muted">رقم التصريح المعتمد:</label>
+    <input name="number" value="{{ number or '' }}" placeholder="اكتب رقم التصريح" style="min-width:220px" required>
+    <button type="submit" class="btn green">🔎 عرض أصناف التصريح</button>
+    <a class="btn" href="{{ url_for('page', key='deliveries') }}">إلغاء</a>
+  </div>
+</div>
+</form>
+
+{% if permit %}
+<form method="post" action="{{ url_for('delivery_create') }}">
+<input type="hidden" name="number" value="{{ permit.number }}">
+<div class="card">
+  <div class="toolbar">
+    <span class="pill">التصريح: {{ permit.number }}</span>
+    <span class="pill">العميل: {{ permit.customer }}</span>
+    <span class="pill">الحالة: {{ permit.status }}</span>
+  </div>
+  <div class="toolbar">
+    <label class="muted">السيارة:</label><input name="car" style="width:140px">
+    <label class="muted">السائق:</label><input name="driver" style="width:140px">
+    <label class="muted">تليفون السائق:</label><input name="driver_phone" style="width:140px">
+  </div>
+</div>
+
+<div class="card">
+  <h2>أصناف التصريح — اكتب المصروف كرتونة بكرتونة</h2>
+  <table>
+    <thead><tr>
+      <th style="width:40px">#</th><th>الكود</th><th>الصنف</th><th style="width:90px">المقاس</th>
+      <th style="width:80px">الفرز</th><th style="width:100px">الباقي (كرتونة)</th>
+      <th style="width:130px">المصروف (كرتونة)</th><th style="width:110px">الدرجة</th>
+    </tr></thead>
+    <tbody>
+    {% for l in lines %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ l.code }}</td>
+        <td>{{ l.description }}</td>
+        <td>{{ l.size }}</td>
+        <td>{{ l.sorting }}</td>
+        <td>{{ '%g'|format(l.rem_boxes) }}</td>
+        <td>
+          <input type="hidden" name="line_id" value="{{ l.id }}">
+          <input name="boxes" type="number" step="any" min="0" max="{{ l.rem_boxes }}" value="{{ '%g'|format(l.rem_boxes) }}" style="width:90%">
+        </td>
+        <td><input name="tone" value="{{ l.tone or '' }}" placeholder="اختياري" style="width:90%"></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted" style="margin-top:8px">المصروف الافتراضي = الكمية الباقية كلها. غيّر الرقم لأي صنف تحب تصرف جزء منه، أو حطّه صفر لو مش هيتصرف دلوقتي.</p>
+</div>
+
+<div class="card" style="display:flex;gap:14px;align-items:center;justify-content:flex-end">
+  <a class="btn" href="{{ url_for('page', key='deliveries') }}">إلغاء</a>
+  <button type="submit" class="btn green" style="font-size:16px;padding:10px 26px">💾 إنشاء إذن الصرف</button>
+</div>
+</form>
+{% endif %}
+{% endblock %}

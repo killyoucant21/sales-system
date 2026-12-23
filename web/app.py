@@ -669,11 +669,7 @@ def p_deliveries(args):
     msg = {"ok": "تم إنشاء إذن التسليم والصرف من المخزن.", "err": None}.get(args.get("saved"))
     note = ("⚠ " + (args.get("msg") or "تعذّر إنشاء الإذن — تأكد إن التصريح معتمد.")) if args.get("saved") == "err" else None
     return dict(heading="إذون تسليم المبيعات", subtitle="إذون التسليم والصرف من المخزن.", saved=msg, note=note,
-                form=dict(title="➕ إنشاء إذن تسليم (من تصريح معتمد — صرف كامل)", action=url_for("delivery_new"),
-                          submit="إنشاء الإذن",
-                          fields=[dict(name="number", label="رقم التصريح المعتمد", required=True, w=150),
-                                  dict(name="car", label="السيارة", w=140), dict(name="driver", label="السائق", w=140),
-                                  dict(name="driver_phone", label="تليفون السائق", w=140)]),
+                new_url=url_for("delivery_create"), new_label="➕ إذن تسليم جديد (صرف جزئي)",
                 kpis=[(len(rows_src), "عدد الإذون", "#C62A3E")],
                 headers=["#", "رقم الإذن", "التاريخ", "العميل", "الحالة", "الكراتين", "الأمتار", "طباعة", "واتساب"], rows=rows)
 
@@ -702,6 +698,89 @@ def delivery_new():
     except Exception as e:
         return redirect(url_for("page", key="deliveries", saved="err", msg=str(e)[:120]))
     return redirect(url_for("page", key="deliveries", saved="ok"))
+
+
+@app.route("/p/deliveries/create", methods=["GET", "POST"])
+def delivery_create():
+    """المخزن: صرف جزئي كرتونة بكرتونة لكل صنف من تصريح معتمد (زي البرنامج المكتبي)."""
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import cycle
+    ctx = dict(active="deliveries", open_group=_KEY_GROUP.get("deliveries"),
+               heading="إنشاء إذن تسليم وصرف", hdr_class="",
+               subtitle="اكتب رقم التصريح المعتمد، واصرف كرتونة بكرتونة لكل صنف.",
+               permit=None, lines=[], number="", error=None, **_common())
+
+    def _find_pid(num):
+        num = (num or "").strip()
+        for r in cycle.permits_list(channel=None):
+            if str(r.get("number")).strip() == num:
+                return r["id"]
+        return None
+
+    def _prow(pid):
+        return next((r for r in cycle.permits_list(channel=None) if r["id"] == pid), None)
+
+    def _with_lines(pid, num):
+        ctx["permit"] = _prow(pid); ctx["number"] = num
+        try:
+            _p, rem = cycle.permit_remaining(pid)
+            ctx["lines"] = [l for l in rem if l["rem_boxes"] > 0]
+        except Exception:
+            ctx["lines"] = []
+
+    if request.method == "POST":
+        num = (request.form.get("number") or "").strip()
+        pid = _find_pid(num)
+        if not pid:
+            ctx["error"] = "لم يتم العثور على التصريح."; ctx["number"] = num
+            return render_template("delivery_new.html", **ctx)
+        line_ids = request.form.getlist("line_id"); boxes_list = request.form.getlist("boxes")
+        tones_list = request.form.getlist("tone")
+        boxes = {}; tones = {}
+        for i, lid in enumerate(line_ids):
+            try:
+                lid = int(lid)
+            except (TypeError, ValueError):
+                continue
+            try:
+                b = float((boxes_list[i] if i < len(boxes_list) else "").strip() or 0)
+            except (TypeError, ValueError):
+                b = 0
+            if b > 0:
+                boxes[lid] = b
+                tn = (tones_list[i] if i < len(tones_list) else "").strip()
+                if tn:
+                    tones[lid] = tn
+        if not boxes:
+            ctx["error"] = "اكتب كمية مصروفة لصنف واحد على الأقل."
+            _with_lines(pid, num)
+            return render_template("delivery_new.html", **ctx)
+        try:
+            cycle.create_delivery(pid, boxes, user_name=_uname(u),
+                                  car=request.form.get("car", ""), driver=request.form.get("driver", ""),
+                                  driver_phone=request.form.get("driver_phone", ""), tones=tones)
+        except Exception as e:
+            ctx["error"] = str(e)[:160]; _with_lines(pid, num)
+            return render_template("delivery_new.html", **ctx)
+        return redirect(url_for("page", key="deliveries", saved="ok"))
+
+    num = (request.args.get("number") or "").strip()
+    if num:
+        pid = _find_pid(num)
+        if not pid:
+            ctx["error"] = "لم يتم العثور على التصريح."; ctx["number"] = num
+            return render_template("delivery_new.html", **ctx)
+        prow = _prow(pid)
+        if prow and prow.get("status") not in (cycle.P_APPROVED, cycle.P_PARTIAL):
+            ctx["error"] = f"التصريح حالته «{prow.get('status')}» — لازم يكون معتمد من الحسابات."
+            ctx["number"] = num
+            return render_template("delivery_new.html", **ctx)
+        _with_lines(pid, num)
+        if not ctx["lines"]:
+            ctx["error"] = "لا توجد كميات باقية للصرف في هذا التصريح."
+    return render_template("delivery_new.html", **ctx)
 
 
 def p_stock(args):
