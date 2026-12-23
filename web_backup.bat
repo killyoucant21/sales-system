@@ -23,8 +23,5 @@ if errorlevel 1 (
   exit /b 1
 )
 
-REM احذف النسخ الأقدم من 30 يوم
-forfiles /p "%BACKUP_DIR%" /m *.zip /d -30 /c "cmd /c del @path" 2>nul
-
 echo تمّت النسخة: %ZIP%
 exit /b 0

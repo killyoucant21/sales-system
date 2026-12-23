@@ -33,9 +33,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-REM احذف النسخ الأقدم من 30 يوم (عشان الهارد ما يمتلئش)
-forfiles /p "%BACKUP_DIR%" /m *.bak /d -30 /c "cmd /c del @path" 2>nul
-
 echo.
 echo تمّت النسخة الاحتياطية: %FILE%
 exit /b 0
