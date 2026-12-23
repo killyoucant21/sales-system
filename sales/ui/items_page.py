@@ -126,6 +126,7 @@ class ItemsPage(QWidget):
         self.can_edit = sv.can(user, "items")
         if self.can_edit:
             bar.addWidget(theme.btn("+ صنف جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
+            bar.addWidget(theme.btn("⚡ أسعار جماعي", "", self.bulk_price))
         v.addLayout(bar)
         self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
         tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit)
@@ -159,6 +160,26 @@ class ItemsPage(QWidget):
     def _sel_rows(self):
         rs = sorted({self.proxy.mapToSource(i).row() for i in self.table.selectionModel().selectedRows()})
         return [self.model.rows[r] for r in rs]
+
+    def bulk_price(self):
+        if not self.can_edit:
+            return
+        from .bulk_dialogs import ask_bulk
+        r = ask_bulk(self, "⚡ تحديث أسعار جماعي",
+                     [("field", "السعر", "select", ["سعر محلي", "سعر تصدير ($)"]),
+                      ("mode", "نوع التغيير", "select", ["نسبة %", "إضافة/خصم مبلغ", "سعر ثابت جديد"]),
+                      ("amount", "القيمة", "num", None),
+                      ("category", "الفئة (سيبها فاضية = كل الأصناف)", "text", None)],
+                     "نسبة % = 10 يرفع كل الأسعار 10%. إضافة = -5 يخصم 5 جنيه. سعر ثابت = يحط نفس السعر للكل.")
+        if not r:
+            return
+        field = "price_usd" if r["field"] == "سعر تصدير ($)" else "price"
+        mode = {"نسبة %": "percent", "إضافة/خصم مبلغ": "add", "سعر ثابت جديد": "set"}.get(r["mode"], "percent")
+        try:
+            n = sv.bulk_update_prices(field, mode, float(r["amount"] or 0), category=r["category"])
+        except Exception as e:
+            theme.warn(self, str(e)[:200], "خطأ"); return
+        theme.info(self, f"تم تحديث أسعار {n} صنف", "تم"); self.reload()
 
     def copy_gs1(self):
         rows = self._sel_rows()

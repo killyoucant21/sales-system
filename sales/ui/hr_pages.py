@@ -170,6 +170,11 @@ class EmployeeDirectoryPage(QWidget):
         b.addWidget(theme.btn("📥 استيراد Excel", "excel", lambda: ImportDialog(self, "employees", self.user, on_done=self.reload).exec()))
         b.addWidget(theme.btn("🖨 معاينة وطباعة", "", lambda: tt.print_view(self, self.t, "دليل الموظفين")))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "دليل_الموظفين")))
+        from .. import services as _svp
+        self._can_bulk = _svp.can(user, "edit_records")
+        if self._can_bulk:
+            b.addWidget(theme.btn("⚡ نقل جماعي", "", self.bulk_transfer))
+            b.addWidget(theme.btn("⚡ إيقاف/تفعيل جماعي", "", self.bulk_status))
         v.addLayout(b)
 
         self.t = cw.table(["", "الحالة", "كود الموظف", "اسم الموظف", "الإدارة / المصنع", "القسم الفرعي",
@@ -184,6 +189,47 @@ class EmployeeDirectoryPage(QWidget):
 
     def reset_filter(self):
         self.q.clear(); self.fac.setCurrentIndex(0); self.radios["active"].setChecked(True); self.reload()
+
+    _SCOPE = {"الكل": "all", "مصنع": "factory", "قسم": "dept", "قسم فرعي": "sub", "كود موظف": "code", "أكواد (قائمة)": "codes"}
+    _FIELD = {"المصنع": "factory", "القسم": "form_emp", "القسم الفرعي": "sub_form_emp", "الوردية": "shift", "نوع العقد": "contract"}
+
+    def bulk_transfer(self):
+        if not getattr(self, "_can_bulk", False):
+            return
+        from .bulk_dialogs import ask_bulk
+        r = ask_bulk(self, "⚡ نقل/تعديل جماعي للموظفين",
+                     [("scope", "النطاق", "select", list(self._SCOPE.keys())),
+                      ("value", "القيمة (مصنع/قسم/كود — أو أكواد بفاصلة)", "text", None),
+                      ("target", "الحقل المراد تغييره", "select", list(self._FIELD.keys())),
+                      ("newval", "القيمة الجديدة", "text", None)],
+                     "مثال: النطاق=مصنع، القيمة=فينيسيا، الحقل=القسم، الجديد=التعبئة → ينقل كل موظفي المصنع للقسم ده.")
+        if not r or not r.get("newval"):
+            return
+        try:
+            n = hr.bulk_employee_update(self._SCOPE.get(r["scope"], "all"), r["value"],
+                                        {self._FIELD.get(r["target"], ""): r["newval"]})
+        except Exception as e:
+            theme.warn(self, str(e)[:200], "خطأ"); return
+        theme.info(self, f"تم تعديل {n} موظف", "تم"); self.reload()
+
+    def bulk_status(self):
+        if not getattr(self, "_can_bulk", False):
+            return
+        from .bulk_dialogs import ask_bulk
+        r = ask_bulk(self, "⚡ إيقاف/تفعيل جماعي للموظفين",
+                     [("scope", "النطاق", "select", list(self._SCOPE.keys())),
+                      ("value", "القيمة", "text", None),
+                      ("status", "الحالة", "select", ["تفعيل", "إيقاف"])],
+                     "لإيقاف أو تفعيل مجموعة موظفين مرة واحدة.")
+        if not r:
+            return
+        new_status = "active" if r["status"] == "تفعيل" else "suspended_temp"
+        try:
+            n = hr.bulk_employee_update(self._SCOPE.get(r["scope"], "all"), r["value"],
+                                        {"status": new_status}, only_active=False)
+        except Exception as e:
+            theme.warn(self, str(e)[:200], "خطأ"); return
+        theme.info(self, f"تم تحديث حالة {n} موظف", "تم"); self.reload()
 
     def _status_filter(self):
         for k, r in self.radios.items():

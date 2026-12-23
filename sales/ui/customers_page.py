@@ -67,6 +67,7 @@ class CustomersPage(QWidget):
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         if self.can_edit:
             bar.addWidget(theme.btn("+ عميل جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
+            bar.addWidget(theme.btn("⚡ حد ائتمان جماعي", "", self.bulk_credit))
         v.addLayout(bar)
         self.t = QTableWidget(0, 9); self.t.setHorizontalHeaderLabels(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "إجراءات"])
         self.t.verticalHeader().setDefaultSectionSize(36)
@@ -101,6 +102,22 @@ class CustomersPage(QWidget):
         r = self.t.currentRow()
         if r < 0 or not self.can_edit: return
         if CustomerDialog(self, self.t.item(r, 0).data(Qt.UserRole)).exec(): self.reload()
+
+    def bulk_credit(self):
+        if not self.can_edit:
+            return
+        from .bulk_dialogs import ask_bulk
+        r = ask_bulk(self, "⚡ تحديد حد ائتمان جماعي",
+                     [("governorate", "المحافظة (سيبها فاضية = كل العملاء)", "text", None),
+                      ("limit", "حد الائتمان الجديد", "num", None)],
+                     "بيحط نفس حد الائتمان لكل العملاء، أو لمحافظة معيّنة.")
+        if not r:
+            return
+        try:
+            n = sv.bulk_customer_credit(r["governorate"], float(r["limit"] or 0))
+        except Exception as e:
+            theme.warn(self, str(e)[:200], "خطأ"); return
+        theme.info(self, f"تم تحديد حد الائتمان لـ {n} عميل", "تم"); self.reload()
 
     def imp(self):
         from . import import_dialog as imp
