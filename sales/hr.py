@@ -1010,7 +1010,7 @@ def save_employee(data, emp_id=None):
                 raise ValueError(f"الكود {code} متسجّل قبل كده")
             e = Employee(code=code); s.add(e)
         for k in ("name", "factory", "form_emp", "sub_form_emp", "job", "national_id", "insurance_no",
-                  "insurance_job", "education", "specialty", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo"):
+                  "insurance_job", "education", "specialty", "marital", "address", "box_no", "phone", "mobile", "contract", "shift", "photo", "status"):
             if k in data:
                 setattr(e, k, norm_mobile(data[k]) if k == "mobile" else _s(data[k]))
         if "code" in data and not emp_id:

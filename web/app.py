@@ -295,9 +295,14 @@ def p_hr_directory(args):
     defs = cf.get_defs("employee")
     term = (args.get("q") or "").strip()
     can_ed = _may_edit()
+    _ST_LBL = {"على رأس العمل": "active", "موقوف مؤقتًا": "suspended_temp", "موقوف نهائي": "suspended_final", "الجميع": "all"}
+    st_lbl = args.get("status") or "على رأس العمل"
+    st_val = _ST_LBL.get(st_lbl, "active")
     n_all = 0
     with db.session() as s:
-        q = select(Employee).where(Employee.status == "active")
+        q = select(Employee)
+        if st_val != "all":
+            q = q.where(Employee.status == st_val)
         emps = s.scalars(q.order_by(Employee.form_emp, Employee.code).limit(400)).all()
         rows = []
         for n, e in enumerate(emps, 1):
@@ -309,7 +314,9 @@ def p_hr_directory(args):
         n_all = len(emps)
     return dict(heading="دليل شؤون الموظفين", subtitle="قاعدة بيانات العاملين.",
                 kpis=[(f"{n_all:,}", "إجمالي العاملين (معروض 400)", "#0E7490")],
-                toolbar=[{"type": "text", "name": "q", "label": "بحث بالكود أو الاسم", "value": term}],
+                toolbar=[{"type": "text", "name": "q", "label": "بحث بالكود أو الاسم", "value": term},
+                         {"type": "select", "name": "status", "label": "الحالة",
+                          "options": ["على رأس العمل", "موقوف مؤقتًا", "موقوف نهائي", "الجميع"], "value": st_lbl}],
                 headers=["#", "كود", "اسم الموظف", "القسم", "المصنع", "الوظيفة", "الموبايل"] + defs + (["تعديل"] if can_ed else []), rows=rows)
 
 
@@ -1863,7 +1870,8 @@ def hr_bulk_status():
         return redirect(url_for("page", key="hr_directory", saved="err", msg="مالكش صلاحية تعديل السجلات — كلّم المدير."))
     scope = _SCOPE_MAP.get(request.form.get("scope", ""), "all")
     value = (request.form.get("value") or "").strip()
-    new_status = "active" if request.form.get("status") == "تفعيل" else "suspended_temp"
+    new_status = {"تفعيل": "active", "إيقاف مؤقت": "suspended_temp",
+                  "إنهاء خدمة (موقوف نهائي)": "suspended_final"}.get(request.form.get("status"), "suspended_temp")
     try:
         n = hr.bulk_employee_update(scope, value, {"status": new_status}, only_active=False)
     except Exception as e:
@@ -1940,6 +1948,8 @@ def p_hr_directory_full(a):
             edit_rec = {k: (e.get(k) if e.get(k) is not None else "") for k in
                         ("code", "name", "form_emp", "sub_form_emp", "factory", "job", "hire_date", "shift", "contract",
                          "national_id", "insurance_no", "insurance_job", "education", "specialty", "marital", "address", "box_no", "mobile")}
+            _ST2LBL = {"active": "على رأس العمل", "suspended_temp": "موقوف مؤقتًا", "suspended_final": "موقوف نهائي"}
+            edit_rec["status"] = _ST2LBL.get(e.get("status") or "active", "على رأس العمل")
             from sales.models import Employee as _E
             with db.session() as s:
                 eo = s.get(_E, int(edit_id))
@@ -1956,6 +1966,7 @@ def p_hr_directory_full(a):
                                dict(name="hire_date", label="تاريخ التعيين", type="date", w=150),
                                dict(name="shift", label="الوردية", type="select", options=["الوردية الأولى", "الوردية الثانية", "الوردية الثالثة"]),
                                dict(name="contract", label="عقد / بدون", type="select", options=["عقد", "بدون"]),
+                               dict(name="status", label="حالة الموظف", type="select", options=["على رأس العمل", "موقوف مؤقتًا", "موقوف نهائي"]),
                                dict(name="national_id", label="الرقم القومي", w=160),
                                dict(name="insurance_no", label="الرقم التأميني", w=150),
                                dict(name="insurance_job", label="الوظيفة بالتأمينات", w=160),
@@ -1982,11 +1993,11 @@ def p_hr_directory_full(a):
                                     dict(name="target", label="الحقل المراد تغييره", type="select", options=["المصنع", "القسم", "القسم الفرعي", "الوردية", "نوع العقد"]),
                                     dict(name="newval", label="القيمة الجديدة", required=True, w=160)],
                             hint="مثال: النطاق=مصنع، القيمة=فينيسيا، الحقل=القسم، الجديد=التعبئة → ينقل كل موظفي المصنع للقسم ده.")
-        ctx["form3"] = dict(title="⚡ إيقاف/تفعيل جماعي للموظفين", action=url_for("hr_bulk_status"), submit="تطبيق", btn="",
+        ctx["form3"] = dict(title="⚡ إيقاف/تفعيل/إنهاء خدمة جماعي", action=url_for("hr_bulk_status"), submit="تطبيق", btn="",
                             fields=[dict(name="scope", label="النطاق", type="select", options=list(_SCOPE_MAP.keys())),
                                     dict(name="value", label="القيمة", w=160),
-                                    dict(name="status", label="الحالة", type="select", options=["تفعيل", "إيقاف"])],
-                            hint="لإيقاف أو تفعيل مجموعة موظفين مرة واحدة.")
+                                    dict(name="status", label="الحالة", type="select", options=["تفعيل", "إيقاف مؤقت", "إنهاء خدمة (موقوف نهائي)"])],
+                            hint="تفعيل = على رأس العمل. إيقاف مؤقت = موقوف مؤقتًا. إنهاء خدمة = موقوف نهائي (اللي مشى) — يفضل محفوظ في القاعدة.")
     return ctx
 
 
@@ -2021,6 +2032,10 @@ def employee_new():
                          shift=request.form.get("shift", ""), contract=request.form.get("contract", ""))
         if (request.form.get("hire_date") or "").strip():
             _emp_data["hire_date"] = request.form.get("hire_date").strip()
+        _ST_IN = {"على رأس العمل": "active", "موقوف مؤقتًا": "suspended_temp", "موقوف نهائي": "suspended_final"}
+        _st = request.form.get("status")
+        if emp_id and _st in _ST_IN:   # الحالة تتغيّر عند التعديل بس (الموظف الجديد يفضل نشط)
+            _emp_data["status"] = _ST_IN[_st]
         eid = hr.save_employee(_emp_data, emp_id=emp_id)
         _apply_cf("employee", _Emp, match={"id": eid})
         # المرتب أول حفظ بس (التعديل من شاشة الاستحقاقات بصلاحيتها)
