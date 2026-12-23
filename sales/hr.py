@@ -2551,6 +2551,27 @@ def preview_bulk_effect(day, scope, value, only_empty=True, only_active=True):
         return rows
 
 
+def bulk_employee_update(scope, value, changes, only_active=True):
+    """تعديل جماعي لحقول الموظفين في نطاق. changes = dict اسم الحقل→القيمة. بيرجّع العدد."""
+    ids = employees_in_scope(scope, value, only_active=only_active)
+    allowed = {"factory", "form_emp", "sub_form_emp", "shift", "contract", "status"}
+    changes = {k: v for k, v in (changes or {}).items() if k in allowed and v not in (None, "")}
+    if not ids or not changes:
+        return 0
+    n = 0
+    with db.session() as s:
+        for obj in s.scalars(select(Employee).where(Employee.id.in_(ids))).all():
+            for k, v in changes.items():
+                setattr(obj, k, v)
+            n += 1
+        s.commit()
+    try:
+        log_action("تعديل جماعي للموظفين", f"{scope}={value}", str(changes))
+    except Exception:
+        pass
+    return n
+
+
 def bulk_set_effect(day, effect, scope, value, only_empty=True, shift="", user=""):
     """تطبيق حركة جماعية (غير مكلف/راحة/حضور/غياب…) على نطاق في يوم.
     only_empty=True يتجاهل اللي عندهم حركة (فالحضور بالكارت يفضل زي ما هو)."""

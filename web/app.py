@@ -1598,6 +1598,10 @@ def p_customers_local(a):
                                   dict(name="notes", label="ملاحظات", w=180)] + _cf_fields("customer")),
                           "customers_local", edit_id, edit_rec),
                 import_cfg=_imp("customers", "استيراد عملاء Excel"),
+                form2=(dict(title="⚡ تحديد حد ائتمان جماعي", action=url_for("customers_bulk_credit"), submit="تطبيق", btn="green",
+                            fields=[dict(name="governorate", label="المحافظة (فاضي = كل العملاء)", w=180),
+                                    dict(name="limit", label="حد الائتمان الجديد", type="number", required=True, w=150)],
+                            hint="بيحط نفس حد الائتمان لكل العملاء (أو محافظة معيّنة).") if can_ed else None),
                 headers=["#", "الكود", "الاسم", "التليفون", "المحافظة"] + defs + ["واتساب"] + (["تعديل"] if can_ed else []), rows=rows)
 
 
@@ -1730,10 +1734,18 @@ def p_items(a):
                                  dict(name="price_usd", label="سعر التصدير للمتر ($)", type="number", w=140),
                                  dict(name="min_stock", label="حد الطلب (م²)", type="number", w=120)] + _cf_fields("item")),
                    "items", edit_id, edit_rec)
-    return dict(heading="دليل أصناف المبيعات", subtitle="كتالوج الأصناف وأسعارها.",
-                kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")], saved=msg, note=note, form=form,
-                import_cfg=_imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر"),
-                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs + (["تعديل"] if can_ed else []), rows=rows)
+    ctx = dict(heading="دليل أصناف المبيعات", subtitle="كتالوج الأصناف وأسعارها.",
+               kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")], saved=msg, note=note, form=form,
+               import_cfg=_imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر"),
+               headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs + (["تعديل"] if can_ed else []), rows=rows)
+    if can_ed:
+        ctx["form2"] = dict(title="⚡ تحديث أسعار جماعي", action=url_for("items_bulk_price"), submit="تطبيق على الأصناف", btn="green",
+                            fields=[dict(name="field", label="السعر", type="select", options=["سعر محلي", "سعر تصدير ($)"]),
+                                    dict(name="mode", label="نوع التغيير", type="select", options=["نسبة %", "إضافة/خصم مبلغ", "سعر ثابت جديد"]),
+                                    dict(name="amount", label="القيمة", type="number", required=True, w=130),
+                                    dict(name="category", label="الفئة (فاضي = كل الأصناف)", w=180)],
+                            hint="مثال: نسبة % = 10 يرفع كل الأسعار 10%. إضافة = -5 يخصم 5 جنيه. سعر ثابت = يحط نفس السعر للكل.")
+    return ctx
 
 
 @app.route("/p/items/new", methods=["POST"])
@@ -1778,6 +1790,85 @@ def item_new():
     except Exception as e:
         return redirect(url_for("page", key="items", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="items", saved="ok"))
+
+
+@app.route("/p/items/bulk_price", methods=["POST"])
+def items_bulk_price():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="items", saved="err", msg="مالكش صلاحية تعديل السجلات — كلّم المدير."))
+    field = "price_usd" if (request.form.get("field") == "سعر تصدير ($)") else "price"
+    mode = {"نسبة %": "percent", "إضافة/خصم مبلغ": "add", "سعر ثابت جديد": "set"}.get(request.form.get("mode", ""), "percent")
+    try:
+        amount = float(request.form.get("amount") or 0)
+    except ValueError:
+        return redirect(url_for("page", key="items", saved="err", msg="اكتب قيمة رقمية صحيحة."))
+    category = (request.form.get("category") or "").strip()
+    try:
+        n = sv.bulk_update_prices(field, mode, amount, category=category, user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="items", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="items", saved="ok", msg=f"تم تحديث أسعار {n} صنف."))
+
+
+@app.route("/p/customers_local/bulk_credit", methods=["POST"])
+def customers_bulk_credit():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="customers_local", saved="err", msg="مالكش صلاحية تعديل السجلات — كلّم المدير."))
+    try:
+        limit = float(request.form.get("limit") or 0)
+    except ValueError:
+        return redirect(url_for("page", key="customers_local", saved="err", msg="اكتب رقم صحيح لحد الائتمان."))
+    try:
+        n = sv.bulk_customer_credit(request.form.get("governorate", ""), limit, user=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="customers_local", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="customers_local", saved="ok", msg=f"تم تحديد حد الائتمان لـ {n} عميل."))
+
+
+_EMP_FIELD_MAP = {"المصنع": "factory", "القسم": "form_emp", "القسم الفرعي": "sub_form_emp", "الوردية": "shift", "نوع العقد": "contract"}
+
+
+@app.route("/p/hr_directory/bulk_employee", methods=["POST"])
+def hr_bulk_employee():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="hr_directory", saved="err", msg="مالكش صلاحية تعديل السجلات — كلّم المدير."))
+    scope = _SCOPE_MAP.get(request.form.get("scope", ""), "all")
+    value = (request.form.get("value") or "").strip()
+    field = _EMP_FIELD_MAP.get(request.form.get("target", ""), "")
+    newval = (request.form.get("newval") or "").strip()
+    if not field or not newval:
+        return redirect(url_for("page", key="hr_directory", saved="err", msg="اختار الحقل واكتب القيمة الجديدة."))
+    try:
+        n = hr.bulk_employee_update(scope, value, {field: newval})
+    except Exception as e:
+        return redirect(url_for("page", key="hr_directory", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="hr_directory", saved="ok", msg=f"تم تعديل {n} موظف."))
+
+
+@app.route("/p/hr_directory/bulk_status", methods=["POST"])
+def hr_bulk_status():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="hr_directory", saved="err", msg="مالكش صلاحية تعديل السجلات — كلّم المدير."))
+    scope = _SCOPE_MAP.get(request.form.get("scope", ""), "all")
+    value = (request.form.get("value") or "").strip()
+    new_status = "active" if request.form.get("status") == "تفعيل" else "suspended_temp"
+    try:
+        n = hr.bulk_employee_update(scope, value, {"status": new_status}, only_active=False)
+    except Exception as e:
+        return redirect(url_for("page", key="hr_directory", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="hr_directory", saved="ok", msg=f"تم تحديث حالة {n} موظف."))
 
 
 def p_price_edit(a):
@@ -1884,6 +1975,18 @@ def p_hr_directory_full(a):
     if edit_rec:
         ctx["form"]["hint"] = "تعديل بيانات الموظف. (المرتب بيتعدّل من شاشة الاستحقاقات بصلاحيتها، مش من هنا.)"
     ctx["import_cfg"] = _imp("employees", "استيراد التسكين (الموظفين) Excel", template=url_for("download_template", kind="employees"))
+    if _may_edit():
+        ctx["form2"] = dict(title="⚡ نقل/تعديل جماعي للموظفين (بالنطاق)", action=url_for("hr_bulk_employee"), submit="تطبيق على النطاق", btn="green",
+                            fields=[dict(name="scope", label="النطاق", type="select", options=list(_SCOPE_MAP.keys())),
+                                    dict(name="value", label="القيمة (اسم المصنع/القسم/الكود)", w=180),
+                                    dict(name="target", label="الحقل المراد تغييره", type="select", options=["المصنع", "القسم", "القسم الفرعي", "الوردية", "نوع العقد"]),
+                                    dict(name="newval", label="القيمة الجديدة", required=True, w=160)],
+                            hint="مثال: النطاق=مصنع، القيمة=فينيسيا، الحقل=القسم، الجديد=التعبئة → ينقل كل موظفي المصنع للقسم ده.")
+        ctx["form3"] = dict(title="⚡ إيقاف/تفعيل جماعي للموظفين", action=url_for("hr_bulk_status"), submit="تطبيق", btn="",
+                            fields=[dict(name="scope", label="النطاق", type="select", options=list(_SCOPE_MAP.keys())),
+                                    dict(name="value", label="القيمة", w=160),
+                                    dict(name="status", label="الحالة", type="select", options=["تفعيل", "إيقاف"])],
+                            hint="لإيقاف أو تفعيل مجموعة موظفين مرة واحدة.")
     return ctx
 
 

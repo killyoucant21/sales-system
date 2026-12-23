@@ -291,6 +291,54 @@ def import_customers(path, apply=True):
 
 
 # ------------------------------------------------------------------ الفواتير
+def bulk_update_prices(field, mode, amount, category="", user=""):
+    """تحديث أسعار الأصناف جماعيًا.
+    field: 'price' (سعر محلي) أو 'price_usd' (سعر تصدير).
+    mode: 'percent' (نسبة %)، 'add' (إضافة/خصم مبلغ)، 'set' (سعر ثابت جديد).
+    category: فاضي = كل الأصناف، أو فئة معيّنة. بيرجّع عدد الأصناف اللي اتغيّرت."""
+    from .models import Item
+    field = "price_usd" if field == "price_usd" else "price"
+    amount = _f(amount)
+    n = 0
+    with db.session() as s:
+        q = s.query(Item).filter(Item.active == True)  # noqa: E712
+        if category:
+            q = q.filter(Item.category == category)
+        for it in q.all():
+            cur = getattr(it, field) or 0
+            if mode == "percent":
+                nv = r2(cur * (1 + amount / 100.0))
+            elif mode == "add":
+                nv = r2(cur + amount)
+            else:
+                nv = r2(amount)
+            if nv < 0:
+                nv = 0
+            setattr(it, field, nv); n += 1
+        s.commit()
+    try:
+        log_action("تحديث أسعار جماعي", category or "كل الأصناف", f"{field} / {mode} / {amount} — {n} صنف")
+    except Exception:
+        pass
+    return n
+
+
+def bulk_customer_credit(governorate, limit, user=""):
+    """تحديد حد ائتمان جماعي للعملاء المحليين. governorate فاضي = الكل. بيرجّع العدد."""
+    from .models import Customer
+    lim = _f(limit)
+    n = 0
+    with db.session() as s:
+        q = s.query(Customer).filter(Customer.kind != "export")
+        gov = (governorate or "").strip()
+        if gov:
+            q = q.filter(Customer.governorate == gov)
+        for c in q.all():
+            c.credit_limit = lim; n += 1
+        s.commit()
+    return n
+
+
 def calc_line(qty, price, discount_pct=0.0, vat_rate=14.0):
     gross = r2(_f(qty) * _f(price))
     net = r2(gross * (1 - _f(discount_pct) / 100))
