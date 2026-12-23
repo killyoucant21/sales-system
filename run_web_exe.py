@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 """
 مشغّل نسخة الويب كـ exe — سيراميكا فينيسيا
-بيرفع سيرفر الويب ويتوصّل على الـ SQL Server الرئيسي (أو SQLite للتجربة).
+بيرفع سيرفر الويب ويتوصّل على الـ SQL Server. (بيشتغل على SQL Server بس — مفيش SQLite.)
 
 الاتصال بقاعدة البيانات:
   - بيقرا سطر الاتصال من ملف «web_config.txt» اللي جنب الـ exe.
-  - لو الملف مش موجود أو فاضي → بيشتغل بـ SQLite (ملف venezia_web.db جنب الـ exe) للتجربة.
-  - لو عايز SQL Server الرئيسي: افتح web_config.txt واكتب فيه سطر زي:
+  - لازم يكون فيه سطر SQL Server صح، وإلا البرنامج بيوقف ويطلب تظبيطه:
       mssql+pyodbc://USER:PASS@SERVER/DBNAME?driver=ODBC+Driver+17+for+SQL+Server
 
 بعد ما يشتغل: افتح المتصفح على http://127.0.0.1:8000
@@ -126,6 +125,7 @@ def _ensure_autostart():
 
 
 def _read_db_url():
+    """بيقرا سطر الاتصال بـ SQL Server من web_config.txt — من غير أي رجوع لـ SQLite."""
     cfg = os.path.join(HERE, "web_config.txt")
     if os.path.exists(cfg):
         try:
@@ -136,39 +136,48 @@ def _read_db_url():
                         return line
         except Exception:
             pass
-    # افتراضي: SQLite للتجربة جنب الـ exe
-    return "sqlite:///" + os.path.join(HERE, "venezia_web.db").replace("\\", "/")
+    return ""  # مفيش اتصال — البرنامج هيوقف ويطلب تظبيط SQL Server
 
 
 def main():
-    os.environ.setdefault("VENEZIA_DB", _read_db_url())
     port = int(os.environ.get("PORT", "8000"))
-    # نكتب ملف إعداد فاضي أول مرة عشان المستخدم يلاقيه جاهز
     cfg = os.path.join(HERE, "web_config.txt")
+    # نكتب ملف إعداد أول مرة بمثال SQL Server جاهز
     if not os.path.exists(cfg):
         try:
             with open(cfg, "w", encoding="utf-8") as f:
-                f.write("# سطر الاتصال بقاعدة البيانات. سيبه فاضي للتجربة (SQLite)،\n"
-                        "# أو احذف # من السطر اللي تحت واكتب بيانات SQL Server بتاعتك:\n"
+                f.write("# اكتب سطر الاتصال بـ SQL Server هنا (سطر واحد، من غير # في أوله).\n"
+                        "# غيّر: USER=اليوزر، PASS=الباسورد، SERVER=اسم السيرفر، DBNAME=اسم قاعدة البيانات.\n"
                         "# mssql+pyodbc://USER:PASS@SERVER/DBNAME?driver=ODBC+Driver+17+for+SQL+Server\n")
         except Exception:
             pass
 
-    url = os.environ["VENEZIA_DB"]
-    intended_mssql = url.strip().lower().startswith("mssql")
+    url = _read_db_url()
+    os.environ["VENEZIA_DB"] = url
 
-    # نفتح القاعدة ونتأكد من الاتصال قبل ما السيرفر يشتغل — فشل SQL Server = وقوف، مش SQLite
+    # البرنامج بيشتغل على SQL Server بس — لو مفيش اتصال صح، يوقف ويطلب التظبيط (مفيش SQLite خالص)
+    if not url.lower().startswith("mssql"):
+        print("=" * 56)
+        print("⛔ البرنامج بيشتغل على SQL Server بس — مفيش اتصال مظبوط.")
+        print(f"   افتح الملف ده بالـ Notepad واكتب فيه سطر الاتصال:")
+        print(f"   {cfg}")
+        print("   مثال: mssql+pyodbc://sa:الباسورد@السيرفر/VeneziaSales?driver=ODBC+Driver+17+for+SQL+Server")
+        print("=" * 56)
+        try:
+            input("اضغط Enter عشان تقفل... ")
+        except Exception:
+            pass
+        return
+
+    # نفتح القاعدة ونتأكد من الاتصال قبل ما السيرفر يشتغل
     from sales import db
     try:
         db.init(url)
     except Exception as e:
         print("=" * 56)
-        if intended_mssql:
-            print("⛔ فشل الاتصال بـ SQL Server — الويب مش هيشتغل.")
-            print("   البرنامج مش هيتحوّل لقاعدة محلية عشان متدخّلش بيانات وتفتكرها")
-            print("   اتحفظت على السيرفر وهي محلية. صحّح web_config.txt وجرّب تاني.")
-        else:
-            print("⛔ فشل فتح قاعدة البيانات — الويب مش هيشتغل.")
+        print("⛔ فشل الاتصال بـ SQL Server — الويب مش هيشتغل.")
+        print("   صحّح بيانات الاتصال في web_config.txt (السيرفر/اليوزر/الباسورد/اسم القاعدة)")
+        print("   واتأكد إن SQL Server شغّال وإن ODBC Driver 17 متسطّب، وجرّب تاني.")
         print("   التفاصيل:", str(e)[:400])
         print("=" * 56)
         try:
@@ -187,12 +196,7 @@ def main():
 
     print("=" * 56)
     print("   سيراميكا فينيسيا — نسخة الويب")
-    if intended_mssql:
-        print("   ✅ متوصّل بـ SQL Server (السيرفر الرئيسي)")
-    else:
-        print("   ⚠⚠ تنبيه: شغّال على قاعدة محلية SQLite (وضع تجربة فقط)")
-        print("   ⚠⚠ مش متوصّل بالسيرفر الرئيسي — البيانات بتتحفظ على الجهاز ده بس.")
-        print("   عشان السيرفر الرئيسي: اكتب سطر SQL Server في web_config.txt.")
+    print("   ✅ متوصّل بـ SQL Server")
     print(f"   افتح المتصفح على:   http://127.0.0.1:{port}")
     print(f"   أو من الشبكة على:   http://آي-بي-الجهاز:{port}")
     print(f"   النسخ الاحتياطي التلقائي: كل يوم 12 بالليل → {os.path.join(HERE, 'Backups')}")
