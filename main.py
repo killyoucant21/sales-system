@@ -31,6 +31,11 @@ def open_database() -> bool:
 
 def main():
     app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft)
+    # نجبر الوضع الفاتح — من Qt 6.8 البرنامج بياخد وضع ويندوز الداكن أوتوماتيك ويطلع شاشات سودا/سمرة
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    except Exception:
+        pass
     app.setStyle("Fusion")   # عشان خلفيات الأزرار (العنابي..) ترسم صح على كل ويندوز — من غيره ستايل ويندوز بيتجاهلها فيطلع زرار أبيض على أبيض
     # نفرض ألوان فاتحة ثابتة — من غيرها Fusion بياخد ألوان ويندوز، ولو ويندوز على الوضع الداكن البرنامج بيطلع غامق (شاشات سمرة)
     from PySide6.QtGui import QPalette, QColor
