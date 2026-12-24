@@ -1,9 +1,9 @@
 """عناصر مشتركة لشاشات الدورة المستندية: شريط العنوان الكحلي، كروت الأرقام، الجداول، الفلاتر، وطباعة المستندات."""
 import datetime as dt, html
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QDate, QPoint
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QFrame, QHBoxLayout, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
-                               QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView, QPushButton)
+                               QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView, QPushButton, QMenu)
 from .. import services as sv
 from . import theme
 
@@ -58,7 +58,52 @@ def table(headers, widths=(), multi=True):
     t.setSelectionMode(QAbstractItemView.ExtendedSelection if multi else QAbstractItemView.SingleSelection)
     t.horizontalHeader().setStretchLastSection(True)
     for i, w in enumerate(widths): t.setColumnWidth(i, w)
+    # فلتر زي الإكسل: كليك على عنوان العمود يطلع قايمة بالقيم
+    hh = t.horizontalHeader()
+    hh.setToolTip("اضغط على عنوان العمود للفلترة")
+    hh.sectionClicked.connect(lambda col, tt=t: _header_filter_menu(tt, col))
     return t
+
+
+def _header_filter_menu(t, col):
+    """قايمة فلترة على رأس العمود (قيَم فريدة + عرض الكل)"""
+    if col == getattr(t, "_act_col", -1): return          # عمود الإجراءات مالوش فلتر
+    seen = set(); vals = []
+    for r in range(t.rowCount()):
+        it = t.item(r, col); v = it.text() if it else ""
+        if v not in seen: seen.add(v); vals.append(v)
+    if len(vals) <= 1: return
+    vals.sort()
+    cur = getattr(t, "_colfilters", {}).get(col)
+    m = QMenu(t)
+    a_all = m.addAction(("● " if cur is None else "    ") + "عرض الكل")
+    a_all.triggered.connect(lambda: _set_col_filter(t, col, None))
+    m.addSeparator()
+    for v in vals[:300]:
+        label = (v[:30] + "…") if len(v) > 30 else (v or "(فارغ)")
+        a = m.addAction(("● " if cur == v else "    ") + label)
+        a.triggered.connect(lambda _=False, vv=v: _set_col_filter(t, col, vv))
+    hh = t.horizontalHeader()
+    x = hh.sectionViewportPosition(col)
+    m.exec(hh.mapToGlobal(QPoint(x, hh.height())))
+
+
+def _set_col_filter(t, col, val):
+    f = getattr(t, "_colfilters", None)
+    if f is None: f = t._colfilters = {}
+    if val is None: f.pop(col, None)
+    else: f[col] = val
+    _apply_col_filters(t)
+
+
+def _apply_col_filters(t):
+    f = getattr(t, "_colfilters", {})
+    for r in range(t.rowCount()):
+        show = True
+        for col, val in f.items():
+            it = t.item(r, col)
+            if (it.text() if it else "") != val: show = False; break
+        t.setRowHidden(r, not show)
 
 
 def cell(text, align=Qt.AlignCenter, bold=False, color=None, bg=None):
@@ -84,7 +129,7 @@ def status_cell(status):
 
 def fill(t, rows, cols, id_key="id"):
     """cols: [(key أو دالة, نوع)] — النوع: "" نص / "m" فلوس / "n" رقم / "d" تاريخ / "t" وقت / "s" حالة / "r" نص يمين"""
-    t.setSortingEnabled(False); t.setRowCount(0); t.setRowCount(len(rows))   # الصفر الأول بيمسح أزرار الإجراءات القديمة
+    t.setSortingEnabled(False); t._colfilters = {}; t.setRowCount(0); t.setRowCount(len(rows))   # الصفر الأول بيمسح أزرار الإجراءات القديمة + تصفير الفلاتر
     for r, row in enumerate(rows):
         for c, (key, kind) in enumerate(cols):
             v = key(row) if callable(key) else row.get(key)
@@ -204,8 +249,20 @@ def add_actions(t, rows, make, id_key="id"):
         if col > 0: hh.setSectionResizeMode(col - 1, QHeaderView.Stretch)
         t._act_col = col
     if rows: t.setColumnWidth(col, max(124, 38 * len([a for a in make(rows[0]) if a[1] is not None]) + 16))
+    t._open_fns = {}
     for r, row in enumerate(rows):
-        t.setCellWidget(r, col, action_buttons(make(row)))
+        acts = make(row)
+        t.setCellWidget(r, col, action_buttons(acts))
+        ofn = None                                   # دبل-كليك يفتح التعديل (أو المعاينة لو مفيش تعديل)
+        for kind, fn in acts:
+            if fn is None: continue
+            k = kind if isinstance(kind, str) else None
+            if k == "edit": ofn = fn; break
+            if k == "view" and ofn is None: ofn = fn
+        if ofn: t._open_fns[r] = ofn
+    if not getattr(t, "_dbl_wired", False):
+        t._dbl_wired = True
+        t.cellDoubleClicked.connect(lambda r, c, tt=t: (tt._open_fns.get(r) or (lambda: None))())
 
 
 def combo(items, first="الكل"):

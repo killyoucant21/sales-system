@@ -132,7 +132,20 @@ def items_catalog(a):
 
 
 def price_edit(a):
-    return page("تعديل أسعار الأصناف — السجل", "سجل تغييرات الأسعار.", cycle.price_log(), "#2563EB")
+    from sales.models import Item
+    with db.session() as s:
+        its = s.query(Item).limit(500).all()
+        rows = []
+        for i in its:
+            mpb = i.meters_per_box or 0
+            price = i.price or 0
+            carton = price * mpb
+            rows.append(_tbl([i.code, i.name, i.size or "", i.sorting or "", i.color or "",
+                              f"{mpb:,.2f}", f"{price:,.2f}", f"{carton:,.2f}", f"{(i.price_usd or 0):,.2f}"]))
+        n = len(its)
+    return dict(heading="تعديل أسعار الأصناف", subtitle="مركز التسعير — فلتر بالمقاس/الفرز/اللون/الكرتونة/السعر (اضغط على عنوان العمود)، وعدّل بسعر المتر أو الكرتونة، فردي أو جماعي.",
+                kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")],
+                headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م²/كرتونة", "سعر المتر", "سعر الكرتونة", "تصدير $"], rows=rows)
 
 
 def items_gs1(a):
@@ -637,5 +650,6 @@ FULL_NAV = [
     ("الإدارة", "⚙", "#7C3AED", [
         ("manager", "لوحة المدير"), ("chat", "الرسائل والمحادثات"), ("profile", "الملف الشخصي"),
         ("reports", "التقارير"), ("admin_users", "المستخدمين والصلاحيات"),
-        ("custom_fields", "الحقول الإضافية"), ("audit_full", "سجل الحركات"), ("settings", "الإعدادات")]),
+        ("custom_fields", "الحقول الإضافية"), ("audit_full", "سجل الحركات"), ("settings", "الإعدادات"),
+        ("web_conn", "إعدادات الاتصال بقاعدة البيانات")]),
 ]

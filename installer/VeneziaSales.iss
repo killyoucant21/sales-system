@@ -15,7 +15,8 @@ VersionInfoCompany=Mohamed Hazem Nawar
 VersionInfoCopyright=Copyright (C) 2026 Mohamed Hazem Nawar - All rights reserved
 VersionInfoProductName=Ceramica Venezia ERP
 VersionInfoDescription=Ceramica Venezia - Sales, Inventory & E-Invoicing System
-DefaultDirName=C:\VeneziaSales
+; التسطيب تحت Program Files (محمي — محتاج صلاحية أدمن لأي تعديل على ملفات البرنامج أو الصور)
+DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist

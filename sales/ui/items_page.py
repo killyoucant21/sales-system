@@ -111,6 +111,7 @@ class ItemDialog(QDialog):
 
 class ItemsPage(QWidget):
     TITLE = "دليل أصناف المبيعات"; SUB = "كل أصناف الشركة بالكود والباركود والمقاس والفرز والسعر بالجنيه وسعر التصدير بالدولار"
+    GS1_MODE = False   # أزرار GS1 (استيراد/تعديل/نسخ) تظهر بس في صفحة GS1 المستقلة؛ والأسعار بقت في «تعديل أسعار الأصناف»
 
     def __init__(self, user):
         super().__init__(); self.user = user
@@ -127,16 +128,17 @@ class ItemsPage(QWidget):
         self.can_edit = sv.can(user, "items")
         if self.can_edit:
             bar.addWidget(theme.btn("+ صنف جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
-            bar.addWidget(theme.btn("⚡ أسعار جماعي", "", self.bulk_price))
         v.addLayout(bar)
         self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
         tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit)
         if self.can_edit:
             bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
-            bar.addWidget(theme.btn("⬆ استيراد باركود GS1", "", self.imp_gs1))
-        bar2 = QHBoxLayout(); bar2.addWidget(theme.btn("نسخ GS1", "", self.copy_gs1))
-        if self.can_edit: bar2.addWidget(theme.btn("تعديل / إضافة GS1", "", self.edit_gs1))
-        bar2.addStretch(); v.insertLayout(v.indexOf(self.table), bar2)
+            if self.GS1_MODE:
+                bar.addWidget(theme.btn("⬆ استيراد باركود GS1", "", self.imp_gs1))
+        if self.GS1_MODE:
+            bar2 = QHBoxLayout(); bar2.addWidget(theme.btn("نسخ GS1", "", self.copy_gs1))
+            if self.can_edit: bar2.addWidget(theme.btn("تعديل / إضافة GS1", "", self.edit_gs1))
+            bar2.addStretch(); v.insertLayout(v.indexOf(self.table), bar2)
         hd = self.table.horizontalHeader(); hd.setSectionResizeMode(QHeaderView.Interactive)
         for i, w in enumerate((150, 130, 160, 80, 70, 70, 110, 90, 90, 70)): self.table.setColumnWidth(i, w)
         self.q.textChanged.connect(self.proxy.setFilterFixedString); self.only.toggled.connect(self.reload); self.no_gs1.toggled.connect(self.reload)
@@ -249,8 +251,9 @@ class ItemPicker(QDialog):
 
 
 class ItemsGs1Page(ItemsPage):
-    """دليل أصناف المبيعات (GS1): نفس الدليل بس مفتوح على الأصناف اللي ناقصها باركود GS1"""
+    """دليل أصناف المبيعات (GS1): نفس الدليل بس مفتوح على الأصناف اللي ناقصها باركود GS1 + أزرار إدارة GS1"""
     TITLE = "دليل أصناف المبيعات (GS1)"; SUB = "الأصناف اللي ناقصها باركود GS1 — لازم يتكتب قبل إرسال الفواتير للضرائب"
+    GS1_MODE = True
 
     def __init__(self, user):
         super().__init__(user); self.no_gs1.setChecked(True)

@@ -78,4 +78,64 @@
   </table>
   </div>
 </div>
+<script>
+/* تحسينات الجداول: تشيك بوكس لاختيار الصفوف + دبل-كليك يفتح التعديل + فلتر أعمدة زي الإكسل */
+(function(){
+  try{
+    var tbl = document.querySelector('table.tbl');
+    if(!tbl || !tbl.tHead || !tbl.tBodies[0]) return;
+    var thead = tbl.tHead, tbody = tbl.tBodies[0], headRow = thead.rows[0];
+    var nCols = headRow.cells.length;
+    var ACTION = ['تعديل','طباعة','طباعه','إجراءات','واتساب','#'];
+    function isData(r){ return !r.querySelector('td[colspan]'); }
+
+    /* 1) عمود تشيك بوكس قبل الكود */
+    var th0 = document.createElement('th'); th0.style.width='34px';
+    var selAll = document.createElement('input'); selAll.type='checkbox'; selAll.title='تحديد الكل';
+    th0.appendChild(selAll); headRow.insertBefore(th0, headRow.firstChild);
+    Array.prototype.forEach.call(tbody.rows, function(r){
+      if(!isData(r)){ var c=r.cells[0]; c.colSpan=(parseInt(c.colSpan)||1)+1; return; }
+      var td=document.createElement('td'); td.style.textAlign='center';
+      var cb=document.createElement('input'); cb.type='checkbox'; cb.className='rowchk';
+      cb.addEventListener('change', function(){ r.style.background = cb.checked ? '#FEF9C3' : ''; });
+      td.appendChild(cb); r.insertBefore(td, r.firstChild);
+      r.addEventListener('dblclick', function(){
+        var a = r.querySelector('a.btn[href*="edit="]'); if(a) window.location = a.href;
+      });
+    });
+    selAll.addEventListener('change', function(){
+      Array.prototype.forEach.call(tbody.querySelectorAll('input.rowchk'), function(cb){ cb.checked=selAll.checked; cb.dispatchEvent(new Event('change')); });
+    });
+
+    /* 2) فلتر على رأس كل عمود (قايمة بالقيم) */
+    var filterRow = document.createElement('tr');
+    filterRow.appendChild(document.createElement('th'));
+    var selects=[];
+    for(var ci=0; ci<nCols; ci++){
+      var th=document.createElement('th'); th.style.padding='2px 4px';
+      var label = headRow.cells[ci+1] ? headRow.cells[ci+1].textContent.trim() : '';
+      if(ACTION.indexOf(label)>=0){ selects.push(null); filterRow.appendChild(th); continue; }
+      var vals={};
+      Array.prototype.forEach.call(tbody.rows, function(r){ if(isData(r)){ var cell=r.cells[ci+1]; if(cell){ var t=cell.textContent.trim(); if(t) vals[t]=1; } } });
+      var uniq=Object.keys(vals).sort();
+      if(uniq.length>1 && uniq.length<=300){
+        var sel=document.createElement('select'); sel.style.cssText='width:100%;min-width:70px;font-size:12px;padding:2px';
+        var o=document.createElement('option'); o.value=''; o.textContent='(الكل)'; sel.appendChild(o);
+        uniq.forEach(function(v){ var op=document.createElement('option'); op.value=v; op.textContent=v.length>22?v.slice(0,22)+'…':v; sel.appendChild(op); });
+        sel.addEventListener('change', applyFilters); th.appendChild(sel); selects.push(sel);
+      } else { selects.push(null); }
+      filterRow.appendChild(th);
+    }
+    thead.appendChild(filterRow);
+    function applyFilters(){
+      Array.prototype.forEach.call(tbody.rows, function(r){
+        if(!isData(r)) return;
+        var show=true;
+        for(var ci=0; ci<nCols; ci++){ var s=selects[ci]; if(s && s.value){ var cell=r.cells[ci+1]; if(!cell || cell.textContent.trim()!==s.value){ show=false; break; } } }
+        r.style.display = show ? '' : 'none';
+      });
+    }
+  }catch(e){}
+})();
+</script>
 {% endblock %}

@@ -1842,13 +1842,7 @@ def p_items(a):
                kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")], saved=msg, note=note, form=form,
                import_cfg=_imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر"),
                headers=["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "الكرتونة", "سعر المتر", "تصدير", "GS1"] + defs + (["تعديل"] if can_ed else []), rows=rows)
-    if can_ed:
-        ctx["form2"] = dict(title="⚡ تحديث أسعار جماعي", action=url_for("items_bulk_price"), submit="تطبيق على الأصناف", btn="green",
-                            fields=[dict(name="field", label="السعر", type="select", options=["سعر محلي", "سعر تصدير ($)"]),
-                                    dict(name="mode", label="نوع التغيير", type="select", options=["نسبة %", "إضافة/خصم مبلغ", "سعر ثابت جديد"]),
-                                    dict(name="amount", label="القيمة", type="number", required=True, w=130),
-                                    dict(name="category", label="الفئة (فاضي = كل الأصناف)", w=180)],
-                            hint="مثال: نسبة % = 10 يرفع كل الأسعار 10%. إضافة = -5 يخصم 5 جنيه. سعر ثابت = يحط نفس السعر للكل.")
+    ctx["note"] = (ctx.get("note") or "") + "  لتعديل الأسعار (فردي أو جماعي) افتح «تعديل أسعار الأصناف»."
     return ctx
 
 
@@ -1978,12 +1972,41 @@ def hr_bulk_status():
 
 def p_price_edit(a):
     ctx = PF.price_edit(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تعديل سعر الصنف وحفظه.")
-    ctx["form"] = dict(title="➕ تعديل سعر صنف", action=url_for("price_set"), submit="حفظ السعر",
-                       fields=[dict(name="code", label="كود الصنف", required=True, w=150),
-                               dict(name="price", label="السعر الجديد", type="number", required=True, w=140)])
+    ctx["saved"], ctx["note"] = _flash(a, "تم تعديل السعر وحفظه.")
+    if _may_edit():
+        ctx["form"] = dict(title="➕ تعديل سعر صنف (فردي)", action=url_for("price_set"), submit="حفظ السعر",
+                           fields=[dict(name="code", label="كود الصنف", required=True, w=150),
+                                   dict(name="basis", label="السعر على أساس", type="select", options=["سعر المتر", "سعر الكرتونة", "سعر التصدير ($)"]),
+                                   dict(name="price", label="السعر الجديد", type="number", required=True, w=140)],
+                           hint="سعر الكرتونة: البرنامج بيحوّله لسعر متر تلقائيًا (÷ م²/كرتونة).")
+        ctx["form2"] = dict(title="⚡ تعديل أسعار جماعي", action=url_for("price_bulk"), submit="تطبيق على الأصناف المطابقة", btn="green",
+                            fields=[dict(name="basis", label="السعر على أساس", type="select", options=["سعر المتر", "سعر الكرتونة", "سعر التصدير ($)"]),
+                                    dict(name="mode", label="نوع التغيير", type="select", options=["نسبة %", "إضافة/خصم مبلغ", "سعر ثابت جديد"]),
+                                    dict(name="amount", label="القيمة", type="number", required=True, w=120),
+                                    dict(name="size", label="المقاس (فاضي = الكل)", w=130),
+                                    dict(name="sorting", label="الفرز (فاضي = الكل)", w=120),
+                                    dict(name="color", label="اللون (فاضي = الكل)", w=120)],
+                            hint="مثال: نسبة % = 10 يرفع المطابق 10%. إضافة = -5 يخصم 5. سعر ثابت = يحط نفس السعر. الفلاتر بتضيّق على مقاس/فرز/لون معيّن.")
     ctx["import_cfg"] = _imp("prices", "استيراد أسعار Excel")
     return ctx
+
+
+def _apply_price(it, basis, mode, amount):
+    """بيطبّق تغيير السعر على صنف واحد حسب الأساس (متر/كرتونة/تصدير) ونوع التغيير"""
+    mpb = it.meters_per_box or 0
+    if basis == "سعر التصدير ($)":
+        cur = it.price_usd or 0
+        new = cur * (1 + amount / 100) if mode == "نسبة %" else (cur + amount if mode == "إضافة/خصم مبلغ" else amount)
+        it.price_usd = round(max(new, 0), 2); return
+    cur_m = it.price or 0
+    if basis == "سعر الكرتونة":
+        if mpb <= 0: return                                  # مفيش م²/كرتونة → مش هنعرف نحوّل
+        cur_c = cur_m * mpb
+        new_c = cur_c * (1 + amount / 100) if mode == "نسبة %" else (cur_c + amount if mode == "إضافة/خصم مبلغ" else amount)
+        it.price = round(max(new_c, 0) / mpb, 4)
+    else:                                                    # سعر المتر
+        new_m = cur_m * (1 + amount / 100) if mode == "نسبة %" else (cur_m + amount if mode == "إضافة/خصم مبلغ" else amount)
+        it.price = round(max(new_m, 0), 4)
 
 
 @app.route("/p/price_edit/set", methods=["POST"])
@@ -1991,18 +2014,51 @@ def price_set():
     u = _user()
     if not u:
         return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="price_edit", saved="err", msg="مالكش صلاحية تعديل الأسعار — كلّم المدير."))
     from sales.models import Item
     code = (request.form.get("code") or "").strip()
+    basis = request.form.get("basis") or "سعر المتر"
     try:
+        val = float(request.form.get("price") or 0)
         with db.session() as s:
             it = s.scalar(select(Item).where(Item.code == code))
             if not it:
                 return redirect(url_for("page", key="price_edit", saved="err", msg="الصنف غير موجود."))
-            it.price = float(request.form.get("price") or 0)
+            _apply_price(it, basis, "سعر ثابت جديد", val)
             s.commit()
     except Exception as e:
         return redirect(url_for("page", key="price_edit", saved="err", msg=str(e)[:100]))
     return redirect(url_for("page", key="price_edit", saved="ok"))
+
+
+@app.route("/p/price_edit/bulk", methods=["POST"])
+def price_bulk():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not _may_edit():
+        return redirect(url_for("page", key="price_edit", saved="err", msg="مالكش صلاحية تعديل الأسعار — كلّم المدير."))
+    from sales.models import Item
+    basis = request.form.get("basis") or "سعر المتر"
+    mode = request.form.get("mode") or "نسبة %"
+    size = (request.form.get("size") or "").strip()
+    sorting = (request.form.get("sorting") or "").strip()
+    color = (request.form.get("color") or "").strip()
+    try:
+        amount = float(request.form.get("amount") or 0)
+        with db.session() as s:
+            q = s.query(Item)
+            if size: q = q.filter(Item.size == size)
+            if sorting: q = q.filter(Item.sorting == sorting)
+            if color: q = q.filter(Item.color == color)
+            its = q.all()
+            for it in its:
+                _apply_price(it, basis, mode, amount)
+            s.commit(); n = len(its)
+    except Exception as e:
+        return redirect(url_for("page", key="price_edit", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="price_edit", saved="ok", msg=f"تم تعديل أسعار {n} صنف."))
 
 
 def p_items_gs1(a):
@@ -3663,6 +3719,98 @@ def _price_edit_with_template(a):
 
 
 PAGES["price_edit"] = _price_edit_with_template
+
+
+# ======================= شاشة إعدادات الاتصال بقاعدة البيانات (SQL Server) — زي البرنامج المكتبي =======================
+def _web_cfg_path():
+    base = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, "web_config.txt")
+
+
+def _current_conn():
+    """بيرجّع بيانات الاتصال الحالي (السيرفر/اليوزر/القاعدة/الدرايفر) من غير الباسورد"""
+    try:
+        u = db._engine.url
+        return dict(server=u.host or "", username=u.username or "", database=u.database or "",
+                    driver=(u.query.get("driver") if u.query else "") or "ODBC Driver 17 for SQL Server",
+                    backend=u.get_backend_name(), has_pw=bool(u.password))
+    except Exception:
+        return dict(server="", username="", database="", driver="ODBC Driver 17 for SQL Server", backend="—", has_pw=False)
+
+
+def _build_mssql_url(server, username, password, database, driver):
+    from sqlalchemy.engine import URL
+    return URL.create("mssql+pyodbc", username=username or None, password=password or None,
+                      host=server or None, database=database or None,
+                      query={"driver": driver or "ODBC Driver 17 for SQL Server"}).render_as_string(hide_password=False)
+
+
+def p_web_conn(a):
+    c = _current_conn()
+    msg, note = _flash(a, "تم حفظ إعدادات الاتصال.")
+    connected = (c["backend"] == "mssql")
+    status = ("✅ متصل بـ SQL Server" if connected else "⚠ مش متصل بـ SQL Server")
+    rows = [_tbl(["نوع القاعدة", c["backend"]]), _tbl(["السيرفر", c["server"] or "—"]),
+            _tbl(["المستخدم", c["username"] or "—"]), _tbl(["اسم القاعدة", c["database"] or "—"]),
+            _tbl(["الدرايفر", c["driver"]])]
+    ctx = dict(heading="إعدادات الاتصال بقاعدة البيانات", subtitle="اتصال نسخة الويب بـ SQL Server — زي شاشة الاتصال في البرنامج المكتبي.",
+               kpis=[(status, "الحالة", "#059669" if connected else "#B45309")], saved=msg, note=note,
+               headers=["الإعداد", "القيمة"], rows=rows)
+    if _user() and _user().is_admin:
+        ctx["form"] = dict(title="⚙ تعديل الاتصال واختباره", action=url_for("web_conn_save"), submit="اختبار وحفظ الاتصال", btn="green",
+                           fields=[dict(name="server", label="السيرفر (مثال: .\\SQLEXPRESS)", value=c["server"], required=True, w=220),
+                                   dict(name="username", label="المستخدم (مثال: venezia)", value=c["username"], w=160),
+                                   dict(name="password", label="الباسورد (سيبه فاضي لو مش عايز تغيّره)", type="password", w=180),
+                                   dict(name="database", label="اسم القاعدة (مثال: CeramicaVenezia)", value=c["database"], required=True, w=200),
+                                   dict(name="driver", label="درايفر ODBC", type="select",
+                                        options=["ODBC Driver 17 for SQL Server", "ODBC Driver 18 for SQL Server", "SQL Server"],
+                                        value=c["driver"])],
+                           hint="البرنامج هيختبر الاتصال الأول — ومش هيحفظ غير لو نجح. الرموز الخاصة في الباسورد (زي @) بتتظبط تلقائيًا.")
+    return ctx
+
+
+@app.route("/p/web_conn/save", methods=["POST"])
+def web_conn_save():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not u.is_admin:
+        return redirect(url_for("page", key="web_conn", saved="err", msg="الإعداد ده للمدير بس."))
+    server = (request.form.get("server") or "").strip()
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    database = (request.form.get("database") or "").strip()
+    driver = (request.form.get("driver") or "ODBC Driver 17 for SQL Server").strip()
+    if not server or not database:
+        return redirect(url_for("page", key="web_conn", saved="err", msg="اكتب السيرفر واسم القاعدة."))
+    # لو الباسورد فاضي، نستخدم الباسورد الحالي المحفوظ (من غير ما نعرضه في الشاشة)
+    old_full = None
+    try:
+        old_full = db._engine.url.render_as_string(hide_password=False)
+        if not password and db._engine.url.password:
+            password = db._engine.url.password
+    except Exception:
+        pass
+    new_url = _build_mssql_url(server, username, password, database, driver)
+    # نختبر الاتصال — db.init بيرمي استثناء لو فشل (وبيصفّر الـ engine)، فنرجّع القديم
+    try:
+        db.init(new_url)
+    except Exception as e:
+        if old_full:
+            try: db.init(old_full)
+            except Exception: pass
+        return redirect(url_for("page", key="web_conn", saved="err", msg="فشل الاتصال: " + str(e)[:160]))
+    # نجح → نكتب web_config.txt جنب البرنامج
+    try:
+        with open(_web_cfg_path(), "w", encoding="utf-8") as f:
+            f.write("# سطر الاتصال بـ SQL Server (اتكتب من شاشة إعدادات الاتصال).\n")
+            f.write(new_url + "\n")
+    except Exception as e:
+        return redirect(url_for("page", key="web_conn", saved="err", msg="اتصل بس مقدرش يحفظ الملف: " + str(e)[:120]))
+    return redirect(url_for("page", key="web_conn", saved="ok", msg="تم الاتصال والحفظ ✓"))
+
+
+PAGES["web_conn"] = p_web_conn
 PAGES["hr_exits"] = p_hr_exits
 PAGES["hr_certificates"] = p_hr_certificates
 PAGES["hr_clinic"] = p_hr_clinic

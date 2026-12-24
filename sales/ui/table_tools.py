@@ -19,21 +19,29 @@ def _watermark():
 
 
 def _print_doc_wm(printer, body_html):
-    """بيطبع المستند وبيحط علامة فينيسيا باهتة خلف كل صفحة"""
+    """بيطبع المستند وبيحط علامة فينيسيا باهتة خلف كل صفحة.
+    بيرتّب المستند على 96 نقطة/بوصة (زي فاتورة PDF) ويكبّر الرسام لدقة الطابعة — عشان النص ميطلعش متناهي الصغر."""
     doc = QTextDocument(); doc.setHtml(body_html); doc.setDocumentMargin(18)
     painter = QPainter(printer)
-    pr = printer.pageRect(QPrinter.DevicePixel)
-    doc.setPageSize(QSizeF(pr.width(), pr.height()))
+    res = printer.resolution() or 96
+    scale = res / 96.0
+    try:
+        pr = printer.pageLayout().paintRectPixels(96)          # مستطيل الصفحة بمقياس 96 نقطة/بوصة
+        pw, ph = pr.width(), pr.height()
+    except Exception:
+        pr = printer.pageRect(QPrinter.DevicePixel); pw, ph = pr.width() / scale, pr.height() / scale
+    doc.setPageSize(QSizeF(pw, ph))
+    painter.scale(scale, scale)                                # التكبير عشان الخطوط (px) تاخد حجمها الصح على الصفحة
     wm = _watermark(); pages = max(1, doc.pageCount())
     for i in range(pages):
         if i > 0: printer.newPage()
         if wm and not wm.isNull():
-            pm = wm.scaledToWidth(int(pr.width() * 0.5), Qt.SmoothTransformation)
+            pm = wm.scaledToWidth(int(pw * 0.5), Qt.SmoothTransformation)
             painter.setOpacity(0.06)
-            painter.drawPixmap(int((pr.width() - pm.width()) / 2), int((pr.height() - pm.height()) / 2), pm)
+            painter.drawPixmap(int((pw - pm.width()) / 2), int((ph - pm.height()) / 2), pm)
             painter.setOpacity(1.0)
-        painter.save(); painter.translate(0, -i * pr.height())
-        doc.drawContents(painter, QRectF(0, i * pr.height(), pr.width(), pr.height())); painter.restore()
+        painter.save(); painter.translate(0, -i * ph)
+        doc.drawContents(painter, QRectF(0, i * ph, pw, ph)); painter.restore()
     painter.end()
 
 

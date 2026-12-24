@@ -84,15 +84,17 @@ class PricesPage(QWidget):
         fv = cy.item_filter_values()
         g = QGridLayout(); g.setHorizontalSpacing(10)
         self.kind = cw.combo(fv["kinds"], "كل الأنواع"); self.size = cw.combo(fv["sizes"], "كل المقاسات"); self.sort = cw.combo(fv["sortings"], "كل الفروز")
+        self.color = cw.combo(fv.get("colors", []), "كل الألوان")
         self.q = cw.search_box("بحث بالكود / الاسم…")
+        self.basis = QComboBox(); self.basis.addItem("سعر المتر", "meter"); self.basis.addItem("سعر الكرتونة", "carton")
         self.method = QComboBox()
         for k, t in cy.METHODS.items(): self.method.addItem(t, k)
         self.value = QDoubleSpinBox(); self.value.setRange(0, 1e7); self.value.setDecimals(2)
         lab = lambda t: (lambda x: (x.setStyleSheet("font-weight:600"), x)[1])(QLabel(t))
-        for c, (a, wd) in enumerate((("النوع", self.kind), ("المقاس", self.size), ("الفرز", self.sort), ("بحث", self.q),
-                                     ("طريقة التعديل", self.method), ("القيمة", self.value))):
+        for c, (a, wd) in enumerate((("النوع", self.kind), ("المقاس", self.size), ("الفرز", self.sort), ("اللون", self.color), ("بحث", self.q),
+                                     ("على أساس", self.basis), ("طريقة التعديل", self.method), ("القيمة", self.value))):
             g.addWidget(lab(a), 0, c); g.addWidget(wd, 1, c)
-        g.setColumnStretch(3, 2); l.addLayout(g)
+        g.setColumnStretch(4, 2); l.addLayout(g)
         b = QHBoxLayout(); b.addWidget(theme.btn("معاينة التعديل", "primary", self.do_preview))
         self.b_apply = theme.btn("حفظ واعتماد الأسعار", "green", self.apply); self.b_apply.setEnabled(False); b.addWidget(self.b_apply)
         b.addWidget(theme.btn("تصدير المعاينة Excel", "excel", lambda: tt.export_view(self, self.t, "معاينة_الأسعار")))
@@ -110,7 +112,8 @@ class PricesPage(QWidget):
         self.load_log()
 
     def _filters(self):
-        return dict(kind=self.kind.currentData(), size=self.size.currentData(), sorting=self.sort.currentData(), q=self.q.text())
+        return dict(kind=self.kind.currentData(), size=self.size.currentData(), sorting=self.sort.currentData(),
+                    color=self.color.currentData(), q=self.q.text(), basis=self.basis.currentData())
 
     def do_preview(self):
         try: self.preview = cy.price_preview(self.method.currentData(), self.value.value(), **self._filters())
