@@ -14,14 +14,21 @@ app = Flask(__name__,
 app.secret_key = os.environ.get("VENEZIA_SECRET", "venezia-dev-secret-change-me")
 
 _DB_READY = False
+_DB_ERR = ""
 
 
 def _ensure_db():
-    global _DB_READY
-    if not _DB_READY:
-        url = os.environ.get("VENEZIA_DB")   # مثال: sqlite:////path/app.db أو mssql+...
-        db.init(url)
-        _DB_READY = True
+    """بيحاول يفتح القاعدة. بيرجّع True لو اتصل، False لو لسه محتاج إعداد (وساعتها نوديه لشاشة الإعداد)."""
+    global _DB_READY, _DB_ERR
+    if _DB_READY:
+        return True
+    url = os.environ.get("VENEZIA_DB")   # مثال: mssql+pyodbc://... (من web_config.txt)
+    if not url:
+        return False                      # مفيش اتصال محفوظ → وضع الإعداد
+    try:
+        db.init(url); _DB_READY = True; _DB_ERR = ""; return True
+    except Exception as e:
+        _DB_ERR = str(e)[:200]; return False
 
 
 # ======= القائمة (نفس ترتيب البرنامج) =======
@@ -63,7 +70,47 @@ def _require(perm=None):
 
 @app.before_request
 def _boot():
-    _ensure_db()
+    if _ensure_db():
+        return
+    # مفيش اتصال بقاعدة البيانات → ودّي المستخدم لشاشة الإعداد (ماعدا شاشة الإعداد نفسها والملفات الثابتة)
+    if request.endpoint in ("web_setup", "web_setup_save", "static"):
+        return
+    return redirect(url_for("web_setup"))
+
+
+@app.route("/setup", methods=["GET"])
+def web_setup():
+    if _DB_READY:
+        return redirect(url_for("home"))
+    return render_template("setup.html", err=_DB_ERR, cur=_current_conn())
+
+
+@app.route("/setup/save", methods=["POST"])
+def web_setup_save():
+    global _DB_READY, _DB_ERR
+    server = (request.form.get("server") or "").strip()
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    database = (request.form.get("database") or "").strip()
+    driver = (request.form.get("driver") or "ODBC Driver 17 for SQL Server").strip()
+    cur = dict(server=server, username=username, database=database, driver=driver)
+    if not server or not database:
+        return render_template("setup.html", err="اكتب اسم السيرفر واسم قاعدة البيانات.", cur=cur)
+    new_url = _build_mssql_url(server, username, password, database, driver)
+    try:
+        db.init(new_url)
+    except Exception as e:
+        return render_template("setup.html", err="فشل الاتصال: " + str(e)[:170], cur=cur)
+    # نجح الاتصال → نحفظ web_config.txt ونعلّم إن القاعدة جاهزة
+    os.environ["VENEZIA_DB"] = new_url
+    _DB_READY = True; _DB_ERR = ""
+    try:
+        with open(_web_cfg_path(), "w", encoding="utf-8") as f:
+            f.write("# سطر الاتصال بـ SQL Server (اتكتب من شاشة الإعداد).\n")
+            f.write(new_url + "\n")
+    except Exception:
+        pass
+    return redirect(url_for("login"))
 
 
 @app.route("/login", methods=["GET", "POST"])

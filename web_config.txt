@@ -1,0 +1,2 @@
+# سطر الاتصال بـ SQL Server (اتكتب من شاشة الإعداد).
+sqlite:////tmp/tmpqjn9xpo0/t.sqlite

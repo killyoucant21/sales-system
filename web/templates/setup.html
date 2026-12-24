@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إعداد الاتصال بقاعدة البيانات — سيراميكا فينيسيا</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="login-wrap">
+  <form class="login-box" method="post" action="{{ url_for('web_setup_save') }}" style="max-width:460px">
+    <div class="logo">V</div>
+    <h1>سيراميكا فينيسيا — نسخة الويب</h1>
+    <p>أول تشغيل — وصّل البرنامج بـ SQL Server. اكتب البيانات واضغط «اختبار واتصال».</p>
+    <label>اسم السيرفر</label>
+    <input name="server" value="{{ cur.server }}" placeholder="مثال: .\SQLEXPRESS" autofocus required>
+    <label>اسم المستخدم</label>
+    <input name="username" value="{{ cur.username }}" placeholder="مثال: venezia">
+    <label>كلمة المرور</label>
+    <input name="password" type="password" placeholder="باسورد المستخدم على SQL Server">
+    <label>اسم قاعدة البيانات</label>
+    <input name="database" value="{{ cur.database }}" placeholder="مثال: CeramicaVenezia" required>
+    <label>درايفر ODBC</label>
+    <select name="driver">
+      {% for d in ["ODBC Driver 17 for SQL Server", "ODBC Driver 18 for SQL Server", "SQL Server"] %}
+      <option value="{{ d }}" {{ 'selected' if d==cur.driver }}>{{ d }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">اختبار واتصال</button>
+    {% if err %}<div class="err">{{ err }}</div>{% endif %}
+    <div style="margin-top:14px;color:#64748B;font-size:12px;line-height:1.7;text-align:right">
+      لازم SQL Server يكون متسطّب وشغّال على الجهاز ده، وفيه قاعدة بالاسم اللي فوق.<br>
+      الرموز الخاصة في الباسورد (زي @) بتتظبط تلقائيًا — مش محتاج تعمل أي حاجة في الملفات بإيدك.
+    </div>
+  </form>
+</div>
+</body>
+</html>

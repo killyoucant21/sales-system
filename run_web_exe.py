@@ -154,40 +154,23 @@ def main():
 
     url = _read_db_url()
     os.environ["VENEZIA_DB"] = url
-
-    # البرنامج بيشتغل على SQL Server بس — لو مفيش اتصال صح، يوقف ويطلب التظبيط (مفيش SQLite خالص)
-    if not url.lower().startswith("mssql"):
-        print("=" * 56)
-        print("⛔ البرنامج بيشتغل على SQL Server بس — مفيش اتصال مظبوط.")
-        print(f"   افتح الملف ده بالـ Notepad واكتب فيه سطر الاتصال:")
-        print(f"   {cfg}")
-        print("   مثال: mssql+pyodbc://sa:الباسورد@السيرفر/VeneziaSales?driver=ODBC+Driver+17+for+SQL+Server")
-        print("=" * 56)
-        try:
-            input("اضغط Enter عشان تقفل... ")
-        except Exception:
-            pass
-        return
-
-    # نفتح القاعدة ونتأكد من الاتصال قبل ما السيرفر يشتغل
-    from sales import db
-    try:
-        db.init(url)
-    except Exception as e:
-        print("=" * 56)
-        print("⛔ فشل الاتصال بـ SQL Server — الويب مش هيشتغل.")
-        print("   صحّح بيانات الاتصال في web_config.txt (السيرفر/اليوزر/الباسورد/اسم القاعدة)")
-        print("   واتأكد إن SQL Server شغّال وإن ODBC Driver 17 متسطّب، وجرّب تاني.")
-        print("   التفاصيل:", str(e)[:400])
-        print("=" * 56)
-        try:
-            input("اضغط Enter عشان تقفل... ")
-        except Exception:
-            pass
-        return
-
     import app as webapp  # web/app.py
-    webapp._DB_READY = True  # القاعدة اتفتحت واتأكدنا منها فوق
+
+    # نجرّب نفتح الاتصال. لو مفيش اتصال صح، السيرفر بيشتغل برضه ويفتح على «شاشة الإعداد»
+    # عشان المستخدم يكتب بيانات SQL Server من المتصفح — زي شاشة الاتصال في البرنامج المكتبي (مفيش تعديل ملفات بالإيد).
+    from sales import db
+    if url.lower().startswith("mssql"):
+        try:
+            db.init(url)
+            webapp._DB_READY = True  # القاعدة اتفتحت واتأكدنا منها
+        except Exception as e:
+            print("⚠ الاتصال المحفوظ مش شغّال — هتظهر شاشة الإعداد في المتصفح عشان تظبطه.")
+            print("   التفاصيل:", str(e)[:300])
+            os.environ["VENEZIA_DB"] = ""   # يخلّي البرنامج يروح لوضع الإعداد
+            webapp._DB_ERR = str(e)[:200]
+    else:
+        print("ℹ مفيش اتصال محفوظ — افتح المتصفح واكتب بيانات SQL Server في شاشة الإعداد.")
+        os.environ["VENEZIA_DB"] = ""
 
     # التشغيل الذاتي عند إقلاع الجهاز + النسخ الاحتياطي التلقائي اليومي
     _ensure_autostart()
@@ -196,7 +179,10 @@ def main():
 
     print("=" * 56)
     print("   سيراميكا فينيسيا — نسخة الويب")
-    print("   ✅ متوصّل بـ SQL Server")
+    if webapp._DB_READY:
+        print("   ✅ متوصّل بـ SQL Server")
+    else:
+        print("   ⚙ محتاج إعداد — افتح المتصفح واكتب بيانات الاتصال في شاشة الإعداد")
     print(f"   افتح المتصفح على:   http://127.0.0.1:{port}")
     print(f"   أو من الشبكة على:   http://آي-بي-الجهاز:{port}")
     print(f"   النسخ الاحتياطي التلقائي: كل يوم 12 بالليل → {os.path.join(HERE, 'Backups')}")
