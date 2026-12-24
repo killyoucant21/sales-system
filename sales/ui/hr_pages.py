@@ -1611,8 +1611,12 @@ class AttendanceKioskPage(QWidget):
                 self.swipe.clear(); self.swipe.setFocus(); return
         emp = hr.swipe_card(code, self.station.currentData(), self.kind.currentText())
         if emp:
-            self.result.setText(f'✅ تم تسجيل {self.kind.currentText()} — {emp["name"]}')
-            self.result.setStyleSheet("font-size:14pt;font-weight:bold;border-radius:8px;padding:10px;background:#DCFCE7;color:#166534")
+            if emp.get("already"):
+                self.result.setText(f'ℹ تم التسجيل مسبقًا — {emp["name"]}')
+                self.result.setStyleSheet("font-size:14pt;font-weight:bold;border-radius:8px;padding:10px;background:#FEF3C7;color:#92400E")
+            else:
+                self.result.setText(f'✅ تم تسجيل {self.kind.currentText()} — {emp["name"]}')
+                self.result.setStyleSheet("font-size:14pt;font-weight:bold;border-radius:8px;padding:10px;background:#DCFCE7;color:#166534")
             self._show_info(emp)
         else:
             self.result.setText(f"⚠ كارت غير معروف: {code}")

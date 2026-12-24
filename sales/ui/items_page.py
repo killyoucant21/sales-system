@@ -6,8 +6,9 @@ from .. import db, services as sv
 from ..models import Item
 from . import theme, table_tools as tt
 
-COLS = [("code", "الكود"), ("gs1", "GS1"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"), ("sorting", "الفرز"),
-        ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("price_usd", "تصدير $"), ("active", "الحالة")]
+COLS = [("code", "الكود"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"), ("sorting", "الفرز"),
+        ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("price_usd", "تصدير $"),
+        ("gs1", "GS1"), ("active", "الحالة")]
 
 
 def load_items(active_only=False):

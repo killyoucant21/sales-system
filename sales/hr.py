@@ -529,11 +529,12 @@ def save_station(code, name, factory="", sid=None):
 def swipe_card(card_code, station="", kind="حضور"):
     """ضربة كارت: تربط بالموظف وتسجّل الحركة. يرجّع بيانات الموظف أو None."""
     emp = employee_by_card(card_code)
+    already = False
     with db.session() as s:
         sw = CardSwipe(card_code=card_code, station=station, kind=kind,
                        employee_id=emp["id"] if emp else None, shift=emp["shift"] if emp else "")
         s.add(sw)
-        # سجّل حضور في المؤثرات لو عرفنا الموظف
+        # سجّل حضور في المؤثرات لو عرفنا الموظف — ولو اتسجّل قبل كده النهارده: مسبقًا
         if emp and kind == "حضور":
             today = dt.date.today()
             ex = s.scalar(select(EmployeeEffect).where(
@@ -541,7 +542,11 @@ def swipe_card(card_code, station="", kind="حضور"):
             if not ex:
                 s.add(EmployeeEffect(employee_id=emp["id"], date=today, effect="حضور",
                                      shift=emp["shift"], log_in=dt.datetime.now().strftime("%H:%M")))
+            else:
+                already = True
         s.commit()
+    if emp:
+        emp = dict(emp); emp["already"] = already
     return emp
 
 
