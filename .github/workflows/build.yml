@@ -36,7 +36,10 @@ jobs:
         shell: bash
         run: |
           base=$(python -c "import sales; print(sales.APP_VERSION)")
-          echo "v=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          full="${base}.${GITHUB_RUN_NUMBER}"
+          echo "v=${full}" >> "$GITHUB_OUTPUT"
+          sed -i "s/^APP_VERSION = \".*\"/APP_VERSION = \"${full}\"/" sales/__init__.py
+          python -c "import sales; print('APP_VERSION baked =', sales.APP_VERSION)"
 
       - name: Build EXE
         run: >

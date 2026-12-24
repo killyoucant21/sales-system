@@ -21,6 +21,7 @@ def load_items(active_only=False):
 class ItemsModel(QAbstractTableModel):
     def __init__(self, rows):
         super().__init__(); self.rows = rows
+        self.checked = set()                          # أرقام الأصناف المعلَّمة بالتشيك بوكس
         from .. import custom_fields as cf
         self.cf_defs = cf.get_defs("item")
 
@@ -31,8 +32,26 @@ class ItemsModel(QAbstractTableModel):
         if o == Qt.Horizontal and role == Qt.DisplayRole:
             return COLS[i][1] if i < len(COLS) else self.cf_defs[i - len(COLS)]
 
+    def flags(self, idx):
+        fl = super().flags(idx)
+        if idx.column() == 0: fl |= Qt.ItemIsUserCheckable       # تشيك بوكس على عمود الكود
+        return fl
+
+    def checked_ids(self):
+        return sorted(self.checked)
+
+    def setData(self, idx, value, role=Qt.EditRole):
+        if role == Qt.CheckStateRole and idx.column() == 0:
+            rid = self.rows[idx.row()][0]
+            if Qt.CheckState(value) == Qt.Checked: self.checked.add(rid)
+            else: self.checked.discard(rid)
+            self.dataChanged.emit(idx, idx, [Qt.CheckStateRole]); return True
+        return False
+
     def data(self, idx, role=Qt.DisplayRole):
         r = self.rows[idx.row()]; col = idx.column()
+        if role == Qt.CheckStateRole and col == 0:
+            return Qt.Checked if r[0] in self.checked else Qt.Unchecked
         if col >= len(COLS):
             if role == Qt.DisplayRole:
                 from .. import custom_fields as cf
@@ -56,13 +75,50 @@ class ItemsModel(QAbstractTableModel):
             from PySide6.QtGui import QColor; return QColor(theme.RED)
 
 
-def make_table(model, proxy_cls=QSortFilterProxyModel):
+class ColFilterProxy(QSortFilterProxyModel):
+    """بروكسي بيدعم فلتر إكسل متعدد القيم لكل عمود + بحث نصي (setFilterFixedString زي ما هو)"""
+    def __init__(self):
+        super().__init__(); self.col_allow = {}
+    def set_col(self, col, allowed):
+        if allowed is None: self.col_allow.pop(col, None)
+        else: self.col_allow[col] = allowed
+        self.invalidateFilter()
+    def filterAcceptsRow(self, row, parent):
+        if not super().filterAcceptsRow(row, parent): return False      # يحترم البحث النصي
+        if self.col_allow:
+            m = self.sourceModel()
+            for col, allow in self.col_allow.items():
+                d = m.data(m.index(row, col, parent), Qt.DisplayRole)
+                if ("" if d is None else str(d)) not in allow: return False
+        return True
+
+
+def make_table(model, proxy_cls=ColFilterProxy):
     proxy = proxy_cls(); proxy.setSourceModel(model); proxy.setFilterCaseSensitivity(Qt.CaseInsensitive); proxy.setFilterKeyColumn(-1)
     t = QTableView(); t.setModel(proxy); t.setAlternatingRowColors(True); t.setSelectionBehavior(QAbstractItemView.SelectRows)
     t.setSelectionMode(QAbstractItemView.SingleSelection); t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-    t.setSortingEnabled(True); t.verticalHeader().setVisible(False); t.verticalHeader().setDefaultSectionSize(26)
+    t.setSortingEnabled(False); t.verticalHeader().setVisible(False); t.verticalHeader().setDefaultSectionSize(26)
     t.horizontalHeader().setStretchLastSection(True)
+    # فلتر زي الإكسل: كليك على عنوان العمود
+    hh = t.horizontalHeader(); hh.setToolTip("اضغط على عنوان العمود للتصفية (زي الإكسل)")
+    hh.sectionClicked.connect(lambda col: _view_filter(t, proxy, col))
     return t, proxy
+
+
+def _view_filter(t, proxy, col):
+    """يفتح ديالوج فلتر إكسل لعمود في جدول الموديل/فيو"""
+    m = proxy.sourceModel()
+    seen = set(); vals = []
+    for r in range(m.rowCount()):
+        d = m.data(m.index(r, col), Qt.DisplayRole); v = "" if d is None else str(d)
+        if v not in seen: seen.add(v); vals.append(v)
+    if len(vals) <= 1: return
+    from .cycle_widgets import _FilterDialog
+    colname = m.headerData(col, Qt.Horizontal, Qt.DisplayRole) or ""
+    cur = getattr(proxy, "col_allow", {}).get(col)
+    dlg = _FilterDialog(t, str(colname), vals, cur)
+    if dlg.exec():
+        proxy.set_col(col, dlg.result())
 
 
 class ItemDialog(QDialog):
