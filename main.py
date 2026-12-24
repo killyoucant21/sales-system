@@ -30,8 +30,11 @@ def open_database() -> bool:
 
 
 def main():
+    # نمنع Qt من تطبيق وضع ويندوز الداكن من الأساس (شريط العنوان ممكن يفضل غامق بس محتوى البرنامج يفضل فاتح)
+    if sys.platform.startswith("win") and "-platform" not in sys.argv:
+        sys.argv += ["-platform", "windows:darkmode=1"]
     app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft)
-    # نجبر الوضع الفاتح — من Qt 6.8 البرنامج بياخد وضع ويندوز الداكن أوتوماتيك ويطلع شاشات سودا/سمرة
+    # نجبر الوضع الفاتح كمان على مستوى الـ styleHints — من Qt 6.8 البرنامج بياخد وضع ويندوز الداكن أوتوماتيك
     try:
         app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     except Exception:

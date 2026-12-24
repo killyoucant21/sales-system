@@ -114,8 +114,10 @@ class _FilterDialog(QDialog):
     def _toggle_all(self):
         state = Qt.Checked if self.all.checkState() != Qt.Unchecked else Qt.Unchecked
         self.all.setCheckState(state)
+        self.lst.blockSignals(True)                     # مهم: من غير ده كل تغيير بيعيد الحساب للكل = تعليق على آلاف الأصناف
         for i in range(self.lst.count()):
             if not self.lst.item(i).isHidden(): self.lst.item(i).setCheckState(state)
+        self.lst.blockSignals(False)
 
     def _sync_all(self, *_):
         n = self.lst.count(); c = sum(1 for i in range(n) if self.lst.item(i).checkState() == Qt.Checked)
