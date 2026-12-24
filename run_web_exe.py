@@ -189,6 +189,13 @@ def main():
     print("   التشغيل الذاتي عند فتح الجهاز: مفعّل")
     print("   (سيب الشاشة دي مفتوحة طول ما الويب شغّال)")
     print("=" * 56)
+    # يفتح المتصفح لوحده على شاشة البرنامج (أو شاشة الإعداد أول مرة) — على جهاز السيرفر نفسه
+    def _open_browser():
+        import time as _t, webbrowser as _wb
+        _t.sleep(1.5)
+        try: _wb.open(f"http://127.0.0.1:{port}")
+        except Exception: pass
+    _th.Thread(target=_open_browser, daemon=True).start()
     webapp.app.run(host="0.0.0.0", port=port, debug=False)
 
 

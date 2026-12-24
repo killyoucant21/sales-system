@@ -3858,6 +3858,47 @@ def web_conn_save():
 
 
 PAGES["web_conn"] = p_web_conn
+
+# ======================= نقل / دمج بيانات من قاعدة محلية (SQLite) على السيرفر =======================
+_last_migrate = {}
+
+
+@app.route("/p/data_migrate", methods=["GET"])
+def data_migrate():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    ctx = dict(_common(), active="data_migrate", open_group="الإدارة", target=db.describe(),
+               result=_last_migrate.get("result"))
+    ctx["saved"] = request.args.get("saved"); ctx["msg"] = request.args.get("msg")
+    return render_template("data_migrate.html", **ctx)
+
+
+@app.route("/p/data_migrate/run", methods=["POST"])
+def data_migrate_run():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    if not u.is_admin:
+        return redirect(url_for("data_migrate", saved="err", msg="النقل للمدير بس."))
+    import tempfile as _tf
+    from sales import migrate_data as _M
+    f = request.files.get("dbfile")
+    if not f or not f.filename:
+        return redirect(url_for("data_migrate", saved="err", msg="اختار ملف قاعدة البيانات الأول."))
+    tmpdir = _tf.mkdtemp()
+    path = os.path.join(tmpdir, "local_source.db")
+    f.save(path)
+    try:
+        stats = _M.merge_into_current(path)
+    except Exception as e:
+        return redirect(url_for("data_migrate", saved="err", msg="فشل النقل (مفيش حاجة اتكتبت): " + str(e)[:140]))
+    ins = sum(s["inserted"] for s in stats.values()); reu = sum(s["reused"] for s in stats.values())
+    rows = [(k, s["inserted"], s["reused"], s["total"]) for k, s in stats.items() if s["total"]]
+    _last_migrate["result"] = dict(ins=ins, reu=reu, rows=rows)
+    return redirect(url_for("data_migrate", saved="ok", msg=f"تم النقل والدمج: اتضاف {ins} سطر، اتعاد {reu} متكرر."))
+
+
 PAGES["hr_exits"] = p_hr_exits
 PAGES["hr_certificates"] = p_hr_certificates
 PAGES["hr_clinic"] = p_hr_clinic

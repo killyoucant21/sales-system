@@ -199,8 +199,10 @@ class SettingsPage(QWidget):
         h = QHBoxLayout(); h.addWidget(theme.btn("حفظ الإعدادات", "primary", self.save)); h.addStretch(); v.addLayout(h)
         g3 = QGroupBox("قاعدة البيانات"); f3 = QVBoxLayout(g3)
         self.path = QLabel(db.describe()); self.path.setWordWrap(True); self.path.setTextInteractionFlags(Qt.TextSelectableByMouse); f3.addWidget(self.path)
-        h3 = QHBoxLayout(); h3.addWidget(theme.btn("تغيير الاتصال (SQL Server / محلي)", "", self.change_db)); h3.addStretch(); f3.addLayout(h3)
-        f3.addWidget(theme.hint("بعد تغيير الاتصال لازم تقفل البرنامج وتفتحه تاني. البيانات مش بتتنقل لوحدها من القاعدة القديمة للجديدة."))
+        h3 = QHBoxLayout(); h3.addWidget(theme.btn("تغيير الاتصال (SQL Server / محلي)", "", self.change_db))
+        h3.addWidget(theme.btn("📥 نقل / دمج بيانات من قاعدة محلية", "", self.migrate_data)); h3.addStretch(); f3.addLayout(h3)
+        f3.addWidget(theme.hint("بعد تغيير الاتصال لازم تقفل البرنامج وتفتحه تاني. "
+                                "ولو عندك بيانات على جهاز كان شغّال لوحده، استخدم «نقل / دمج بيانات» عشان تضمّها على السيرفر."))
         v.addWidget(g3)
         # ---- النسخ الاحتياطي الأوتوماتيك
         from .. import autobackup as ab
@@ -287,6 +289,10 @@ class SettingsPage(QWidget):
         if ConnectionDialog(self).exec():
             self.path.setText(db.describe())
             theme.info(self, "اتحفظ الاتصال الجديد. اقفل البرنامج وافتحه تاني عشان يشتغل عليه.", "تم")
+
+    def migrate_data(self):
+        from .migrate_dialog import DataMigrateDialog
+        DataMigrateDialog(self).exec()
 
     def _bk_state(self):
         from .. import autobackup as ab
