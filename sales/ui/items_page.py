@@ -1,6 +1,6 @@
-from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, QSortFilterProxyModel
+from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, QSortFilterProxyModel, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTableView, QLineEdit, QDialog, QFormLayout, QDoubleSpinBox,
-                               QCheckBox, QFileDialog, QHeaderView, QLabel, QComboBox, QAbstractItemView)
+                               QCheckBox, QFileDialog, QHeaderView, QLabel, QComboBox, QAbstractItemView, QInputDialog)
 from sqlalchemy import select
 from .. import db, services as sv
 from ..models import Item
@@ -9,6 +9,25 @@ from . import theme, table_tools as tt
 COLS = [("code", "الكود"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"), ("sorting", "الفرز"),
         ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("price_usd", "تصدير $"),
         ("gs1", "GS1"), ("active", "الحالة")]
+
+
+def ask_password(parent, user, title="تأكيد بكلمة المرور"):
+    """بيطلب كلمة مرور قبل عملية حساسة (تعديل/حذف). بيقبل باسورد الاستيراد لو متحدد، وإلا باسورد المستخدم."""
+    from .. import security
+    from ..models import User, Setting
+    pw, ok = QInputDialog.getText(parent, title, "اكتب كلمة المرور للمتابعة:", QLineEdit.Password)
+    if not ok:
+        return False
+    with db.session() as s:
+        st = s.get(Setting, "import_pw_hash"); u = s.get(User, user.id)
+        if st and st.value:
+            good = security.check_password(pw, st.value)
+        else:
+            good = bool(u and security.check_password(pw, u.pw_hash))
+    if not good:
+        theme.warn(parent, "كلمة المرور غلط.")
+        return False
+    return True
 
 
 def load_items(active_only=False):
@@ -183,10 +202,12 @@ class ItemsPage(QWidget):
         self.no_gs1 = QCheckBox("من غير GS1 بس"); bar.addWidget(self.no_gs1)
         self.can_edit = sv.can(user, "items")
         if self.can_edit:
-            bar.addWidget(theme.btn("+ صنف جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
+            bar.addWidget(theme.btn("＋ إضافة صنف جديد", "", self.new))
+            bar.addWidget(theme.btn("✎ تعديل الصنف", "", self.edit))
+            bar.addWidget(theme.btn("🗑 حذف أصناف", "danger", self.delete_items))
         v.addLayout(bar)
         self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
-        tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit)
+        tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit, print_slot=self.print_checked)
         if self.can_edit:
             bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
             if self.GS1_MODE:
@@ -197,7 +218,11 @@ class ItemsPage(QWidget):
             bar2.addStretch(); v.insertLayout(v.indexOf(self.table), bar2)
         hd = self.table.horizontalHeader(); hd.setSectionResizeMode(QHeaderView.Interactive)
         for i, w in enumerate((150, 130, 160, 80, 70, 70, 110, 90, 90, 70)): self.table.setColumnWidth(i, w)
-        self.q.textChanged.connect(self.proxy.setFilterFixedString); self.only.toggled.connect(self.reload); self.no_gs1.toggled.connect(self.reload)
+        # تأخير بسيط للبحث: مايفلترش إلا لما تبطّل كتابة (عشان مايهنجش على آلاف الأصناف)
+        self._search_timer = QTimer(self); self._search_timer.setSingleShot(True); self._search_timer.setInterval(280)
+        self._search_timer.timeout.connect(lambda: self.proxy.setFilterFixedString(self.q.text()))
+        self.q.textChanged.connect(lambda *_: self._search_timer.start())
+        self.only.toggled.connect(self.reload); self.no_gs1.toggled.connect(self.reload)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.doubleClicked.connect(lambda *_: self.edit())
         self.reload()
@@ -261,8 +286,44 @@ class ItemsPage(QWidget):
     def edit(self):
         if not self.can_edit: return
         iid = self._sel()
-        if iid is None: theme.info(self, "اختار صنف الأول"); return
+        if iid is None: theme.info(self, "اختار صنف الأول (كليك على السطر) وبعدين «تعديل»"); return
+        if not getattr(self, "_edit_pw_ok", False):
+            if not ask_password(self, self.user, "تعديل صنف — تأكيد بكلمة المرور"): return
+            self._edit_pw_ok = True                         # نسأل مرة واحدة في الجلسة
         if ItemDialog(self, iid).exec(): self.reload()
+
+    def delete_items(self):
+        if not self.can_edit: return
+        ids = self.model.checked_ids() or [r[0] for r in self._sel_rows()]
+        if not ids:
+            theme.info(self, "علّم الأصناف اللي عايز تحذفها بالمربع جنب الكود الأول."); return
+        if not theme.ask(self, f"متأكد تحذف {len(ids)} صنف؟\nالأصناف اللي عليها فواتير أو حركات مش هتتحذف — هتتعمل «معطل» بدل الحذف."):
+            return
+        if not ask_password(self, self.user, "حذف أصناف — تأكيد بكلمة المرور"):
+            return
+        deleted, skipped = sv.delete_items(ids)
+        self.reload()
+        msg = f"اتحذف {deleted} صنف."
+        if skipped: msg += f"\n{skipped} صنف عليهم حركات — اتعملوا «معطل» بدل الحذف (عشان الفواتير القديمة متبوظش)."
+        theme.info(self, msg, "تم")
+
+    def print_checked(self):
+        """طباعة الأصناف المعلَّمة بس (عشان الطباعة الكاملة لآلاف الأصناف بتعلّق)"""
+        ids = set(self.model.checked_ids())
+        if ids:
+            rows = [r for r in self.model.rows if r[0] in ids]
+        else:
+            vis = self.proxy.rowCount()
+            if vis > 400:
+                theme.info(self, "علّم الأصناف اللي عايز تطبعها بالمربع جنب الكود الأول،\nأو فلتر القايمة لأصناف أقل — طباعة آلاف الأصناف مرة واحدة بتاخد وقت طويل."); return
+            src_rows = [self.proxy.mapToSource(self.proxy.index(r, 0)).row() for r in range(vis)]
+            rows = [self.model.rows[r] for r in src_rows]
+        if not rows:
+            theme.info(self, "مفيش أصناف للطباعة"); return
+        head = ["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", "سعر المتر", "تصدير $", "GS1", "الحالة"]
+        out = [[r[1], r[2], r[3] or "", r[4] or "", r[5] or "", r[6] or "", f"{(r[7] or 0):g}",
+                f"{(r[8] or 0):,.2f}", (f"$ {r[9]:,.2f}" if r[9] else "—"), r[10] or "", "نشط" if r[11] else "معطل"] for r in rows]
+        tt.print_html(self, "دليل أصناف المبيعات", tt.table_html("دليل أصناف المبيعات", head, out, f"{len(out)} صنف"), landscape=True)
 
     def imp(self):
         from . import import_dialog as imp

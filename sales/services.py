@@ -167,6 +167,29 @@ ITEM_COLS = {
 }
 
 
+def delete_items(ids):
+    """بيحذف الأصناف المحددة. اللي عليهم حركات (فواتير/تصاريح/إذون) مابيتحذفوش عشان الروابط متبوظش — بيتعملوا «معطل».
+    بيرجّع (عدد المحذوف، عدد المعطّل)."""
+    from sqlalchemy.exc import IntegrityError
+    deleted = skipped = 0
+    with db.session() as s:
+        for iid in ids:
+            it = s.get(Item, iid)
+            if not it:
+                continue
+            try:
+                with s.begin_nested():          # savepoint لكل صنف لوحده
+                    s.delete(it); s.flush()
+                deleted += 1
+            except IntegrityError:
+                it = s.get(Item, iid)
+                if it:
+                    it.active = False
+                skipped += 1
+        s.commit()
+    return deleted, skipped
+
+
 def import_items(path, apply=True):
     """بيستورد/بيحدّث الأصناف من Excel (على أساس الكود). apply=False: معاينة من غير حفظ."""
     pick = lambda row, key: next((row[c] for c in ITEM_COLS[key] if c in row), None)

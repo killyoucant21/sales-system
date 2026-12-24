@@ -293,9 +293,10 @@ def print_view(parent, view, title, subtitle=""):
     print_html(parent, title, table_html(title, head, rows, subtitle), landscape=len(head) > 5)
 
 
-def bar_buttons(bar, parent, view, title, import_slot=None, can_import=True):
-    """بيضيف الأزرار التلاتة الموحّدة: استيراد Excel / تصدير Excel / طباعة"""
+def bar_buttons(bar, parent, view, title, import_slot=None, can_import=True, print_slot=None):
+    """بيضيف الأزرار التلاتة الموحّدة: استيراد Excel / تصدير Excel / طباعة.
+    print_slot: دالة طباعة مخصّصة (لو مفيش بيطبع الجدول الظاهر زي ما هو)."""
     if import_slot and can_import:
         bar.addWidget(theme.btn("استيراد Excel", "excel", import_slot))
     bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: export_view(parent, view, title)))
-    bar.addWidget(theme.btn("طباعة", "", lambda: print_view(parent, view, title)))
+    bar.addWidget(theme.btn("طباعة", "", print_slot or (lambda: print_view(parent, view, title))))
