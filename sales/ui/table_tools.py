@@ -243,12 +243,47 @@ def table_html(title, head, rows, subtitle=""):
 <thead><tr style="background:#312e81;color:white">{th}</tr></thead><tbody>{tr}</tbody></table></body></html>"""
 
 
+def _open_with_os(path):
+    import sys as _sys, subprocess as _sp
+    try:
+        if _sys.platform.startswith("win"): os.startfile(path)                       # noqa
+        elif _sys.platform == "darwin": _sp.Popen(["open", path])
+        else: _sp.Popen(["xdg-open", path])
+    except Exception:
+        pass
+
+
+def save_pdf_and_open(parent, title, body_html, landscape=True):
+    """بيحفظ المستند PDF ويفتحه في عارض الـ PDF (صفحة منفصلة زي الويب)"""
+    import tempfile
+    safe = "".join(ch for ch in str(title) if ch.isalnum() or ch in " _-()").strip() or "document"
+    path = os.path.join(tempfile.gettempdir(), safe + ".pdf")
+    pr = QPrinter(QPrinter.HighResolution); pr.setPageSize(QPageSize(QPageSize.A4))
+    pr.setPageOrientation(QPageLayout.Landscape if landscape else QPageLayout.Portrait)
+    pr.setOutputFormat(QPrinter.PdfFormat); pr.setOutputFileName(path); pr.setDocName(str(title))
+    _print_doc_wm(pr, body_html)
+    _open_with_os(path)
+    return path
+
+
 def print_html(parent, title, body_html, landscape=True):
-    """معاينة قبل الطباعة — ومن نفس الشاشة تقدر تختار «Microsoft Print to PDF»"""
+    """معاينة قبل الطباعة + زرار «حفظ PDF وفتحه» (يفتح في عارض PDF منفصل زي الويب)"""
     pr = QPrinter(QPrinter.HighResolution); pr.setPageSize(QPageSize(QPageSize.A4))
     pr.setPageOrientation(QPageLayout.Landscape if landscape else QPageLayout.Portrait); pr.setDocName(title)
     dlg = QPrintPreviewDialog(pr, parent); dlg.setWindowTitle(f"طباعة — {title}"); dlg.resize(1100, 800)
-    dlg.paintRequested.connect(lambda p: _print_doc_wm(p, body_html)); dlg.exec()
+    dlg.paintRequested.connect(lambda p: _print_doc_wm(p, body_html))
+    # زرار PDF في شريط أدوات المعاينة
+    try:
+        from PySide6.QtWidgets import QToolBar
+        tb = dlg.findChild(QToolBar)
+        if tb:
+            tb.addSeparator()
+            act = tb.addAction("📄 حفظ PDF وفتحه")
+            act.setToolTip("يحفظ المستند PDF ويفتحه في عارض PDF منفصل")
+            act.triggered.connect(lambda: save_pdf_and_open(parent, title, body_html, landscape))
+    except Exception:
+        pass
+    dlg.exec()
 
 
 def print_view(parent, view, title, subtitle=""):

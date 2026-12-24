@@ -570,16 +570,15 @@ def item_stats():
 def item_filter_values():
     with db.session() as s:
         col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
-        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting), colors=col(Item.color))
+        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting))
 
 
-def _item_query(kind="", size="", sorting="", color="", q="", active_only=True):
+def _item_query(kind="", size="", sorting="", q="", active_only=True):
     st = select(Item)
     if active_only: st = st.where(Item.active == True)  # noqa
     if kind: st = st.where(Item.kind == kind)
     if size: st = st.where(Item.size == size)
     if sorting: st = st.where(Item.sorting == sorting)
-    if color: st = st.where(Item.color == color)
     if q:
         like = f"%{q.strip()}%"
         st = st.where(or_(Item.code.like(like), Item.name.like(like), Item.gs1.like(like)))
@@ -599,23 +598,14 @@ def new_price(old, method, value):
     raise ValueError("طريقة التعديل مش معروفة")
 
 
-def price_preview(method, value, kind="", size="", sorting="", color="", q="", basis="meter", limit=None):
-    """basis: meter = التعديل على سعر المتر | carton = التعديل على سعر الكرتونة (بيتخزن سعر متر برضه)"""
+def price_preview(method, value, kind="", size="", sorting="", q="", limit=None):
     if method not in METHODS: raise ValueError("اختار طريقة التعديل")
     if _f(value) <= 0 and method != "set": raise ValueError("اكتب قيمة التعديل")
     with db.session() as s:
-        st = _item_query(kind, size, sorting, color, q).order_by(Item.code)
+        st = _item_query(kind, size, sorting, q).order_by(Item.code)
         items = s.scalars(st.limit(limit) if limit else st).all()
-    out = []
-    for i in items:
-        old_m = r2(i.price or 0); mpb = i.meters_per_box or 0
-        if basis == "carton" and mpb > 0:
-            new_c = new_price(old_m * mpb, method, value)         # عدّل على سعر الكرتونة
-            new_m = r2(new_c / mpb)                                # وارجّعه سعر متر عشان التخزين
-        else:
-            new_m = new_price(old_m, method, value)
-        out.append(dict(id=i.id, code=i.code, name=i.name, kind=i.kind, size=i.size, sorting=i.sorting, old=old_m, new=new_m))
-    return out
+    return [dict(id=i.id, code=i.code, name=i.name, kind=i.kind, size=i.size, sorting=i.sorting, old=r2(i.price),
+                 new=new_price(i.price or 0, method, value)) for i in items]
 
 
 def price_apply(rows, method, value, user_name=""):

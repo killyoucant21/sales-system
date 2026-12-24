@@ -32,6 +32,19 @@ def open_database() -> bool:
 def main():
     app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft)
     app.setStyle("Fusion")   # عشان خلفيات الأزرار (العنابي..) ترسم صح على كل ويندوز — من غيره ستايل ويندوز بيتجاهلها فيطلع زرار أبيض على أبيض
+    # نفرض ألوان فاتحة ثابتة — من غيرها Fusion بياخد ألوان ويندوز، ولو ويندوز على الوضع الداكن البرنامج بيطلع غامق (شاشات سمرة)
+    from PySide6.QtGui import QPalette, QColor
+    pal = QPalette()
+    pal.setColor(QPalette.Window, QColor("#F8FAFC")); pal.setColor(QPalette.WindowText, QColor("#0F172A"))
+    pal.setColor(QPalette.Base, QColor("#FFFFFF")); pal.setColor(QPalette.AlternateBase, QColor("#F1F5F9"))
+    pal.setColor(QPalette.ToolTipBase, QColor("#FFFFFF")); pal.setColor(QPalette.ToolTipText, QColor("#0F172A"))
+    pal.setColor(QPalette.Text, QColor("#0F172A")); pal.setColor(QPalette.PlaceholderText, QColor("#94A3B8"))
+    pal.setColor(QPalette.Button, QColor("#F1F5F9")); pal.setColor(QPalette.ButtonText, QColor("#0F172A"))
+    pal.setColor(QPalette.Highlight, QColor("#2563EB")); pal.setColor(QPalette.HighlightedText, QColor("#FFFFFF"))
+    pal.setColor(QPalette.Link, QColor("#2563EB"))
+    pal.setColor(QPalette.Disabled, QPalette.Text, QColor("#94A3B8")); pal.setColor(QPalette.Disabled, QPalette.ButtonText, QColor("#94A3B8"))
+    pal.setColor(QPalette.Disabled, QPalette.WindowText, QColor("#94A3B8"))
+    app.setPalette(pal)
     app.setStyleSheet(theme.QSS)
     app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))

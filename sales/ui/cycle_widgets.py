@@ -3,7 +3,8 @@ import datetime as dt, html
 from PySide6.QtCore import Qt, QDate, QPoint
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QFrame, QHBoxLayout, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
-                               QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView, QPushButton, QMenu)
+                               QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView, QPushButton, QMenu,
+                               QDialog, QListWidget, QListWidgetItem, QDialogButtonBox)
 from .. import services as sv
 from . import theme
 
@@ -58,41 +59,96 @@ def table(headers, widths=(), multi=True):
     t.setSelectionMode(QAbstractItemView.ExtendedSelection if multi else QAbstractItemView.SingleSelection)
     t.horizontalHeader().setStretchLastSection(True)
     for i, w in enumerate(widths): t.setColumnWidth(i, w)
-    # فلتر زي الإكسل: كليك على عنوان العمود يطلع قايمة بالقيم
+    t._orig_headers = {i: h for i, h in enumerate(headers)}     # للعلامة 🔽 على المفلتر
+    # فلتر زي الإكسل: كليك على عنوان العمود يفتح قايمة تشيك بوكس بحث
     hh = t.horizontalHeader()
-    hh.setToolTip("اضغط على عنوان العمود للفلترة")
+    hh.setToolTip("اضغط على عنوان العمود للتصفية (زي الإكسل)")
     hh.sectionClicked.connect(lambda col, tt=t: _header_filter_menu(tt, col))
     return t
 
 
+class _FilterDialog(QDialog):
+    """فلتر عمود زي الإكسل: بحث + تحديد الكل + تشيك بوكس لكل قيمة + فرز تصاعدي/تنازلي"""
+    def __init__(self, parent, colname, values, allowed):
+        super().__init__(parent)
+        self.setWindowTitle("تصفية: " + colname); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(300); self.setMinimumHeight(420)
+        v = QVBoxLayout(self)
+        # فرز
+        hs = QHBoxLayout()
+        b_asc = QPushButton("⬆ فرز تصاعدي"); b_desc = QPushButton("⬇ فرز تنازلي")
+        b_asc.clicked.connect(lambda: self._sort(False)); b_desc.clicked.connect(lambda: self._sort(True))
+        hs.addWidget(b_asc); hs.addWidget(b_desc); v.addLayout(hs)
+        # بحث
+        self.search = QLineEdit(); self.search.setPlaceholderText("🔍 بحث…"); self.search.textChanged.connect(self._filter_list); v.addWidget(self.search)
+        # تحديد الكل
+        self.all = QCheckBox("(تحديد الكل)"); self.all.setTristate(True); self.all.clicked.connect(self._toggle_all); v.addWidget(self.all)
+        # القايمة
+        self.lst = QListWidget(); v.addWidget(self.lst, 1)
+        self._sorted_vals = sorted(values, key=lambda x: (x == "", x))
+        allow = set(allowed) if allowed is not None else None
+        for val in self._sorted_vals:
+            it = QListWidgetItem(val if val != "" else "(فارغ)")
+            it.setData(Qt.UserRole, val)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if (allow is None or val in allow) else Qt.Unchecked)
+            self.lst.addItem(it)
+        self.lst.itemChanged.connect(self._sync_all); self._sync_all()
+        # أزرار
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("موافق"); bb.button(QDialogButtonBox.Cancel).setText("إلغاء الأمر")
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb)
+
+    def _sort(self, desc):
+        self._sorted_vals.sort(key=lambda x: (x == "", x), reverse=desc)
+        checks = {self.lst.item(i).data(Qt.UserRole): self.lst.item(i).checkState() for i in range(self.lst.count())}
+        self.lst.clear()
+        for val in self._sorted_vals:
+            it = QListWidgetItem(val if val != "" else "(فارغ)"); it.setData(Qt.UserRole, val)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(checks.get(val, Qt.Checked)); self.lst.addItem(it)
+
+    def _filter_list(self, txt):
+        txt = txt.strip()
+        for i in range(self.lst.count()):
+            it = self.lst.item(i); it.setHidden(bool(txt) and txt not in it.text())
+
+    def _toggle_all(self):
+        state = Qt.Checked if self.all.checkState() != Qt.Unchecked else Qt.Unchecked
+        self.all.setCheckState(state)
+        for i in range(self.lst.count()):
+            if not self.lst.item(i).isHidden(): self.lst.item(i).setCheckState(state)
+
+    def _sync_all(self, *_):
+        n = self.lst.count(); c = sum(1 for i in range(n) if self.lst.item(i).checkState() == Qt.Checked)
+        self.all.blockSignals(True)
+        self.all.setCheckState(Qt.Checked if c == n else (Qt.Unchecked if c == 0 else Qt.PartiallyChecked))
+        self.all.blockSignals(False)
+
+    def result(self):
+        """بيرجّع set القيم المسموحة، أو None لو الكل متحدد (مفيش فلتر)"""
+        chosen = {self.lst.item(i).data(Qt.UserRole) for i in range(self.lst.count()) if self.lst.item(i).checkState() == Qt.Checked}
+        return None if len(chosen) == self.lst.count() else chosen
+
+
 def _header_filter_menu(t, col):
-    """قايمة فلترة على رأس العمود (قيَم فريدة + عرض الكل)"""
+    """فلتر عمود زي الإكسل (بحث + تشيك بوكس متعدد)"""
     if col == getattr(t, "_act_col", -1): return          # عمود الإجراءات مالوش فلتر
     seen = set(); vals = []
     for r in range(t.rowCount()):
         it = t.item(r, col); v = it.text() if it else ""
         if v not in seen: seen.add(v); vals.append(v)
     if len(vals) <= 1: return
-    vals.sort()
+    colname = t.horizontalHeaderItem(col).text().replace("🔽 ", "") if t.horizontalHeaderItem(col) else ""
     cur = getattr(t, "_colfilters", {}).get(col)
-    m = QMenu(t)
-    a_all = m.addAction(("● " if cur is None else "    ") + "عرض الكل")
-    a_all.triggered.connect(lambda: _set_col_filter(t, col, None))
-    m.addSeparator()
-    for v in vals[:300]:
-        label = (v[:30] + "…") if len(v) > 30 else (v or "(فارغ)")
-        a = m.addAction(("● " if cur == v else "    ") + label)
-        a.triggered.connect(lambda _=False, vv=v: _set_col_filter(t, col, vv))
-    hh = t.horizontalHeader()
-    x = hh.sectionViewportPosition(col)
-    m.exec(hh.mapToGlobal(QPoint(x, hh.height())))
+    dlg = _FilterDialog(t, colname, vals, cur)
+    if dlg.exec():
+        _set_col_filter(t, col, dlg.result())
 
 
-def _set_col_filter(t, col, val):
+def _set_col_filter(t, col, allowed):
     f = getattr(t, "_colfilters", None)
     if f is None: f = t._colfilters = {}
-    if val is None: f.pop(col, None)
-    else: f[col] = val
+    if allowed is None: f.pop(col, None)
+    else: f[col] = allowed
     _apply_col_filters(t)
 
 
@@ -100,10 +156,16 @@ def _apply_col_filters(t):
     f = getattr(t, "_colfilters", {})
     for r in range(t.rowCount()):
         show = True
-        for col, val in f.items():
+        for col, allowed in f.items():
             it = t.item(r, col)
-            if (it.text() if it else "") != val: show = False; break
+            if (it.text() if it else "") not in allowed: show = False; break
         t.setRowHidden(r, not show)
+    # علامة القمع (🔽) على رأس الأعمدة المفلترة
+    orig = getattr(t, "_orig_headers", None)
+    if orig:
+        for col in range(t.columnCount()):
+            hi = t.horizontalHeaderItem(col)
+            if hi: hi.setText(("🔽 " if col in f else "") + orig.get(col, hi.text().replace("🔽 ", "")))
 
 
 def cell(text, align=Qt.AlignCenter, bold=False, color=None, bg=None):
@@ -142,13 +204,30 @@ def fill(t, rows, cols, id_key="id"):
             elif kind == "b": it = cell(v, bold=True, color=theme.PRIMARY_L)
             else: it = cell(v)
             t.setItem(r, c, it)
-        if t.item(r, 0) is not None: t.item(r, 0).setData(Qt.UserRole, row.get(id_key))
+        if t.item(r, 0) is not None:
+            it0 = t.item(r, 0)
+            it0.setData(Qt.UserRole, row.get(id_key))
+            it0.setFlags(it0.flags() | Qt.ItemIsUserCheckable)     # تشيك بوكs قبل الكود لتعليم الصفوف
+            it0.setCheckState(Qt.Unchecked)
 
 
 def selected_ids(t):
     rows = {i.row() for i in t.selectedIndexes()}
+    rows |= {r for r in range(t.rowCount()) if t.item(r, 0) and t.item(r, 0).checkState() == Qt.Checked}  # + الصفوف المعلَّمة
     if not rows and t.currentRow() >= 0: rows = {t.currentRow()}
     return sorted({t.item(r, 0).data(Qt.UserRole) for r in rows if t.item(r, 0)})
+
+
+def checked_ids(t):
+    """أرقام الصفوف المعلَّمة بالتشيك بوكس بس"""
+    return sorted({t.item(r, 0).data(Qt.UserRole) for r in range(t.rowCount())
+                   if t.item(r, 0) and t.item(r, 0).checkState() == Qt.Checked})
+
+
+def check_all(t, state=True):
+    cs = Qt.Checked if state else Qt.Unchecked
+    for r in range(t.rowCount()):
+        if t.item(r, 0) and not t.isRowHidden(r): t.item(r, 0).setCheckState(cs)
 
 
 def current_id(t):
