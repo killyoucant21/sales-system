@@ -54,6 +54,26 @@ def main():
     pal.setColor(QPalette.Disabled, QPalette.WindowText, QColor("#94A3B8"))
     app.setPalette(pal)
     app.setStyleSheet(theme.QSS)
+
+    # ضمان: على بعض الأجهزة الـ QSS الأساسي مابيوصلش للنوافذ المنبثقة (ديالوجات) فبتطلع سودا.
+    # نجبر الستايل الفاتح + خلفية معتمة على كل ديالوج أول ما يتفتح — ده بيتحط على النافذة نفسها فمضمون.
+    from PySide6.QtCore import QObject, QEvent
+    from PySide6.QtWidgets import QDialog
+
+    class _ForceLightDialogs(QObject):
+        def eventFilter(self, obj, ev):
+            try:
+                if ev.type() == QEvent.Type.Show and isinstance(obj, QDialog):
+                    obj.setAttribute(Qt.WA_TranslucentBackground, False)
+                    if not obj.styleSheet():
+                        obj.setStyleSheet(theme.QSS)
+            except Exception:
+                pass
+            return False
+
+    app._force_light = _ForceLightDialogs()
+    app.installEventFilter(app._force_light)
+
     app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))
     if not open_database(): return 0
