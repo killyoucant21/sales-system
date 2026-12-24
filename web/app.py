@@ -68,13 +68,31 @@ def _boot():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    from sales.models import User
+    _ensure_db()
+    with db.session() as s:
+        no_users = (s.scalar(select(func.count(User.id))) or 0) == 0
     if request.method == "POST":
+        if no_users:   # أول تشغيل — نعمل المدير الرئيسي
+            un = (request.form.get("username") or "").strip()
+            pw = request.form.get("password") or ""
+            if not un or not pw:
+                return render_template("login.html", first_run=True, error="اكتب اسم المستخدم وكلمة المرور")
+            try:
+                sv.create_user(un, pw, full_name=(request.form.get("full_name") or "").strip(), is_admin=True)
+            except Exception as e:
+                return render_template("login.html", first_run=True, error=str(e)[:120])
+            u = sv.login(un, pw)
+            if u:
+                session["uid"] = u.id
+                return redirect(url_for("home"))
+            return render_template("login.html", first_run=True, error="تعذّر إنشاء المدير")
         u = sv.login(request.form.get("username", ""), request.form.get("password", ""))
         if u:
             session["uid"] = u.id
             return redirect(url_for("home"))
         return render_template("login.html", error="اسم المستخدم أو كلمة المرور غير صحيحة")
-    return render_template("login.html")
+    return render_template("login.html", first_run=no_users)
 
 
 @app.route("/recover", methods=["GET", "POST"])
@@ -1793,8 +1811,8 @@ def p_items(a):
     can_ed = _may_edit()
     with db.session() as s:
         its = s.query(Item).limit(500).all()
-        rows = [_tbl([i.code, i.name, i.size, i.sorting, i.color or "", f"{(i.meters_per_box or 0):,.2f}",
-                      f"{(i.price or 0):,.2f}"] + [cf.read(i).get(d, "") for d in defs] + ([_edit_cell("items", i.id)] if can_ed else [])) for i in its]
+        rows = [_tbl([i.code, i.name, i.size, i.kind or "", i.sorting, i.color or "", f"{(i.meters_per_box or 0):,.2f}",
+                      f"{(i.price or 0):,.2f}", f"{(i.price_usd or 0):,.2f}", i.gs1 or ""] + [cf.read(i).get(d, "") for d in defs] + ([_edit_cell("items", i.id)] if can_ed else [])) for i in its]
         n = s.query(Item).count()
         if edit_id and str(edit_id).isdigit():
             ei = s.get(Item, int(edit_id))
@@ -1823,7 +1841,7 @@ def p_items(a):
     ctx = dict(heading="دليل أصناف المبيعات", subtitle="كتالوج الأصناف وأسعارها.",
                kpis=[(f"{n:,}", "عدد الأصناف", "#2563EB")], saved=msg, note=note, form=form,
                import_cfg=_imp("items", "استيراد أصناف Excel", hint="الأعمدة: كود الصنف، الاسم، المقاس، الفرز، م/كرتونة، السعر"),
-               headers=["الكود", "الاسم", "المقاس", "الفرز", "اللون", "م/كرتونة", "السعر"] + defs + (["تعديل"] if can_ed else []), rows=rows)
+               headers=["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "الكرتونة", "سعر المتر", "تصدير", "GS1"] + defs + (["تعديل"] if can_ed else []), rows=rows)
     if can_ed:
         ctx["form2"] = dict(title="⚡ تحديث أسعار جماعي", action=url_for("items_bulk_price"), submit="تطبيق على الأصناف", btn="green",
                             fields=[dict(name="field", label="السعر", type="select", options=["سعر محلي", "سعر تصدير ($)"]),

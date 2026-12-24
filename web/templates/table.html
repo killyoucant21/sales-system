@@ -52,7 +52,7 @@
   <form method="post" action="{{ f.action }}" class="toolbar">
     {% for fld in f.fields %}
       {% if fld.type=='select' %}<label class="muted">{{ fld.label }}:</label><select name="{{ fld.name }}" {{ 'required' if fld.required }}>{% for o in fld.options %}<option value="{{ o }}" {{ 'selected' if o|string==fld.value|string }}>{{ o }}</option>{% endfor %}</select>
-      {% else %}<input type="{{ fld.type or 'text' }}" name="{{ fld.name }}" placeholder="{{ fld.label }}" value="{{ fld.value if fld.value is not none else '' }}" {{ 'required' if fld.required }} style="min-width:{{ fld.w or 160 }}px">
+      {% else %}<input type="{{ fld.type or 'text' }}" name="{{ fld.name }}" placeholder="{{ fld.label }}" value="{{ fld.value if fld.value is not none else '' }}" {% if fld.type=='number' %}step="any"{% endif %} {{ 'required' if fld.required }} style="min-width:{{ fld.w or 160 }}px">
       {% endif %}
     {% endfor %}
     <button class="btn {{ f.btn or 'green' }}" type="submit">{{ f.submit or 'حفظ' }}</button>

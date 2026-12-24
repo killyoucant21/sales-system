@@ -11,6 +11,17 @@
   <form class="login-box" method="post">
     <div class="logo">V</div>
     <h1>سيراميكا فينيسيا</h1>
+    {% if first_run %}
+    <p>أول تشغيل — اعمل حساب المدير الرئيسي للنظام</p>
+    <label>الاسم الكامل</label>
+    <input name="full_name" placeholder="اختياري">
+    <label>اسم المستخدم</label>
+    <input name="username" autofocus required>
+    <label>كلمة المرور</label>
+    <input name="password" type="password" required>
+    <button class="btn" type="submit">إنشاء المدير والدخول</button>
+    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    {% else %}
     <p>نظام إدارة الموارد المتكامل — ERP</p>
     <label>اسم المستخدم</label>
     <input name="username" autofocus required>
@@ -19,6 +30,7 @@
     <button class="btn" type="submit">دخول</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
     <a href="{{ url_for('recover') }}" style="display:block;margin-top:14px;color:#0E7490;font-size:13px;text-decoration:none">نسيت الباسورد؟ (مفتاح الطوارئ)</a>
+    {% endif %}
   </form>
 </div>
 </body>

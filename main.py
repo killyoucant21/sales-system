@@ -30,7 +30,9 @@ def open_database() -> bool:
 
 
 def main():
-    app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft); app.setStyleSheet(theme.QSS)
+    app = QApplication(sys.argv); app.setLayoutDirection(Qt.RightToLeft)
+    app.setStyle("Fusion")   # عشان خلفيات الأزرار (العنابي..) ترسم صح على كل ويندوز — من غيره ستايل ويندوز بيتجاهلها فيطلع زرار أبيض على أبيض
+    app.setStyleSheet(theme.QSS)
     app.setApplicationVersion(__version__)
     app.setWindowIcon(QIcon(db.resource("assets", "app.ico")))
     if not open_database(): return 0
