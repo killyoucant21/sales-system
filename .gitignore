@@ -10,3 +10,12 @@ dist/
 connection.json
 *.db
 ref_screens/
+
+# إعداد اتصال الويب (لكل جهاز، ممكن يحتوي باسورد) — ماينفعش يترفع
+web_config.txt
+# ملفات البناء المؤقتة الكبيرة
+build/
+build2/
+build3/
+*.exe
+*.zip
