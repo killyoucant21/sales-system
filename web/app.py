@@ -498,6 +498,27 @@ def print_receipt(number):
                            by=r.get("by", ""), number=number, back=url_for("page", key="fin_statement"))
 
 
+@app.route("/print/voucher/<number>")
+def print_voucher(number):
+    """سند صرف نقدية — مطابق للديسكتوب (بالتفقيط والتوجيه المحاسبي)."""
+    if not _user():
+        return redirect(url_for("login"))
+    from sales import finance as fin
+    r = next((x for x in fin.expenses_list(q=number) if str(x["number"]) == str(number)), None)
+    if not r:
+        return redirect(url_for("page", key="fin_cash_out", saved="err", msg="السند مش موجود."))
+    company = sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"
+    rows = [("رقم السند", r["number"]), ("التاريخ", f"{r['date']:%Y-%m-%d}"),
+            ("يُصرف عن", r.get("category", "")), ("مبلغ وقدره", f"{r['amount']:,.2f} ج.م"),
+            ("فقط لا غير", _words(r["amount"])), ("طريقة الدفع", r.get("method", "")),
+            ("التوجيه المحاسبي", r.get("account", "") or "—"), ("ملاحظات", r.get("notes", ""))]
+    return render_template("print_receipt.html", company=company, rows=rows,
+                           heading="سند صرف", subtitle="سند صرف نقدية",
+                           signers=["المستلم", "المحاسب", "أمين الخزينة", "المدير"],
+                           canceled=(r["status"] == "ملغي"), cancel=r.get("cancel", ""),
+                           by=r.get("by", ""), number=number, back=url_for("page", key="fin_cash_out"))
+
+
 @app.route("/print/delivery/<int:did>")
 def print_delivery(did):
     if not _user():
@@ -1047,11 +1068,21 @@ def _imp(kind, title, template=None, hint=None):
 
 def p_fin_cash_out(a):
     ctx = PF.cash_out(a)
+    # زرار «سند صرف رسمي» لكل صف (مطابق للديسكتوب)
+    from sales import finance as _fn
+    _exps = _fn.expenses_list()
+    if ctx.get("rows") and len(ctx["rows"]) == len(_exps):
+        ctx["headers"] = list(ctx.get("headers", [])) + ["سند صرف"]
+        for _row, _e in zip(ctx["rows"], _exps):
+            _row["cells"].append({"text": "🖨 سند", "href": url_for("print_voucher", number=_e["number"])})
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المصروف وحفظه.")
+    from sales import finance as _fin
+    _accs = [""] + [a["label"] for a in _fin.account_options()]
     ctx["form"] = dict(title="➕ تسجيل مصروف", action=url_for("fin_expense_new"), submit="حفظ المصروف",
                        fields=[dict(name="category", label="النوع/البند", required=True, w=180),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
                                dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
+                               dict(name="account", label="التوجيه الحسابي", type="select", options=_accs),
                                dict(name="notes", label="ملاحظات", w=200)] + _cf_fields("expense"))
     return ctx
 
@@ -1065,7 +1096,8 @@ def fin_expense_new():
     try:
         fin.add_expense(request.form.get("category") or "مصروف", float(request.form.get("amount") or 0),
                         user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
-                        method=request.form.get("method", "نقدي"), notes=request.form.get("notes", ""))
+                        method=request.form.get("method", "نقدي"), notes=request.form.get("notes", ""),
+                        account=request.form.get("account", ""))
         from sales.models import Expense as _Exp
         _apply_cf("expense", _Exp)
     except Exception as e:

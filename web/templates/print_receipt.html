@@ -2,7 +2,7 @@
 <html dir="rtl" lang="ar">
 <head>
 <meta charset="utf-8">
-<title>إيصال {{ number }}</title>
+<title>{{ heading or "إيصال" }} {{ number }}</title>
 <style>
   @page { size: A4 portrait; margin: 14mm; }
   body { font-family: Tahoma, "Segoe UI", sans-serif; font-size: 11pt; color: #0B1B2B; }
@@ -25,16 +25,22 @@
     <a href="{{ back }}">رجوع</a>
   </div>
   <h2>{{ company }}</h2>
-  <h3>إيصال استلام نقدية / شيك</h3>
+  <h3>{{ subtitle or "إيصال استلام نقدية / شيك" }}</h3>
   <table class="r">
     {% for k, val in rows %}
     <tr><td class="k">{{ k }}</td><td>{{ val if val is not none else '' }}</td></tr>
     {% endfor %}
   </table>
   {% if canceled %}<p class="cancel">— إيصال ملغي — {{ cancel }}</p>{% endif %}
+  {% if signers %}
+  <table class="sign">
+    <tr>{% for s in signers %}<td>{{ s }}<br><br>..................</td>{% endfor %}</tr>
+  </table>
+  {% else %}
   <table class="sign">
     <tr><td>المستلم: {{ by }}<br><br>..................</td>
         <td>توقيع العميل<br><br>..................</td></tr>
   </table>
+  {% endif %}
 </body>
 </html>
