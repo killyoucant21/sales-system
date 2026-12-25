@@ -106,10 +106,18 @@ QProgressBar::chunk {{ background: {PRIMARY}; border-radius: 4px; }}
 # ستايل inline لكل نوع زرار — بنحطّه مباشرة على الزرار عشان يظهر لونه
 # في كل مكان حتى لو الـ QSS العام مش واصل للعنصر (مشكلة جهاز المستخدم)
 _BTN_BASE = "border-radius:10px; padding:8px 16px; font-weight:600;"
+# الستايل الافتراضي لأي زرار من غير لون — أبيض بحافة رمادية وحواف دائرية (زي الويب)
+# بيتطبّق على كل البرنامج تلقائيًا من مكان واحد، فمفيش زرار رمادي «عادي» تاني
+_BTN_DEFAULT = (f"QPushButton{{background:white;color:#0F172A;border:1px solid #CBD5E1;{_BTN_BASE}}}"
+                f"QPushButton:hover{{background:#F1F5F9;border-color:{PRIMARY};color:{PRIMARY};}}"
+                f"QPushButton:disabled{{background:#F8FAFC;color:#CBD5E1;border-color:#E2E8F0;}}")
 BTN_STYLES = {
     "primary": f"QPushButton{{background:{PRIMARY};color:white;border:none;{_BTN_BASE}}}"
                f"QPushButton:hover{{background:{PRIMARY_L};}}"
                f"QPushButton:disabled{{background:#C9B8BE;color:#F3EDEF;}}",
+    "blue":    f"QPushButton{{background:#2563EB;color:white;border:none;{_BTN_BASE}}}"
+               f"QPushButton:hover{{background:#1D4ED8;}}"
+               f"QPushButton:disabled{{background:#BFDBFE;color:#EFF6FF;}}",
     "green":   f"QPushButton{{background:{GREEN};color:white;border:none;{_BTN_BASE}}}"
                f"QPushButton:hover{{background:#047857;}}"
                f"QPushButton:disabled{{background:#A7D8C6;color:#EAFBF4;}}",
@@ -128,9 +136,16 @@ def btn(text, kind="", slot=None):
     b = QPushButton(text)
     if kind:
         b.setObjectName(kind)
-        if kind in BTN_STYLES:
-            b.setStyleSheet(BTN_STYLES[kind])   # لون inline — يظهر في كل مكان
+    # أي زرار له لون معروف ياخده، وأي زرار من غير لون ياخد الستايل الافتراضي الأنيق
+    b.setStyleSheet(BTN_STYLES.get(kind, _BTN_DEFAULT))   # inline — يظهر في كل مكان حتى لو QSS مش واصل
     if slot: b.clicked.connect(slot)
+    return b
+
+
+def style_button(b, kind=""):
+    """يطبّق شكل الأزرار الموحّد على أي زرار اتعمل QPushButton عادي (مش عن طريق btn)."""
+    if kind: b.setObjectName(kind)
+    b.setStyleSheet(BTN_STYLES.get(kind, _BTN_DEFAULT))
     return b
 
 

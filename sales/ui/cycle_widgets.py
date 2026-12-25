@@ -236,6 +236,7 @@ class _FilterDialog(QDialog):
         v = QVBoxLayout(self)
         hs = QHBoxLayout()
         b_asc = QPushButton("⬆ فرز تصاعدي"); b_desc = QPushButton("⬇ فرز تنازلي")
+        theme.style_button(b_asc); theme.style_button(b_desc)
         b_asc.clicked.connect(lambda: self._sort(False)); b_desc.clicked.connect(lambda: self._sort(True))
         hs.addWidget(b_asc); hs.addWidget(b_desc); v.addLayout(hs)
         self.search = QLineEdit(); self.search.setPlaceholderText("🔍 بحث…"); self.search.textChanged.connect(self._rebuild); v.addWidget(self.search)
