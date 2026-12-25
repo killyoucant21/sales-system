@@ -85,17 +85,18 @@ class PricesPage(QWidget):
         g = QGridLayout(); g.setHorizontalSpacing(10)
         self.kind = cw.combo(fv["kinds"], "كل الأنواع"); self.size = cw.combo(fv["sizes"], "كل المقاسات"); self.sort = cw.combo(fv["sortings"], "كل الفروز")
         self.color = cw.combo(fv.get("colors", []), "كل الألوان")
-        self.q = cw.search_box("بحث بالكود / الاسم / الكرتونة / سعر المتر…")
+        self.spec = cw.combo(fv.get("specs", []), "كل مواصفات التسعير")
+        self.q = cw.search_box("بحث بالكود / الاسم / المواصفات / الكرتونة / سعر المتر…")
         self.method = QComboBox()
         for k, t in cy.METHODS.items(): self.method.addItem(t, k)
         self.value = QDoubleSpinBox(); self.value.setRange(0, 1e7); self.value.setDecimals(2)
         lab = lambda t: (lambda x: (x.setStyleSheet("font-weight:600"), x)[1])(QLabel(t))
-        for c, (a, wd) in enumerate((("النوع", self.kind), ("المقاس", self.size), ("الفرز", self.sort), ("اللون", self.color), ("بحث", self.q),
-                                     ("طريقة التعديل", self.method), ("القيمة", self.value))):
+        for c, (a, wd) in enumerate((("النوع", self.kind), ("المقاس", self.size), ("الفرز", self.sort), ("اللون", self.color),
+                                     ("مواصفات التسعير", self.spec), ("بحث", self.q), ("طريقة التعديل", self.method), ("القيمة", self.value))):
             g.addWidget(lab(a), 0, c); g.addWidget(wd, 1, c)
-        g.setColumnStretch(4, 2); l.addLayout(g)
+        g.setColumnStretch(5, 2); l.addLayout(g)
         b = QHBoxLayout()
-        b.addWidget(theme.btn("🔍 اختيار أصناف (F2)", "", self.pick_items))
+        b.addWidget(theme.btn("🔍 اختيار من الكتالوج", "", self.pick_items))
         b.addWidget(theme.btn("الكل", "", self.clear_pick))
         b.addWidget(theme.btn("معاينة التعديل", "primary", self.do_preview))
         self.b_apply = theme.btn("حفظ واعتماد الأسعار", "green", self.apply); self.b_apply.setEnabled(False); b.addWidget(self.b_apply)
@@ -106,7 +107,7 @@ class PricesPage(QWidget):
         self.t = cw.table(["الكود", "الصنف", "النوع", "المقاس", "الفرز", "السعر الحالي", "السعر الجديد", "الفرق"], (150, 260, 100, 90, 70, 110, 110)); l.addWidget(self.t, 1)
         self._picked_ids = None
         self.t.doubleClicked.connect(lambda *_: self.edit_price())     # تعديل السعر مباشرة من الجدول
-        for _w in (self.kind, self.size, self.sort, self.color): _w.currentIndexChanged.connect(self.show_items)
+        for _w in (self.kind, self.size, self.sort, self.color, self.spec): _w.currentIndexChanged.connect(self.show_items)
         self._t_timer = QTimer(self); self._t_timer.setSingleShot(True); self._t_timer.setInterval(300)
         self._t_timer.timeout.connect(self.show_items); self.q.textChanged.connect(lambda *_: self._t_timer.start())
         self.show_items()
@@ -121,7 +122,7 @@ class PricesPage(QWidget):
 
     def _filters(self):
         return dict(kind=self.kind.currentData(), size=self.size.currentData(), sorting=self.sort.currentData(),
-                    color=self.color.currentData(), q=self.q.text())
+                    color=self.color.currentData(), spec=self.spec.currentData(), q=self.q.text())
 
     def show_items(self, *_):
         """عرض حي لأصناف الفلتر بأسعارها الحالية (قبل المعاينة)."""

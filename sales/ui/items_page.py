@@ -181,6 +181,22 @@ class _ViewHeader(QHeaderView):
         super().mousePressEvent(e)
 
 
+def open_items_picker(page):
+    """F2 على دليل الأصناف: نافذة اختيار بكل الأصناف الظاهرة؛ المختار بيتعلّم في الموديل."""
+    from .cycle_widgets import TablePicker
+    m = page.model; proxy = page.proxy
+    rows = []
+    for r in range(proxy.rowCount()):
+        src = proxy.mapToSource(proxy.index(r, 0)).row(); row = m.rows[src]
+        disp = " | ".join(str(x) for x in (row[1], row[2], row[3], row[4], row[5]) if x)   # كود/اسم/مقاس/نوع/فرز
+        rows.append((row[0], disp, row[0] in m.checked))
+    if not rows: return
+    dlg = TablePicker(page.window(), "بحث واختيار أصناف", rows)
+    if dlg.exec():
+        m.checked = set(dlg.chosen); m._all_checked = False
+        m.layoutChanged.emit(); m.headerDataChanged.emit(Qt.Horizontal, 0, 0)
+
+
 def _view_toggle_all(proxy):
     m = proxy.sourceModel(); m._all_checked = not getattr(m, "_all_checked", False)
     if m._all_checked:

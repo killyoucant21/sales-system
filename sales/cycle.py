@@ -570,16 +570,18 @@ def item_stats():
 def item_filter_values():
     with db.session() as s:
         col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
-        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting), colors=col(Item.color))
+        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting), colors=col(Item.color),
+                    specs=col(Item.pricing_spec))
 
 
-def _item_query(kind="", size="", sorting="", q="", color="", active_only=True):
+def _item_query(kind="", size="", sorting="", q="", color="", spec="", active_only=True):
     st = select(Item)
     if active_only: st = st.where(Item.active == True)  # noqa
     if kind: st = st.where(Item.kind == kind)
     if size: st = st.where(Item.size == size)
     if sorting: st = st.where(Item.sorting == sorting)
     if color: st = st.where(Item.color == color)
+    if spec: st = st.where(Item.pricing_spec == spec)
     if q:
         like = f"%{q.strip()}%"
         # بحث بالكود/الاسم/GS1/اللون/مواصفات التسعير + سعر المتر لو كتبت رقم
@@ -607,10 +609,10 @@ def new_price(old, method, value):
     raise ValueError("طريقة التعديل مش معروفة")
 
 
-def pricing_rows(kind="", size="", sorting="", q="", color="", limit=None):
+def pricing_rows(kind="", size="", sorting="", q="", color="", spec="", limit=None):
     """أصناف الفلتر بأسعارها الحالية (للعرض الحي في صفحة تعديل الأسعار قبل المعاينة)."""
     with db.session() as s:
-        st = _item_query(kind, size, sorting, q, color).order_by(Item.code)
+        st = _item_query(kind, size, sorting, q, color, spec).order_by(Item.code)
         items = s.scalars(st.limit(limit) if limit else st).all()
         return [dict(id=i.id, code=i.code, name=i.name, kind=i.kind, size=i.size, sorting=i.sorting,
                      pricing_spec=i.pricing_spec, old=r2(i.price), new=r2(i.price), diff=0.0) for i in items]
@@ -630,11 +632,11 @@ def set_item_price(item_id, new_price, user_name=""):
         it.price = np; s.commit(); return True
 
 
-def price_preview(method, value, kind="", size="", sorting="", q="", color="", limit=None):
+def price_preview(method, value, kind="", size="", sorting="", q="", color="", spec="", limit=None):
     if method not in METHODS: raise ValueError("اختار طريقة التعديل")
     if _f(value) <= 0 and method != "set": raise ValueError("اكتب قيمة التعديل")
     with db.session() as s:
-        st = _item_query(kind, size, sorting, q, color).order_by(Item.code)
+        st = _item_query(kind, size, sorting, q, color, spec).order_by(Item.code)
         items = s.scalars(st.limit(limit) if limit else st).all()
     return [dict(id=i.id, code=i.code, name=i.name, kind=i.kind, size=i.size, sorting=i.sorting, old=r2(i.price),
                  new=new_price(i.price or 0, method, value)) for i in items]

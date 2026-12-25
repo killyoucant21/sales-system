@@ -659,8 +659,20 @@ class MainWindow(QMainWindow):
             if w and hasattr(w, "new"): w.new()
 
     def _focus_search(self):
-        """F2: بيركّز على خانة البحث في الصفحة المفتوحة مهما كان اسمها."""
+        """F2: بيفتح نافذة اختيار كاملة (بحث + تشيك بوكس + Enter) لسجلات الصفحة المفتوحة."""
         w = self.stack.currentWidget()
+        # دليل الأصناف (view بموديل)
+        if hasattr(w, "model") and hasattr(w, "proxy") and hasattr(w, "table"):
+            try:
+                from .items_page import open_items_picker; open_items_picker(w); return
+            except Exception: pass
+        # صفحات cw.table
+        t = getattr(w, "t", None)
+        if t is not None and hasattr(t, "_orig_headers") and hasattr(t, "rowCount"):
+            try:
+                from .cycle_widgets import open_table_picker; open_table_picker(t); return
+            except Exception: pass
+        # غير كده: وقّف على خانة البحث
         for attr in ("q", "item", "search", "lq"):
             s = getattr(w, attr, None)
             if s is not None and hasattr(s, "setFocus"):

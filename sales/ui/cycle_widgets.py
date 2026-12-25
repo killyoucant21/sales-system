@@ -126,6 +126,77 @@ def _header_click(t, col):
     _header_filter_menu(t, col)                    # كل الأعمدة (بما فيها الأول) = فلتر؛ التحديد في مربع الهيدر
 
 
+class TablePicker(QDialog):
+    """نافذة بحث واختيار عامة (F2): بتعرض كل سجلات الصفحة + بحث في كل الحقول + تشيك بوكس + تحديد الكل + Enter.
+    rows: [(id, نص_العرض, متحدد؟)]. بعد الموافقة: self.chosen = set الأرقام المختارة."""
+    CAP = 1500
+    def __init__(self, parent, title, rows):
+        super().__init__(parent); self.setWindowTitle(title); self.setLayoutDirection(Qt.RightToLeft)
+        self.resize(680, 580); self._rows = [(i, d or "") for i, d, _c in rows]
+        self.chosen = {i for i, _d, c in rows if c}
+        v = QVBoxLayout(self)
+        self.q = QLineEdit(); self.q.setPlaceholderText("🔍 ابحث بأي حاجة…"); self.q.textChanged.connect(self._rebuild); v.addWidget(self.q)
+        self.all = QCheckBox("(تحديد الكل)"); self.all.setTristate(True); self.all.clicked.connect(self._toggle_all); v.addWidget(self.all)
+        self.note = QLabel(""); self.note.setStyleSheet("color:#B45309;font-size:9pt;background:transparent"); v.addWidget(self.note)
+        self.lst = QListWidget(); self.lst.itemChanged.connect(self._on_item); v.addWidget(self.lst, 1)
+        v.addWidget(theme.hint("علّم اللي عايزه بالمربعات (أو تحديد الكل) ودوس «موافق» أو Enter — هيتحدّدوا في الصفحة."))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("موافق"); bb.button(QDialogButtonBox.Cancel).setText("إلغاء")
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb)
+        self.q.returnPressed.connect(self.accept); self._rebuild(); self.q.setFocus()
+
+    def _visible(self):
+        txt = self.q.text().strip()
+        return [(i, d) for i, d in self._rows if not txt or txt in d]
+
+    def _rebuild(self, *_):
+        vis = self._visible(); shown = vis[:self.CAP]
+        self.lst.blockSignals(True); self.lst.clear()
+        for i, d in shown:
+            it = QListWidgetItem(d); it.setData(Qt.UserRole, i); it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if i in self.chosen else Qt.Unchecked); self.lst.addItem(it)
+        self.lst.blockSignals(False)
+        more = len(vis) - len(shown)
+        self.note.setText(f"بيعرض {len(shown):,} من {len(self._rows):,} — اكتب للبحث ({more:,} مخفية)" if more > 0 else "")
+        self._sync_all()
+
+    def _on_item(self, it):
+        i = it.data(Qt.UserRole)
+        if it.checkState() == Qt.Checked: self.chosen.add(i)
+        else: self.chosen.discard(i)
+        self._sync_all()
+
+    def _toggle_all(self):
+        state = self.all.checkState() != Qt.Unchecked
+        for i, _d in self._visible():
+            if state: self.chosen.add(i)
+            else: self.chosen.discard(i)
+        self._rebuild()
+
+    def _sync_all(self, *_):
+        vis = self._visible(); n = len(vis); c = sum(1 for i, _d in vis if i in self.chosen)
+        self.all.blockSignals(True)
+        self.all.setCheckState(Qt.Checked if (n and c == n) else (Qt.Unchecked if c == 0 else Qt.PartiallyChecked))
+        self.all.blockSignals(False)
+
+
+def open_table_picker(t):
+    """F2 على جدول cw.table: نافذة اختيار بكل الصفوف؛ المختار بيتعلّم في الجدول."""
+    act = getattr(t, "_act_col", -1); rows = []
+    for r in range(t.rowCount()):
+        it0 = t.item(r, 0)
+        if not it0: continue
+        parts = [t.item(r, c).text() for c in range(t.columnCount()) if c != act and t.item(r, c) and t.item(r, c).text()]
+        rows.append((it0.data(Qt.UserRole), " | ".join(parts), it0.checkState() == Qt.Checked))
+    if not rows: return
+    dlg = TablePicker(t.window(), "بحث واختيار", rows)
+    if dlg.exec():
+        for r in range(t.rowCount()):
+            it0 = t.item(r, 0)
+            if it0: it0.setCheckState(Qt.Checked if it0.data(Qt.UserRole) in dlg.chosen else Qt.Unchecked)
+        t._all_checked = False; _decorate_headers(t)
+
+
 class PickFromList(QDialog):
     """نافذة اختيار من قائمة (بحث + دبل كليك/Enter) — بترجّع picked = data. للعميل/الوكيل وغيره."""
     def __init__(self, parent, title, items, placeholder="ابحث بالاسم…"):
