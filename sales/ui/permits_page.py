@@ -96,8 +96,8 @@ class PermitEditor(QDialog):
         self.scan.setMinimumWidth(340); self.scan.setMinimumHeight(40); self.scan.returnPressed.connect(self.scan_add); ih.addWidget(self.scan); il.addLayout(ih)
         bar = QHBoxLayout()
         self.b_add = theme.btn("+ سطر", "", lambda: self.add_row()); self.b_find = theme.btn("بحث عن صنف (F2)", "", self.find_item)
-        self.b_del = theme.btn("حذف السطر", "danger", self.del_row)
-        for b in (self.b_add, self.b_find, self.b_del): bar.addWidget(b)
+        self.b_edit = theme.btn("✎ تعديل السطر", "", self.edit_row); self.b_del = theme.btn("حذف السطر", "danger", self.del_row)
+        for b in (self.b_add, self.b_find, self.b_edit, self.b_del): bar.addWidget(b)
         bar.addStretch(); bar.addWidget(theme.hint("اكتب عدد الكراتين والأمتار بتتحسب لوحدها (الكراتين × متر الكرتونة).")); il.addLayout(bar)
         self.t = QTableWidget(0, len(H)); self.t.setHorizontalHeaderLabels(H); self.t.setAlternatingRowColors(True)
         self.t.verticalHeader().setVisible(False); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.verticalHeader().setDefaultSectionSize(38)
@@ -212,7 +212,7 @@ class PermitEditor(QDialog):
 
     def set_readonly(self):
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        for w in (self.cust, self.add_cust, self.date, self.pay, self.stype, self.notes, self.scan, self.b_add, self.b_find, self.b_del, self.b_save, self.b_submit):
+        for w in (self.cust, self.add_cust, self.date, self.pay, self.stype, self.notes, self.scan, self.b_add, self.b_find, self.b_edit, self.b_del, self.b_save, self.b_submit):
             w.setEnabled(False)
         self.b_save.hide(); self.b_submit.hide()
 
@@ -231,6 +231,12 @@ class PermitEditor(QDialog):
         self.t.item(r, 0).setText(str(r + 1)); self.rows.append(dict(item_id=None, mpb=0)); self._busy = False
         if not blocked: self.t.setCurrentCell(r, C_CODE)
         return r
+
+    def edit_row(self):
+        r = self.t.currentRow()
+        if r < 0: theme.info(self, "اختار السطر اللي عايز تعدّله الأول"); return
+        d = ItemPicker(self, "", export=self.export)
+        if d.exec() and d.picked: self.fill_item(r, d.picked)   # يستبدل صنف السطر الحالي
 
     def del_row(self):
         r = self.t.currentRow()
@@ -260,9 +266,13 @@ class PermitEditor(QDialog):
         if r == self.t.rowCount() - 1: self.add_row(blocked=True)
 
     def find_item(self, text=""):
-        r = max(self.t.currentRow(), 0)
-        d = ItemPicker(self, text if isinstance(text, str) else "")
-        if d.exec() and d.picked: self.fill_item(r, d.picked)
+        d = ItemPicker(self, text if isinstance(text, str) else "", export=self.export)
+        if not d.exec(): return
+        ids = d.picked_ids or ([d.picked] if d.picked else [])
+        for iid in ids:                               # ينزّل كل الأصناف المحدّدة في أسطر فاضية
+            r = next((i for i in range(self.t.rowCount()) if not self.t.item(i, C_CODE).text().strip()), None)
+            if r is None: r = self.add_row()
+            self.fill_item(r, iid)
 
     def scan_add(self):
         text = self.scan.text().strip()
@@ -273,7 +283,7 @@ class PermitEditor(QDialog):
         if r is None: r = self.add_row()
         if found: self.fill_item(r, found)
         else:
-            d = ItemPicker(self, text)
+            d = ItemPicker(self, text, export=self.export)
             if d.exec() and d.picked: self.fill_item(r, d.picked)
         self.scan.clear(); self.scan.setFocus()
 
@@ -287,7 +297,7 @@ class PermitEditor(QDialog):
             def later():
                 if found: self.fill_item(r, found)
                 else:
-                    d = ItemPicker(self, code)
+                    d = ItemPicker(self, code, export=self.export)
                     if d.exec() and d.picked: self.fill_item(r, d.picked)
                     else: self.put(r, C_CODE, "")
             QTimer.singleShot(0, later); return

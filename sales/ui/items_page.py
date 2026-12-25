@@ -418,22 +418,51 @@ class ItemsPage(QWidget):
             "الحالة: نشط أو معطل."), choices={"الحالة": ["نشط", "معطل"], "الفرز": ["أول", "ثاني", "تجاري", "رابع"]})
 
 class ItemPicker(QDialog):
-    """نافذة بحث عن صنف (تتفتح من الفاتورة). بترجّع item_id"""
-    def __init__(self, parent=None, text=""):
-        super().__init__(parent); self.setWindowTitle("اختار صنف"); self.resize(900, 560); self.picked = None
+    """نافذة بحث عن صنف (تتفتح من الفاتورة). تعدد اختيار: علّم كذا صنف بالتشيك بوكس + Enter → بترجّع picked_ids.
+    وبترجّع picked (أول واحد) للتوافق مع الكود القديم. المحلي بيعرض كل الفرزات؛ التصدير أول وتاني بس + زرار لإظهار التجاري/الرابع."""
+    def __init__(self, parent=None, text="", export=False):
+        super().__init__(parent); self.setWindowTitle("اختار صنف (تقدر تعلّم كذا صنف)"); self.resize(960, 600)
+        self.picked = None; self.picked_ids = []; self.export = export
         v = QVBoxLayout(self)
         self.q = QLineEdit(text); self.q.setPlaceholderText("اكتب جزء من الكود أو الاسم أو اللون أو المقاس..."); v.addWidget(self.q)
         self.model = ItemsModel(load_items(True)); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
         for i, w in enumerate((150, 130, 120, 80, 70, 70, 100, 80, 80, 60)): self.table.setColumnWidth(i, w)
         self.q.textChanged.connect(self.proxy.setFilterFixedString); self.proxy.setFilterFixedString(text)
-        self.table.doubleClicked.connect(lambda *_: self.pick()); self.q.returnPressed.connect(self.pick)
-        v.addWidget(theme.hint("دوس مرتين على الصنف أو Enter لاختياره")); self.q.setFocus()
+        self.table.doubleClicked.connect(lambda *_: self.pick())
+        self.q.returnPressed.connect(self.pick)
+        # التصدير: أول وتاني بس افتراضيًا + زرار لإظهار التجاري/الرابع. المحلي: كل الفرزات
+        bar = QHBoxLayout()
+        self.show_all = QCheckBox("إظهار الفرز التجاري والرابع")
+        self.show_all.setChecked(not export)                       # المحلي = كل الفرزات، التصدير = أول/تاني بس
+        self.show_all.toggled.connect(self._apply_sort_filter)
+        if export: bar.addWidget(self.show_all)                    # الزرار يبان في التصدير بس
+        bar.addWidget(theme.hint("علّم الأصناف بالمربعات ودوس «إضافة المحدّدة» أو Enter — أو دوس مرتين على صنف واحد."))
+        bar.addStretch()
+        bar.addWidget(theme.btn("✓ إضافة المحدّدة (Enter)", "primary", self.pick))
+        bar.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(bar)
+        self._apply_sort_filter(); self.q.setFocus()
+
+    def _sort_col(self):
+        return next((i for i, (k, _) in enumerate(COLS) if k == "sorting"), 4)
+
+    def _apply_sort_filter(self, *_):
+        col = self._sort_col()
+        if self.show_all.isChecked():
+            self.proxy.set_col(col, None)
+        else:                                       # أول وتاني بس
+            from .. import services as sv
+            vals = {str(r[col + 1]) for r in self.model.rows if r[col + 1]}
+            allowed = {v for v in vals if sv.canon_sorting(v) in ("أول", "ثاني")}
+            self.proxy.set_col(col, allowed)
 
     def pick(self):
-        i = self.table.currentIndex()
-        if not i.isValid() and self.proxy.rowCount(): i = self.proxy.index(0, 0)
-        if i.isValid():
-            self.picked = self.model.rows[self.proxy.mapToSource(i).row()][0]; self.accept()
+        ids = list(self.model.checked_ids())          # المعلَّم بالتشيك بوكس الأول
+        if not ids:
+            i = self.table.currentIndex()
+            if not i.isValid() and self.proxy.rowCount(): i = self.proxy.index(0, 0)
+            if i.isValid(): ids = [self.model.rows[self.proxy.mapToSource(i).row()][0]]
+        if ids:
+            self.picked_ids = ids; self.picked = ids[0]; self.accept()
 
 
 class ItemsGs1Page(ItemsPage):

@@ -570,18 +570,27 @@ def item_stats():
 def item_filter_values():
     with db.session() as s:
         col = lambda c: [v for v in s.scalars(select(c).distinct().order_by(c)) if v]
-        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting))
+        return dict(kinds=col(Item.kind), sizes=col(Item.size), sortings=col(Item.sorting), colors=col(Item.color))
 
 
-def _item_query(kind="", size="", sorting="", q="", active_only=True):
+def _item_query(kind="", size="", sorting="", q="", color="", active_only=True):
     st = select(Item)
     if active_only: st = st.where(Item.active == True)  # noqa
     if kind: st = st.where(Item.kind == kind)
     if size: st = st.where(Item.size == size)
     if sorting: st = st.where(Item.sorting == sorting)
+    if color: st = st.where(Item.color == color)
     if q:
         like = f"%{q.strip()}%"
-        st = st.where(or_(Item.code.like(like), Item.name.like(like), Item.gs1.like(like)))
+        # بحث بالكود/الاسم/GS1/اللون/مواصفات التسعير + سعر المتر لو كتبت رقم
+        conds = [Item.code.like(like), Item.name.like(like), Item.gs1.like(like), Item.color.like(like), Item.pricing_spec.like(like)]
+        qq = q.strip().replace(",", "")
+        try:
+            pv = float(qq)
+            conds.append(Item.price == pv); conds.append(Item.meters_per_box == pv)   # بحث بسعر المتر أو متر الكرتونة
+        except ValueError:
+            pass
+        st = st.where(or_(*conds))
     return st
 
 
@@ -598,11 +607,11 @@ def new_price(old, method, value):
     raise ValueError("طريقة التعديل مش معروفة")
 
 
-def price_preview(method, value, kind="", size="", sorting="", q="", limit=None):
+def price_preview(method, value, kind="", size="", sorting="", q="", color="", limit=None):
     if method not in METHODS: raise ValueError("اختار طريقة التعديل")
     if _f(value) <= 0 and method != "set": raise ValueError("اكتب قيمة التعديل")
     with db.session() as s:
-        st = _item_query(kind, size, sorting, q).order_by(Item.code)
+        st = _item_query(kind, size, sorting, q, color).order_by(Item.code)
         items = s.scalars(st.limit(limit) if limit else st).all()
     return [dict(id=i.id, code=i.code, name=i.name, kind=i.kind, size=i.size, sorting=i.sorting, old=r2(i.price),
                  new=new_price(i.price or 0, method, value)) for i in items]
