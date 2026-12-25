@@ -231,6 +231,8 @@ class SettingsPage(QWidget):
         self.cashnext = QSpinBox(); self.cashnext.setRange(1, 99_999_999); self.cashnext.setValue(int(sv.get_setting("cashinv_next", "1") or 1)); f2.addRow("رقم فاتورة النقدي الجاية", self.cashnext)
         self.w["exinv_prefix"] = QLineEdit(sv.get_setting("exinv_prefix", "E-")); f2.addRow("بادئة التصدير (E-)", self.w["exinv_prefix"])
         self.exnext = QSpinBox(); self.exnext.setRange(1, 99_999_999); self.exnext.setValue(int(sv.get_setting("exinv_next", "1") or 1)); f2.addRow("رقم فاتورة التصدير الجاية", self.exnext)
+        self.w["pe_prefix"] = QLineEdit(sv.get_setting("pe_prefix", "Pe-")); f2.addRow("بادئة التصريح (Pe-)", self.w["pe_prefix"])
+        self.penext = QSpinBox(); self.penext.setRange(1, 99_999_999); self.penext.setValue(int(sv.get_setting("pe_next", "1") or 1)); f2.addRow("رقم التصريح الجاي (محلي/تصدير/نقدي)", self.penext)
         self.vat = QSpinBox(); self.vat.setRange(0, 30); self.vat.setValue(int(float(sv.get_setting("vat_rate", "14")))); self.vat.setSuffix(" %"); f2.addRow("ضريبة القيمة المضافة (على الكل)", self.vat)
         self.idle = QSpinBox(); self.idle.setRange(0, 240); self.idle.setValue(int(sv.get_setting("idle_logout_min", "15") or 15)); self.idle.setSuffix(" دقيقة")
         self.idle.setSpecialValueText("مقفول"); f2.addRow("خروج أوتوماتيك لو الجهاز ساب من غير شغل", self.idle)
@@ -355,6 +357,7 @@ class SettingsPage(QWidget):
     def save(self):
         vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value()
         vals["exinv_next"] = self.exnext.value(); vals["cashinv_next"] = self.cashnext.value()
+        vals["pe_next"] = self.penext.value()
         vals["idle_logout_min"] = str(self.idle.value())
         sv.set_settings(vals); theme.info(self, "اتحفظت الإعدادات")
 
