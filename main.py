@@ -83,7 +83,7 @@ def main():
         w = AgentWindow(); w.show()
         if "--minimized" in sys.argv: QTimer.singleShot(1500, w.hide)
         return app.exec()
-    from sales import services; services.seed_customers_if_empty(); services.seed_items_if_empty(); services.seed_export_agents_if_empty(); services.normalize_sortings(); __import__('sales.export_sales', fromlist=['x']).seed_price_rules_if_empty()
+    from sales import services; services.seed_customers_if_empty(); services.sync_items_catalog(); services.seed_export_agents_if_empty(); services.normalize_sortings(); __import__('sales.export_sales', fromlist=['x']).seed_price_rules_if_empty()
     from sales import audit; audit.install()
     holder = {}
 

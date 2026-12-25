@@ -461,6 +461,24 @@ def seed_items_if_empty():
     return import_items(p)["new"]
 
 
+def sync_items_catalog():
+    """بيزامن كتالوج الأصناف المرفق (assets/items_seed.xlsx) مع قاعدة البيانات:
+    بيقارن بالكود → بيحدّث القديم وبيضيف الجديد (مواصفات التسعير وكله) من غير ما يمسح بياناتك
+    (السعر مابيتمسحش لو الملف فاضي). بيشتغل مرة واحدة لكل نسخة كتالوج (مش كل تشغيل) عشان السرعة."""
+    import os, hashlib
+    p = db.resource("assets", "items_seed.xlsx")
+    if not os.path.exists(p): return 0
+    try:
+        sig = hashlib.md5(open(p, "rb").read()).hexdigest()
+    except Exception:
+        return 0
+    if get_setting("items_catalog_sig", "") == sig:
+        return 0                               # نفس الكتالوج اتزامن قبل كده — مفيش داعي
+    res = import_items(p)
+    set_settings({"items_catalog_sig": sig})
+    return res["new"] + res["updated"]
+
+
 def seed_export_agents_if_empty():
     """أول تشغيل: يضيف وكلاء التصدير الجاهزين (assets/export_agents_seed.tsv) لو مفيش وكلاء تصدير"""
     import os, csv
