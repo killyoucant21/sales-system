@@ -6,6 +6,20 @@ from .. import db, services as sv
 from ..models import Item
 from . import theme, table_tools as tt
 
+# ألوان الشارات: (خلفية فاتحة، لون الخط) — للنوع والفرز، زي شكل الويب
+_KIND_BADGE = {"ديكور": ("#EDE9FE", "#6D28D9"), "أرضيات": ("#DBEAFE", "#1D4ED8"), "حوائط": ("#FFEDD5", "#C2410C")}
+_SORT_BADGE = {"أول": ("#DBEAFE", "#1D4ED8"), "ثاني": ("#FFEDD5", "#C2410C"), "تجاري": ("#DCFCE7", "#166534"),
+               "تالت": ("#FEF9C3", "#A16207"), "ثالث": ("#FEF9C3", "#A16207"), "رابع": ("#FEE2E2", "#B91C1C")}
+
+
+def _badge_color(key, val):
+    table = _KIND_BADGE if key == "kind" else _SORT_BADGE
+    if val in table: return table[val]
+    for k, pair in table.items():            # مطابقة جزئية (مثلاً «فرز تجاري»)
+        if k in val: return pair
+    return None
+
+
 COLS = [("code", "الكود"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"), ("sorting", "الفرز"),
         ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("price_usd", "تصدير $"),
         ("gs1", "GS1"), ("active", "الحالة")]
@@ -102,6 +116,15 @@ class ItemsModel(QAbstractTableModel):
         if role == Qt.TextAlignmentRole and key in ("price", "price_usd", "meters_per_box", "code", "gs1"): return int(Qt.AlignVCenter | Qt.AlignCenter)
         if role == Qt.ForegroundRole and key == "active" and not v:
             from PySide6.QtGui import QColor; return QColor(theme.RED)
+        # شارات ملوّنة للنوع والفرز (زي شكل الويب)
+        if key in ("kind", "sorting") and v:
+            pair = _badge_color(key, str(v))
+            if pair:
+                from PySide6.QtGui import QColor, QBrush, QFont
+                if role == Qt.BackgroundRole: return QBrush(QColor(pair[0]))
+                if role == Qt.ForegroundRole: return QColor(pair[1])
+                if role == Qt.FontRole: f = QFont(); f.setBold(True); return f
+            if role == Qt.TextAlignmentRole: return int(Qt.AlignVCenter | Qt.AlignCenter)
 
 
 class ColFilterProxy(QSortFilterProxyModel):

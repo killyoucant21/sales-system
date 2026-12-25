@@ -1163,3 +1163,26 @@ def apply_gs1_to_invoices(invoice_ids, mapping: dict) -> int:
         s.commit()
     set_items_gs1(mapping)
     return n
+
+
+def delete_customers(ids):
+    """بيحذف العملاء المحددين. اللي عليهم حركات (تصاريح/فواتير) مابيتحذفوش — بيتعملوا «غير نشط».
+    بيرجّع (عدد المحذوف، عدد المعطّل)."""
+    from sqlalchemy.exc import IntegrityError
+    deleted = skipped = 0
+    with db.session() as s:
+        for cid in ids:
+            c = s.get(Customer, cid)
+            if not c:
+                continue
+            try:
+                with s.begin_nested():
+                    s.delete(c); s.flush()
+                deleted += 1
+            except IntegrityError:
+                c = s.get(Customer, cid)
+                if c:
+                    c.active = False
+                skipped += 1
+        s.commit()
+    return deleted, skipped

@@ -658,6 +658,14 @@ class MainWindow(QMainWindow):
             if w and hasattr(w, "new"): w.new()
 
     def go(self, name, search=None, alias=None):
+        if getattr(self, "_navigating", False): return     # منع إعادة الدخول لو دوست بسرعة (كان بيهنّج)
+        self._navigating = True
+        try:
+            self._go(name, search, alias)
+        finally:
+            self._navigating = False
+
+    def _go(self, name, search=None, alias=None):
         w = self.pages.get(name)
         if not w: return
         b = self.buttons.get(alias or name)

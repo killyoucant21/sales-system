@@ -526,6 +526,8 @@ class ApprovalPage(QWidget):
     def inspect(self):
         pid = cw.current_id(self.t)
         if pid: PermitEditor(self.user, pid, self, self.CHANNEL, readonly=True).exec()
+        elif self.t.rowCount() == 0: theme.info(self, "مفيش تصاريح معروضة دلوقتي — غيّر الفلتر/التاريخ أو اعمل تصريح جديد الأول.")
+        else: theme.info(self, "اختار تصريح من القائمة الأول (أو استخدم زر 👁 جنب الصف).")
 
     def _approve(self, ids):
         if not ids: theme.info(self, "اختار تصريح أو أكتر"); return

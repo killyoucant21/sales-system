@@ -190,6 +190,8 @@ class WarehousePage(QWidget):
         from .permits_page import PermitEditor
         pid = cw.current_id(self.t1)
         if pid: PermitEditor(self.user, pid, self, self.CHANNEL, readonly=True).exec()
+        elif self.t1.rowCount() == 0: theme.info(self, "مفيش تصاريح معتمدة للصرف دلوقتي.")
+        else: theme.info(self, "اختار تصريح من القائمة الأول (أو استخدم زر 👁 جنب الصف).")
 
     def inspect(self):
         did = cw.current_id(self.t2)

@@ -69,38 +69,64 @@ class CustomersPage(QWidget):
             bar.addWidget(theme.btn("＋ إضافة عميل / وكيل", "", self.new)); bar.addWidget(theme.btn("✎ تعديل", "", self.edit))
             bar.addWidget(theme.btn("⚡ حد ائتمان جماعي", "", self.bulk_credit))
         v.addLayout(bar)
-        self.t = QTableWidget(0, 9); self.t.setHorizontalHeaderLabels(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "إجراءات"])
-        self.t.verticalHeader().setDefaultSectionSize(36)
-        self.t.setAlternatingRowColors(True); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
-        for i, w in enumerate((260, 140, 110, 80, 90, 260, 100)): self.t.setColumnWidth(i, w)
+        self.k = cw.Kpis(4); v.addWidget(self.k)                 # عدّاد: إجمالي/نشطين/موقوفين/المعروض
+        self.t = cw.table(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "إجراءات"],
+                          (240, 140, 120, 90, 100, 240, 110, 100))
         tt.bar_buttons(bar, self, self.t, "العملاء", self.imp, self.can_edit)
         if self.can_edit: bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
-        v.addWidget(self.t); self.q.textChanged.connect(self.reload); self.only.toggled.connect(self.reload)
-        self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload()
+        v.addWidget(self.t, 1); self.q.textChanged.connect(self.reload); self.only.toggled.connect(self.reload)
+        self.t.doubleClicked.connect(lambda *_: self.edit()); self._pw_ok = False; self.reload()
 
     def reload(self, *_):
         q = self.q.text().strip()
         with db.session() as s:
-            sel = select(Customer).where(Customer.kind != "export").order_by(Customer.name)
+            base = select(Customer).where(Customer.kind != "export")
+            sel = base.order_by(Customer.name)
             if self.only.isChecked(): sel = sel.where(Customer.active == True)  # noqa
             if q: sel = sel.where((Customer.name.contains(q)) | (Customer.tax_id.contains(q)) | (Customer.governorate.contains(q)) | (Customer.nickname.contains(q)) | (Customer.old_code == q))
-            rows = list(s.scalars(sel.limit(2000)))
-        self.t.setRowCount(len(rows))
-        for r, c in enumerate(rows):
-            for i, v in enumerate((c.name, c.nickname, c.tax_id, TYPES.get(c.receiver_type, ""), c.governorate, c.address, c.phone, c.old_code)):
-                it = QTableWidgetItem(v or ""); self.t.setItem(r, i, it)
-            it0 = self.t.item(r, 0); it0.setData(Qt.UserRole, c.id)
-            it0.setFlags(it0.flags() | Qt.ItemIsUserCheckable); it0.setCheckState(Qt.Unchecked)   # تشيك بوكس لتعليم العملاء
-        cw.add_actions(self.t, [c.id for c in rows], lambda cid: [("edit", cw.on_row(self.t, cid, self.edit) if self.can_edit else None)])
+            objs = list(s.scalars(sel.limit(2000)))
+            total = s.query(Customer).filter(Customer.kind != "export").count()
+            active = s.query(Customer).filter(Customer.kind != "export", Customer.active == True).count()  # noqa
+            rows = [dict(id=c.id, name=c.name, nickname=c.nickname, tax_id=c.tax_id, rtype=TYPES.get(c.receiver_type, ""),
+                         gov=c.governorate, address=c.address, phone=c.phone, old_code=c.old_code) for c in objs]
+        cw.fill(self.t, rows, [("name", "r"), ("nickname", "r"), ("tax_id", ""), ("rtype", ""), ("gov", ""), ("address", "r"), ("phone", ""), ("old_code", "")])
+        cw.add_actions(self.t, rows, lambda r: [("view", (lambda cid=r["id"]: self._preview(cid))),
+                                                ("edit", cw.on_row(self.t, r["id"], self.edit)) if self.can_edit else ("edit", None),
+                                                ("delete", (lambda cid=r["id"]: self._delete(cid))) if self.can_edit else ("delete", None)])
         from . import cf_widgets as _cfw
-        _cfw.fill_grid(self.t, "customer", Customer, [c.id for c in rows], 9, has_actions=True)
+        _cfw.fill_grid(self.t, "customer", Customer, [r["id"] for r in rows], 9, has_actions=True)
+        self.k.set([("إجمالي الوكلاء", total, "#0F172A"), ("وكلاء نشطين", active, theme.GREEN),
+                    ("موقوفين", total - active, theme.RED), ("المعروض الآن", len(rows), "#1D4ED8")])
+
+    def _check_pw(self):
+        if self._pw_ok: return True
+        from .items_page import ask_password
+        if ask_password(self, self.user, "تأكيد كلمة السر للتعديل/الحذف"):
+            self._pw_ok = True; return True
+        return False
+
+    def _preview(self, cid):
+        with db.session() as s:
+            c = s.get(Customer, cid)
+            if not c: return
+            txt = (f"الاسم: {c.name}\nاسم الشهرة: {c.nickname or '—'}\nالرقم الضريبي: {c.tax_id or '—'}\n"
+                   f"النوع: {TYPES.get(c.receiver_type, '—')}\nالمحافظة: {c.governorate or '—'}\nالعنوان: {c.address or '—'}\n"
+                   f"التليفون: {c.phone or '—'}\nالكود القديم: {c.old_code or '—'}\nحد الائتمان: {c.credit_limit or 0:,.2f} ج.م")
+        theme.info(self, txt, "معاينة العميل / الوكيل")
+
+    def _delete(self, cid):
+        if not self.can_edit: return
+        if not self._check_pw(): return
+        if not theme.ask(self, "متأكد إنك عايز تمسح العميل ده؟\n(لو عليه حركات هيتعمل «غير نشط» بدل الحذف)"): return
+        d, sk = sv.delete_customers([cid])
+        theme.info(self, (f"اتمسح {d} عميل" if d else "") + (f" — و{sk} اتعمل غير نشط (عليه حركات)" if sk else ""), "تم"); self.reload()
 
     def new(self):
         if CustomerDialog(self).exec(): self.reload()
 
     def edit(self):
         if not self.can_edit: return
+        if not self._check_pw(): return
         cid = None
         for r in range(self.t.rowCount()):                     # الصنف المعلَّم بالتشيك بوكس الأول
             if self.t.item(r, 0) and self.t.item(r, 0).checkState() == Qt.Checked:

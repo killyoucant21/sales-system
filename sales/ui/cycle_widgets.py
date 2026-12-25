@@ -287,9 +287,16 @@ class DateRange(QWidget):
         h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
         today = QDate.currentDate()
         self.d1 = QDateEdit(today.addDays(-days_back)); self.d2 = QDateEdit(today)
-        for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd")
+        date_qss = ("QDateEdit{background:white;border:1px solid #CBD5E1;border-radius:8px;padding:5px 10px;color:#0F172A;min-width:118px;}"
+                    "QDateEdit:focus{border:1px solid #0D9488;}"
+                    "QDateEdit::drop-down{subcontrol-position:left center;border:none;width:24px;}"
+                    "QDateEdit:disabled{background:#F1F5F9;color:#94A3B8;}")
+        for d in (self.d1, self.d2):
+            d.setCalendarPopup(True); d.setDisplayFormat("dd / MM / yyyy"); d.setStyleSheet(date_qss)
         self.all = QCheckBox("كل التواريخ"); self.all.setChecked(all_dates)
-        h.addWidget(QLabel("من")); h.addWidget(self.d1); h.addWidget(QLabel("إلى")); h.addWidget(self.d2); h.addWidget(self.all)
+        lab_qss = "color:#334155;font-weight:600;background:transparent;padding:0 2px;"
+        l1 = QLabel("من"); l1.setStyleSheet(lab_qss); l2 = QLabel("إلى"); l2.setStyleSheet(lab_qss)
+        h.addWidget(l1); h.addWidget(self.d1); h.addWidget(l2); h.addWidget(self.d2); h.addWidget(self.all)
         # أزرار التنقل السريع بين الأيام
         for txt, tip, fn in (("◀ السابق", "اللي قبله بنفس المدة", lambda: self.shift(-1)), ("أول أمس", "", lambda: self.day(-2)),
                              ("أمس", "", lambda: self.day(-1)), ("التالي ▶", "اللي بعده بنفس المدة", lambda: self.shift(1))):
@@ -329,7 +336,7 @@ class DateRange(QWidget):
 
 
 ACTION_STYLE = {"view": ("eye", "#0284C7", "معاينة"), "edit": ("edit", "#D97706", "تعديل"), "print": ("print", "#475569", "طباعة"),
-                "box": ("box", "#0F766E", "طباعة بيان التعبئة (Packing List)")}
+                "delete": ("trash", "#DC2626", "حذف"), "box": ("box", "#0F766E", "طباعة بيان التعبئة (Packing List)")}
 
 
 def action_buttons(actions):
