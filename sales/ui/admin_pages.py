@@ -351,7 +351,7 @@ class AuditPage(QWidget):
                               "باسم الموظف والجهاز. للعرض بس، ومحدش يقدر يمسحه.", [theme.btn("تحديث", "", self.reload)], "#334155"))
         if not user.is_admin:
             v.addWidget(theme.hint("السجل ده للأدمن بس.")); return
-        b = QHBoxLayout(); self.q = cw.search_box("بحث باسم الموظف / العملية / الرقم…", self.reload); b.addWidget(self.q, 1)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث باسم الموظف أو الـ IP…", self.reload); b.addWidget(self.q, 1)
         self.dr = cw.DateRange(0, all_dates=False, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
         b2 = QHBoxLayout(); self.sum = theme.hint(""); b2.addWidget(self.sum); b2.addStretch()
         self.t = cw.table(["الوقت", "الموظف", "العملية", "على", "التفاصيل", "النتيجة", "الجهاز", "IP"], (140, 120, 200, 180, 380, 70, 130, 110), multi=False)

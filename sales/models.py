@@ -34,6 +34,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(120), default="")          # الإيميل (للملف الشخصي)
     job_title: Mapped[str] = mapped_column(String(120), default="")      # المسمى الوظيفي
     inv_scope: Mapped[str] = mapped_column(String(10), default="both")   # صلاحية الفواتير: local / export / both
+    photo: Mapped[str] = mapped_column(Text, default="")                 # صورة الملف الشخصي (Base64 PNG)
 
 
 class Warehouse(Base):

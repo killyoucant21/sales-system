@@ -196,9 +196,14 @@ def _view_filter(t, proxy, col):
 
 
 class ItemDialog(QDialog):
-    def __init__(self, parent=None, item_id=None):
-        super().__init__(parent); self.item_id = item_id; self.setWindowTitle("صنف"); self.setMinimumWidth(460)
-        f = QFormLayout(self)
+    def __init__(self, parent=None, item_id=None, gs1_only=False):
+        super().__init__(parent); self.item_id = item_id; self.gs1_only = gs1_only
+        self.setWindowTitle("تعديل باركود GS1" if gs1_only else "صنف"); self.setMinimumWidth(480)
+        from PySide6.QtWidgets import QScrollArea, QWidget as _QW, QVBoxLayout as _QV
+        _inner = _QW(); f = QFormLayout(_inner)          # سكرول للحوار لو طويل (مايتقصّش)
+        _sc = QScrollArea(); _sc.setWidgetResizable(True); _sc.setWidget(_inner); _sc.setFrameShape(QScrollArea.NoFrame)
+        _out = _QV(self); _out.setContentsMargins(0, 0, 0, 0); _out.addWidget(_sc)
+        self.resize(520, 660); self.setMaximumHeight(780)
         self.w = {}
         for key, label in (("code", "الكود"), ("gs1", "باركود GS1"), ("name", "الاسم"), ("size", "المقاس"), ("category", "الفئة العامة"),
                            ("kind", "النوع (أرضيات/حوائط/ديكور)"), ("sorting", "الفرز (أول/ثاني/تجاري/رابع)"),
@@ -219,6 +224,14 @@ class ItemDialog(QDialog):
                     v = getattr(it, k); w.setValue(v) if isinstance(w, QDoubleSpinBox) else w.setText(v or "")
                 self.active.setChecked(it.active)
                 _cfw.load(self._cf, it)
+        if gs1_only:                      # صفحة GS1: الـ GS1 بس اللي يتعدّل، باقي الحقول مقفولة
+            for k, w in self.w.items():
+                if k != "gs1": w.setEnabled(False)
+            self.active.setEnabled(False)
+            for _l, _w in (self._cf or {}).items():
+                try: _w.setEnabled(False)
+                except Exception: pass
+            self.w["gs1"].setFocus()
 
     def save(self):
         code = self.w["code"].text().strip()
@@ -359,7 +372,7 @@ class ItemsPage(QWidget):
         if not getattr(self, "_edit_pw_ok", False):
             if not ask_password(self, self.user, "تعديل صنف — تأكيد بكلمة المرور"): return
             self._edit_pw_ok = True                         # نسأل مرة واحدة في الجلسة
-        if ItemDialog(self, iid).exec(): self.reload()
+        if ItemDialog(self, iid, gs1_only=self.GS1_MODE).exec(): self.reload()
 
     def delete_items(self):
         if not self.can_edit: return
