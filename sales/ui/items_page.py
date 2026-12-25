@@ -30,6 +30,12 @@ def ask_password(parent, user, title="تأكيد بكلمة المرور"):
     return True
 
 
+def gs1_missing(g):
+    """GS1 ناقص = فاضي أو رقم قصير مش حقيقي (أقل من 8 أرقام) — زي ما المستخدم بيكتب «1» مؤقتًا"""
+    g = (g or "").strip()
+    return not (g.isdigit() and len(g) >= 8)
+
+
 def load_items(active_only=False):
     with db.session() as s:
         q = select(Item.id, *[getattr(Item, c) for c, _ in COLS], Item.extra).order_by(Item.code)
@@ -169,7 +175,8 @@ class ItemDialog(QDialog):
         code = self.w["code"].text().strip()
         if not code: self.err.setText("الكود مطلوب"); return
         gs1 = self.w["gs1"].text().strip()
-        if gs1 and not (gs1.isdigit() and len(gs1) in (8, 12, 13, 14)): self.err.setText("باركود GS1 لازم أرقام (8/12/13/14 رقم)"); return
+        if gs1 and not gs1.isdigit(): self.err.setText("باركود GS1 لازم أرقام بس"); return
+        # بنسمح برقم قصير مؤقت (زي «1») — بيظهر في قايمة «من غير GS1» لحد ما يتكتب الكامل
         with db.session() as s:
             dup = s.scalar(select(Item).where(Item.code == code))
             if dup and dup.id != self.item_id: self.err.setText("الكود ده موجود"); return
@@ -229,7 +236,7 @@ class ItemsPage(QWidget):
 
     def reload(self, *_):
         rows = load_items(self.only.isChecked())
-        if self.no_gs1.isChecked(): rows = [r for r in rows if not (r[2] or "").strip()]
+        if self.no_gs1.isChecked(): rows = [r for r in rows if gs1_missing(r[10])]   # r[10] = GS1 (فاضي أو قصير = ناقص)
         self.model.beginResetModel(); self.model.rows = rows; self.model.endResetModel()
         self.count.setText(f"{len(self.model.rows):,} صنف")
         from .. import cycle as cy
@@ -269,14 +276,14 @@ class ItemsPage(QWidget):
         rows = self._sel_rows()
         if not rows: theme.info(self, "اختار صنف أو أكتر الأول"); return
         from PySide6.QtWidgets import QApplication
-        QApplication.clipboard().setText("\n".join((r[2] or "") for r in rows))
+        QApplication.clipboard().setText("\n".join((r[10] or "") for r in rows))
         theme.info(self, f"اتنسخ {len(rows)} كود GS1 — الصقه في أي مكان (Ctrl+V)", "نسخ")
 
     def edit_gs1(self):
-        rows = self._sel_rows() or [r for r in self.model.rows if not (r[2] or "").strip()][:300]
+        rows = self._sel_rows() or [r for r in self.model.rows if gs1_missing(r[10])][:300]
         if not rows: theme.info(self, "كل الأصناف ليها GS1 ✓ — اختار صنف لو عايز تعدّل كوده"); return
         from .gs1_dialog import Gs1Dialog
-        d = Gs1Dialog([(r[1], f"{r[3]} {r[4]} {r[6]}".strip(), r[2]) for r in rows], self, "تعديل / إضافة GS1")
+        d = Gs1Dialog([(r[1], f"{r[2]} {r[3]} {r[5]}".strip(), r[10]) for r in rows], self, "تعديل / إضافة GS1")
         if d.exec() and d.result:
             n = sv.set_items_gs1(d.result); self.reload(); theme.info(self, f"اتحفظ GS1 لـ {n} صنف", "تم")
 
@@ -285,8 +292,10 @@ class ItemsPage(QWidget):
 
     def edit(self):
         if not self.can_edit: return
-        iid = self._sel()
-        if iid is None: theme.info(self, "اختار صنف الأول (كليك على السطر) وبعدين «تعديل»"); return
+        ids = self.model.checked_ids()
+        iid = ids[0] if ids else self._sel()                 # الصنف المعلَّم بالتشيك بوكس الأول، وإلا الصف المختار
+        if iid is None: theme.info(self, "علّم الصنف بالمربع جنب الكود (أو اختر سطر) وبعدين «تعديل»"); return
+        if len(ids) > 1: theme.info(self, "التعديل لصنف واحد — هيتفتح أول صنف معلّم.")
         if not getattr(self, "_edit_pw_ok", False):
             if not ask_password(self, self.user, "تعديل صنف — تأكيد بكلمة المرور"): return
             self._edit_pw_ok = True                         # نسأل مرة واحدة في الجلسة

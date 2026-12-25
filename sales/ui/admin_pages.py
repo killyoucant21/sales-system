@@ -71,8 +71,12 @@ class WarehousesPage(QWidget):
 # ------------------------------------------------------------------ المستخدمين
 class UserDialog(QDialog):
     def __init__(self, parent=None, uid=None):
-        super().__init__(parent); self.uid = uid; self.setWindowTitle("مستخدم"); self.setMinimumWidth(420)
-        f = QFormLayout(self)
+        super().__init__(parent); self.uid = uid; self.setWindowTitle("مستخدم"); self.setMinimumWidth(460); self.resize(480, 680); self.setMaximumHeight(760)
+        from PySide6.QtWidgets import QScrollArea
+        _outer = QVBoxLayout(self); _outer.setContentsMargins(0, 0, 0, 0)
+        _sc = QScrollArea(); _sc.setWidgetResizable(True); _sc.setFrameShape(QScrollArea.NoFrame); _outer.addWidget(_sc)
+        _inner = QWidget(); _sc.setWidget(_inner)
+        f = QFormLayout(_inner)
         self.un = QLineEdit(); self.fn = QLineEdit(); self.pw = QLineEdit(); self.pw.setEchoMode(QLineEdit.Password)
         f.addRow("اسم المستخدم", self.un); f.addRow("الاسم", self.fn)
         f.addRow("الباسورد" + (" (سيبه فاضي لو مش هتغيره)" if uid else ""), self.pw)

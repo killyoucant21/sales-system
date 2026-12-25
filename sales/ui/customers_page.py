@@ -66,7 +66,7 @@ class CustomersPage(QWidget):
         bar = QHBoxLayout(); self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالاسم / اسم الشهرة / الرقم الضريبي / المحافظة / الكود القديم ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         if self.can_edit:
-            bar.addWidget(theme.btn("+ عميل جديد", "primary", self.new)); bar.addWidget(theme.btn("تعديل", "", self.edit))
+            bar.addWidget(theme.btn("＋ إضافة عميل / وكيل", "", self.new)); bar.addWidget(theme.btn("✎ تعديل", "", self.edit))
             bar.addWidget(theme.btn("⚡ حد ائتمان جماعي", "", self.bulk_credit))
         v.addLayout(bar)
         self.t = QTableWidget(0, 9); self.t.setHorizontalHeaderLabels(["الاسم", "اسم الشهرة", "الرقم الضريبي", "النوع", "المحافظة", "العنوان", "التليفون", "الكود القديم", "إجراءات"])
@@ -90,7 +90,8 @@ class CustomersPage(QWidget):
         for r, c in enumerate(rows):
             for i, v in enumerate((c.name, c.nickname, c.tax_id, TYPES.get(c.receiver_type, ""), c.governorate, c.address, c.phone, c.old_code)):
                 it = QTableWidgetItem(v or ""); self.t.setItem(r, i, it)
-            self.t.item(r, 0).setData(Qt.UserRole, c.id)
+            it0 = self.t.item(r, 0); it0.setData(Qt.UserRole, c.id)
+            it0.setFlags(it0.flags() | Qt.ItemIsUserCheckable); it0.setCheckState(Qt.Unchecked)   # تشيك بوكس لتعليم العملاء
         cw.add_actions(self.t, [c.id for c in rows], lambda cid: [("edit", cw.on_row(self.t, cid, self.edit) if self.can_edit else None)])
         from . import cf_widgets as _cfw
         _cfw.fill_grid(self.t, "customer", Customer, [c.id for c in rows], 9, has_actions=True)
@@ -99,9 +100,16 @@ class CustomersPage(QWidget):
         if CustomerDialog(self).exec(): self.reload()
 
     def edit(self):
-        r = self.t.currentRow()
-        if r < 0 or not self.can_edit: return
-        if CustomerDialog(self, self.t.item(r, 0).data(Qt.UserRole)).exec(): self.reload()
+        if not self.can_edit: return
+        cid = None
+        for r in range(self.t.rowCount()):                     # الصنف المعلَّم بالتشيك بوكس الأول
+            if self.t.item(r, 0) and self.t.item(r, 0).checkState() == Qt.Checked:
+                cid = self.t.item(r, 0).data(Qt.UserRole); break
+        if cid is None:
+            r = self.t.currentRow()
+            if r < 0: theme.info(self, "علّم عميل بالمربع (أو اختر سطر) وبعدين «تعديل»"); return
+            cid = self.t.item(r, 0).data(Qt.UserRole)
+        if CustomerDialog(self, cid).exec(): self.reload()
 
     def bulk_credit(self):
         if not self.can_edit:

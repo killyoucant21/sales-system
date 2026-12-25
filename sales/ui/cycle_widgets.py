@@ -19,7 +19,9 @@ STATUS_STYLE = {
 
 def banner(title, subtitle="", buttons=(), color=None):
     f = QFrame(); f.setObjectName("banner")
-    if color: f.setStyleSheet(f"QFrame#banner{{background:{color}}}")
+    # نحط الخلفية مباشرة (مش بالاعتماد على الإعداد العام) — عشان على بعض الأجهزة الإعداد العام مابيوصلش
+    # فالعنوان والهنت (أبيض/فاتح) بيبقوا على خلفية بيضا فمايبانوش
+    f.setStyleSheet(f"QFrame#banner{{background:{color or theme.NAVY}}}")
     h = QHBoxLayout(f); h.setContentsMargins(24, 16, 24, 16)
     v = QVBoxLayout(); v.setSpacing(2)
     t = QLabel(title); t.setStyleSheet("color:white;font-size:16pt;font-weight:bold;background:transparent"); v.addWidget(t)
