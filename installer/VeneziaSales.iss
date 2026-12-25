@@ -15,8 +15,9 @@ VersionInfoCompany=Mohamed Hazem Nawar
 VersionInfoCopyright=Copyright (C) 2026 Mohamed Hazem Nawar - All rights reserved
 VersionInfoProductName=Ceramica Venezia ERP
 VersionInfoDescription=Ceramica Venezia - Sales, Inventory & E-Invoicing System
-; التسطيب في مكان ثابت — أي نسخة جديدة بتستبدل القديمة في نفس المكان (مفيش نسختين)
-DefaultDirName=C:\VeneziaSales
+; التسطيب في Program Files زي أي برنامج ويندوز عادي (الملفات محميّة، مفيش عبث بالصور)
+; مكان ثابت باسم البرنامج — أي نسخة جديدة بتستبدل القديمة في نفس المكان (مفيش نسختين)
+DefaultDirName={autopf}\Ceramica Venezia
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist
@@ -33,6 +34,8 @@ CloseApplications=yes
 [InstallDelete]
 ; مسح ملفات النسخة القديمة قبل التحديث
 Type: filesandordirs; Name: "{app}\_internal"
+; لو اختار «ابدأ ببيانات جديدة»: يمسح قاعدة البيانات المحلية القديمة من AppData عشان ينزل نضيف ويحمّل الكتالوج من جديد
+Type: filesandordirs; Name: "{userappdata}\VeneziaSales"; Tasks: freshdata
 
 [Files]
 ; البرنامج فولدر (onedir): أسرع في الفتح ومضاد الفيروسات مش بيشك فيه
@@ -44,6 +47,7 @@ Source: "..\docs\IT_Setup_Guide.pdf"; DestDir: "{app}"; Flags: ignoreversion ski
 ; ملف حسابات الفاتورة الإلكترونية (مشفّر بباسورد): لو موجود جنب ملف التسطيب بيتنسخ جوه البرنامج — مش بيترفع على GitHub
 Source: "{src}\eta_initial.etacfg"; DestDir: "{app}"; Flags: external skipifsourcedoesntexist ignoreversion
 [Tasks]
+Name: "freshdata"; Description: "ابدأ ببيانات محلية جديدة (امسح قاعدة البيانات القديمة من هذا الجهاز وحمّل الكتالوج من جديد)"; Flags: unchecked
 Name: "agent"; Description: "الجهاز ده عليه التوكن: شغّل «وسيط التوقيع» مع الويندوز"; Flags: unchecked
 [Icons]
 Name: "{commondesktop}\{#AppName}"; Filename: "{app}\VeneziaSales.exe"
