@@ -239,6 +239,7 @@ class SettingsPage(QWidget):
         g3 = QGroupBox("قاعدة البيانات"); f3 = QVBoxLayout(g3)
         self.path = QLabel(db.describe()); self.path.setWordWrap(True); self.path.setTextInteractionFlags(Qt.TextSelectableByMouse); f3.addWidget(self.path)
         h3 = QHBoxLayout(); h3.addWidget(theme.btn("تغيير الاتصال (SQL Server / محلي)", "", self.change_db))
+        h3.addWidget(theme.btn("📂 افتح فولدر القاعدة", "", self.open_db_folder))
         h3.addWidget(theme.btn("📥 نقل / دمج بيانات من قاعدة محلية", "", self.migrate_data)); h3.addStretch(); f3.addLayout(h3)
         f3.addWidget(theme.hint("بعد تغيير الاتصال لازم تقفل البرنامج وتفتحه تاني. "
                                 "ولو عندك بيانات على جهاز كان شغّال لوحده، استخدم «نقل / دمج بيانات» عشان تضمّها على السيرفر."))
@@ -251,7 +252,9 @@ class SettingsPage(QWidget):
             self.bk_dir = QLineEdit(sv.get_setting("backup_dir_server", "")); self.bk_dir.setPlaceholderText(r"فولدر على السيرفر نفسه — مثلاً D:\SQLBackups")
             fb.addRow("فولدر النسخ على السيرفر", self.bk_dir)
         else:
-            self.bk_dir = QLineEdit(ab.folder()); fb.addRow("فولدر النسخ", self.bk_dir)
+            self.bk_dir = QLineEdit(ab.folder())
+            hbk = QHBoxLayout(); hbk.addWidget(self.bk_dir, 1); hbk.addWidget(theme.btn("📁 اختيار المكان", "", self.pick_backup_dir))
+            fb.addRow("فولدر النسخ", hbk)
             self.bk_keep = QSpinBox(); self.bk_keep.setRange(1, 365); self.bk_keep.setValue(ab.keep_days()); self.bk_keep.setSuffix(" يوم"); fb.addRow("احتفظ بآخر", self.bk_keep)
         self.bk_state = QLabel(""); self.bk_state.setWordWrap(True); fb.addRow("آخر نسخة", self.bk_state)
         hb = QHBoxLayout(); hb.addWidget(theme.btn("💾 حفظ إعدادات النسخ", "primary", self.save_backup)); hb.addWidget(theme.btn("نسخة دلوقتي", "", self.backup_now)); hb.addStretch(); fb.addRow(hb)
@@ -370,6 +373,24 @@ class SettingsPage(QWidget):
     def migrate_data(self):
         from .migrate_dialog import DataMigrateDialog
         DataMigrateDialog(self).exec()
+
+    def pick_backup_dir(self):
+        """اختيار فولدر حفظ النسخة الاحتياطية المحلية بنافذة استعراض."""
+        from PySide6.QtWidgets import QFileDialog
+        d = QFileDialog.getExistingDirectory(self, "اختار فولدر حفظ النسخة الاحتياطية", self.bk_dir.text() or "")
+        if d: self.bk_dir.setText(d)
+
+    def open_db_folder(self):
+        """يفتح فولدر القاعدة المحلية (فيه ملف sales.db) في الإكسبلورر — عشان تلاقيه بسهولة للنسخ أو النقل/الدمج."""
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        import os as _os
+        folder = db.app_dir()
+        f = db.db_path()
+        if _os.name == "nt" and _os.path.exists(f):
+            try: _os.system(f'explorer /select,"{f}"'); return     # بيفتح الفولدر ومعلّم على الملف نفسه
+            except Exception: pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     def _bk_state(self):
         from .. import autobackup as ab
