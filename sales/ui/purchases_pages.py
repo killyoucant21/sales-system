@@ -79,7 +79,10 @@ class SuppliersRegisterPage(QWidget):
         self.cat = cw.combo(["الكل"] + sup.CATEGORIES, first=None); self.cat.currentIndexChanged.connect(self.reload)
         b.addWidget(self.q, 1); b.addWidget(QLabel("التصنيف")); b.addWidget(self.cat)
         b.addWidget(theme.btn("🔎 تصفية", "primary", self.reload))
-        b.addWidget(theme.btn("✏️ تعديل", "", self.edit)); b.addWidget(theme.btn("تصدير", "excel", lambda: tt.export_view(self, self.t, "سجل_الموردين")))
+        b.addWidget(theme.btn("✏️ تعديل", "", self.edit))
+        b.addWidget(theme.btn("📋 نموذج", "", self.template))
+        b.addWidget(theme.btn("استيراد Excel", "excel", self.imp))
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "سجل_الموردين")))
         v.addLayout(b)
         self.t = cw.table(["الكود", "اسم المورد الرسمي", "الرقم الضريبي", "السجل التجاري", "التصنيف", "النشاط",
                            "مسؤول الاتصال", "الهاتف", "المحافظة", "الرصيد علينا", "الحالة"],
@@ -109,6 +112,22 @@ class SuppliersRegisterPage(QWidget):
     def _sel(self):
         r = self.t.currentRow()
         return self.rows[r] if 0 <= r < len(self.rows) else None
+
+    def imp(self):
+        from . import import_dialog as imp
+        from .. import finance_import as fi
+        if imp.run(self, self.user, "سجل الموردين", fi.import_suppliers): self.reload()
+
+    def template(self):
+        from . import import_dialog as imp
+        head = ["اسم المورد", "الرقم الضريبي", "الكود", "السجل التجاري", "التصنيف", "النشاط",
+                "المحافظة", "العنوان", "الهاتف", "مسؤول الاتصال", "رصيد افتتاحي", "الحالة"]
+        ex = [["المتحدة للتوريدات العمومية", "625800214", "208", "", "زيوت", "توريد زيوت ومحروقات",
+               "القاهرة", "", "01000000000", "عمرو عاشور", 0, "نشط"]]
+        imp.save_template(self, "سجل الموردين", head, ex, notes=(
+            "اسم المورد إجباري. لو الرقم الضريبي (أو الاسم) موجود بيتحدّث، ولو جديد بيتضاف.",
+            "التصنيف: خام / قطع غيار / زيوت / تعبئة / خدمات.",
+            "الحالة: نشط أو معطل."), choices={"الحالة": ["نشط", "معطل"], "التصنيف": ["خام", "قطع غيار", "زيوت", "تعبئة", "خدمات"]})
 
     def add(self):
         if SupplierDialog(self).exec(): self.reload()
@@ -211,7 +230,9 @@ class PurchaseJournalPage(QWidget):
         self.k = cw.Kpis(5); v.addWidget(self.k)
         self.dr = cw.DateRange(all_dates=True, on_change=self.reload); v.addWidget(self.dr)
         b = QHBoxLayout(); b.addStretch(); b.addWidget(theme.btn("🚫 إلغاء فاتورة", "", self.cancel))
-        b.addWidget(theme.btn("تصدير", "excel", lambda: tt.export_view(self, self.t, f"مشتريات_{self.KIND}"))); v.addLayout(b)
+        b.addWidget(theme.btn("📋 نموذج Excel", "", self.template))
+        b.addWidget(theme.btn("استيراد Excel", "excel", self.imp))
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, f"مشتريات_{self.KIND}"))); v.addLayout(b)
         self.t = cw.table(["رقم الإذن", "رقم الفاتورة", "التاريخ", "المورد", "الرقم الضريبي", "المبلغ قبل الضريبة",
                            "ض.ق.م 14%", "الخصم أ.ت.ص", "صافي المستحق", "الحالة"], (80, 100, 90, 200, 110, 120, 100, 100, 110), multi=False)
         v.addWidget(self.t, 1); self.reload()
@@ -242,6 +263,26 @@ class PurchaseJournalPage(QWidget):
         reason, ok = QInputDialog.getText(self, "إلغاء", "سبب الإلغاء:")
         if ok and reason.strip():
             sup.cancel_purchase(self.rows[r]["id"], reason, self.user.username); self.reload()
+
+    _IMPORTERS = {"خام": "import_purchases_raw", "قطع غيار": "import_purchases_spare",
+                  "زيوت": "import_purchases_oil", "تعبئة": "import_purchases_pack"}
+
+    def imp(self):
+        from . import import_dialog as imp
+        from .. import finance_import as fi
+        fn = getattr(fi, self._IMPORTERS.get(self.KIND, "import_purchases_raw"))
+        if imp.run(self, self.user, f"مشتريات {KINDS.get(self.KIND, self.KIND)}", fn): self.reload()
+
+    def template(self):
+        from . import import_dialog as imp
+        head = ["اسم المورد", "الرقم الضريبي", "رقم فاتورة المورد", "التاريخ", "طبيعة التعامل",
+                "المبلغ قبل الضريبة", "نسبة ض.ق.م", "نسبة الخصم", "ملاحظات"]
+        ex = [["المتحدة للتوريدات العمومية", "625800214", "6122", "2026-10-03", "زيوت ومحروقات", 8000, 14, 3, ""]]
+        imp.save_template(self, f"مشتريات {KINDS.get(self.KIND, self.KIND)}", head, ex, notes=(
+            "المبلغ قبل الضريبة إجباري. المورد بيتعرّف بالرقم الضريبي أو الاسم (لو مش موجود بيتضاف تلقائياً).",
+            "طبيعة التعامل بتحدّد نسبة الخصم أ.ت.ص (نموذج 41) لو سبت «نسبة الخصم» فاضية: توريدات/مقاولات/نقل 1% · خدمات/زيوت/مطبوعات 3% · عمولة/مهن حرة 5%.",
+            "التاريخ بصيغة YYYY-MM-DD. الفاتورة بتدخل «مسجلة» وبتظهر في نموذج 41 تلقائياً."),
+            choices={"طبيعة التعامل": ["توريدات", "مقاولات", "خدمات", "زيوت ومحروقات", "عمولة / سمسرة", "مهن حرة", "نقل وشحن", "مطبوعات ودعاية", "أخرى"]})
 
     def refresh(self): self.reload()
 

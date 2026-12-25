@@ -75,12 +75,28 @@ class ChecksPage(QWidget):
             b2.addWidget(theme.btn("✓ تحصّل", "green", lambda: self._set("محصّل")))
             b2.addWidget(theme.btn("✗ ارتد (يرجع على العميل)", "danger", lambda: self._set("مرتد")))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
+        if self.can:
+            b2.addWidget(theme.btn("📋 نموذج", "", self._template))
+            b2.addWidget(theme.btn("استيراد Excel", "excel", self._imp))
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الشيكات"))); v.addLayout(b2)
         self.t = cw.table(["رقم الشيك", "العميل", "المبلغ", "البنك", "تاريخ الاستحقاق", "باقي", "الحالة", "تاريخ التسجيل"],
                           (120, 240, 120, 150, 120, 110, 110, 120))
         v.addWidget(self.t, 1); self.reload()
 
     def refresh(self): self.reload()
+
+    def _imp(self):
+        from . import import_dialog as imp
+        from .. import finance_import as fi
+        if imp.run(self, self.user, "وارد الشيكات", fi.import_checks): self.reload()
+
+    def _template(self):
+        from . import import_dialog as imp
+        head = ["اسم العميل", "الرقم الضريبي", "رقم الشيك", "المبلغ", "البنك الساحب", "تاريخ الاستلام", "تاريخ الاستحقاق", "ملاحظات"]
+        ex = [["حسين رمضان", "", "123456", 100000, "", "2026-12-19", "2026-06-17", ""]]
+        imp.save_template(self, "وارد الشيكات", head, ex, notes=(
+            "المبلغ واسم العميل إجباريين. لو العميل مش موجود بيتضاف تلقائياً.",
+            "كل الشيكات بتدخل حالة «تحت التحصيل». التواريخ بصيغة YYYY-MM-DD."))
 
     def reload(self, *_):
         self.rows = fin.checks(self.st.currentData(), q=self.q.text())
@@ -165,12 +181,28 @@ class ExpensesPage(QWidget):
         b2 = QHBoxLayout()
         if self.can: b2.addWidget(theme.btn("✗ إلغاء مصروف", "danger", self.cancel))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
+        if self.can:
+            b2.addWidget(theme.btn("📋 نموذج", "", self._template))
+            b2.addWidget(theme.btn("استيراد Excel", "excel", self._imp))
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "المصروفات"))); v.addLayout(b2)
         self.t = cw.table(["رقم", "التاريخ", "البند", "المبلغ", "مصدر الدفع", "مرجع", "سجّله", "الحالة", "ملاحظات"],
                           (80, 95, 160, 120, 90, 110, 100, 80, 220))
         v.addWidget(self.t, 1); self.reload()
 
     def refresh(self): self.reload()
+
+    def _imp(self):
+        from . import import_dialog as imp
+        from .. import finance_import as fi
+        if imp.run(self, self.user, "المصروفات", fi.import_expenses): self.reload()
+
+    def _template(self):
+        from . import import_dialog as imp
+        head = ["التاريخ", "البند", "المبلغ", "طريقة الدفع", "التوجيه الحسابي", "المرجع", "ملاحظات"]
+        ex = [["2026-12-19", "مصاريف إفطار", 2000, "نقدي", "م إدارية وعمومية", "", ""]]
+        imp.save_template(self, "المصروفات", head, ex, notes=(
+            "المبلغ إجباري. طريقة الدفع: نقدي (بيتخصم من الخزنة) أو بنك.",
+            "التاريخ بصيغة YYYY-MM-DD."), choices={"طريقة الدفع": ["نقدي", "بنك"]})
 
     def reload(self, *_):
         d1, d2 = self.dr.range(); self.rows = fin.expenses_list(d1, d2, self.q.text(), self.cat.currentData())
@@ -260,11 +292,27 @@ class _MoneyView(QWidget):
         b2 = QHBoxLayout()
         b2.addWidget(theme.btn("🖨 إيصال احترافي (أصل + صورة)", "", self.print_receipt))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
+        if getattr(type(self), "IMPORTER", None):
+            b2.addWidget(theme.btn("📋 نموذج", "", self._template))
+            b2.addWidget(theme.btn("استيراد Excel", "excel", self._imp))
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
         b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, self.TITLE, ""))); v.addLayout(b2)
         self.t = cw.table([c[0] for c in self.COLS], [c[2] for c in self.COLS], multi=False); v.addWidget(self.t, 1); self.reload()
 
     def refresh(self): self.reload()
+
+    def _imp(self):
+        from . import import_dialog as imp
+        from .. import finance_import as fi
+        if imp.run(self, self.user, self.TITLE, getattr(fi, type(self).IMPORTER)): self.reload()
+
+    def _template(self):
+        from . import import_dialog as imp
+        head = ["التاريخ", "اسم العميل", "الرقم الضريبي", "المبلغ", "طريقة الدفع", "المرجع", "البنك", "التوجيه الحسابي", "ملاحظات"]
+        ex = [["2026-12-19", "اسلام السيد حسن", "", 80000, "نقدي", "94695", "", "حساب العملاء", ""]]
+        imp.save_template(self, self.TITLE, head, ex, notes=(
+            "المبلغ واسم العميل إجباريين. لو العميل مش موجود بيتضاف تلقائياً.",
+            "التاريخ بصيغة YYYY-MM-DD."))
 
     def reload(self, *_):
         d1, d2 = self.dr.range()
@@ -286,7 +334,7 @@ class _MoneyView(QWidget):
 
 
 class CashInPage(_MoneyView):
-    TITLE = "وارد الصندوق"; SUB = "المقبوضات النقدي: تحصيل العملاء النقدي + إضافات الكاش"; COLOR = GREEN
+    TITLE = "وارد الصندوق"; SUB = "المقبوضات النقدي: تحصيل العملاء النقدي + إضافات الكاش"; COLOR = GREEN; IMPORTER = "import_collections"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("البيان", "party", 320, "r"),
             ("النوع", "source", 120, ""), ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
@@ -300,14 +348,14 @@ class CashOutPage(_MoneyView):
 
 
 class BankReceiptsPage(_MoneyView):
-    TITLE = "المقبوضات البنكية"; SUB = "تحصيل العملاء بتحويل أو إيداع بنكي (مش بيدخل الخزنة النقدي)"; COLOR = theme.PRIMARY; CF_ENTITY = "payment"
+    TITLE = "المقبوضات البنكية"; SUB = "تحصيل العملاء بتحويل أو إيداع بنكي (مش بيدخل الخزنة النقدي)"; COLOR = theme.PRIMARY; CF_ENTITY = "payment"; IMPORTER = "import_bank"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).bank_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 300, "r"),
             ("البنك", "bank", 160, ""), ("مرجع التحويل", "ref", 130, ""), ("المبلغ", "amount", 130, "m")]
 
 
 class CreditCashPage(_MoneyView):
-    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"
+    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"; IMPORTER = "import_collections"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).credit_cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 340, "r"),
             ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]

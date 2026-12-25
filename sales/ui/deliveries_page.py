@@ -477,7 +477,10 @@ class SalesIssuePage(QWidget):
         stt = cy.delivery_stats(channel=self.CHANNEL)
         self.k.set([("مستنية إذن التسليم والفاتورة", stt["issued"], theme.AMBER), ("راجعة للتعديل", stt["fix"], theme.RED),
                     ("اتطبعت ومستنية الخروج", stt["wait"], "#1D4ED8")])
-        self.sum.setText(f"{len(rows)} إذن")
+        if rows:
+            self.sum.setText(f"{len(rows)} إذن")
+        else:                                            # رسالة واضحة إن الشاشة فاضية (مش معطّلة)
+            self.sum.setText("مفيش إذون في التبويب ده دلوقتي — أول ما المخزن يعمل إذن صرف إنتاج تام هيظهر هنا تلقائياً.")
 
     def _print_both(self, ids):
         from .print_invoice import print_invoice

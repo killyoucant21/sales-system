@@ -197,9 +197,25 @@ class EtaPage(QWidget):
         self.sum = theme.hint(""); v.addWidget(self.sum)
         self.q.textChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload)
         # تواريخ DateRange موصّلة بالفعل بـ on_change=self.reload
-        from PySide6.QtGui import QShortcut, QKeySequence       # F2 = يركّز على البحث ويحدّد نصه
-        QShortcut(QKeySequence("F2"), self, activated=lambda: (self.q.setFocus(), self.q.selectAll()))
+        from PySide6.QtGui import QShortcut, QKeySequence       # F2 = يفتح قايمة اختيار الفاتورة (رقم/نوع/تاريخ/عميل)
+        QShortcut(QKeySequence("F2"), self, activated=self.pick_general)
         return w
+
+    def pick_general(self):
+        """F2: قايمة اختيار بكل الفواتير — الرقم العام + النوع + التاريخ + العميل، وتختار منها"""
+        import datetime as _dt
+        from . import cycle_widgets as cw
+        docs = sv.eta_documents(_dt.date(2000, 1, 1), _dt.date(2100, 1, 1), "", "", "", "")
+        if not docs:
+            self.q.setFocus(); self.q.selectAll(); return
+        items = []
+        for d in docs:
+            kindtxt = "مرتجع" if d["kind"] == "return" else ("تصدير" if d["channel"] == "export" else "مبيعات محلي")
+            items.append((f"{d['number']}   —   {kindtxt}   —   {d['date']:%Y-%m-%d}   —   {d['customer']}", d["number"]))
+        dlg = cw.PickFromList(self, "اختَر فاتورة (رقم عام / نوع / تاريخ / عميل)", items, "ابحث برقم الفاتورة / العميل / النوع…")
+        if dlg.exec() and dlg.picked:
+            self.dr.all.setChecked(True)            # اعرض كل التواريخ عشان الفاتورة تبان مهما كان تاريخها
+            self.q.setText(dlg.picked)              # فلترة على رقم الفاتورة → reload تلقائي
 
     # ---------- اختيار الشركة والبيئة (تجريبي / فعلي)
     def build_target(self):
