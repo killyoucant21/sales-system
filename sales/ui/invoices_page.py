@@ -36,6 +36,7 @@ class InvoiceEditor(QDialog):
         self.vat_rate = float(sv.get_setting("vat_rate", "14") or 14)
         self.can_price = sv.can(user, "price_edit"); self.status = "مسودة"; self.number = ""
         self.resize(1400, 860); self.setWindowTitle("فاتورة مبيعات")
+        self.setStyleSheet("QDialog{background:#F8FAFC}")      # خلفية فاتحة مضمونة (منع الشاشة/المربع الأسود)
         root = QVBoxLayout(self); root.setContentsMargins(24, 18, 24, 18); root.setSpacing(14)
 
         # ---------- الهيدر: المسار + العنوان + الأزرار
@@ -474,16 +475,13 @@ class InvoicesPage(QWidget):
         bar3.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, "فواتير المبيعات",
                                                                           self.dr.text())))
         bar3.addStretch(); v.addLayout(bar3)
-        self.t = QTableWidget(0, 9); self.t.setHorizontalHeaderLabels(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب", "إجراءات"])
-        self.t.verticalHeader().setDefaultSectionSize(36)
-        self.t.setAlternatingRowColors(True); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
-        for i, w in enumerate((130, 100, 300, 70, 80, 140, 120)): self.t.setColumnWidth(i, w)
+        from . import cycle_widgets as cw
+        self.t = cw.table(["رقم الفاتورة", "التاريخ", "العميل", "الدفع", "الحالة", "الإجمالي قبل الضريبة", "الإجمالي", "حالة الضرائب", "إجراءات"],
+                          (130, 100, 300, 72, 90, 150, 120), multi=True)       # تشيك بوكس + فلتر أعمدة زي الإكسل
         v.addWidget(self.t)
         for w in (self.q,): w.textChanged.connect(self.reload)
         self.st.currentIndexChanged.connect(self.reload); self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload); self.dr.all.toggled.connect(self.reload)
-        self.t.doubleClicked.connect(lambda *_: self.open()); self.reload()
+        self.reload()
 
     def reload(self, *_):
         q = self.q.text().strip()
@@ -494,17 +492,18 @@ class InvoicesPage(QWidget):
             if self.st.currentIndex() > 0: sel = sel.where(Invoice.status == self.st.currentText())
             if q: sel = sel.join(Customer).where((Invoice.number.contains(q)) | (Customer.name.contains(q)))
             rows = list(s.scalars(sel.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(3000)))
-        self.t.setRowCount(len(rows)); total = 0
-        for r, i in enumerate(rows):
-            vals = (i.number, f"{i.date:%Y-%m-%d}", i.customer.name, i.payment, i.status, f"{i.subtotal - i.discount:,.2f}", f"{i.total:,.2f}", i.eta_status or "—")
-            for c, val in enumerate(vals):
-                it = QTableWidgetItem(val); it.setTextAlignment(Qt.AlignCenter if c != 2 else Qt.AlignVCenter | Qt.AlignRight); self.t.setItem(r, c, it)
-            self.t.item(r, 0).setData(Qt.UserRole, i.id); self.t.item(r, 4).setForeground(QBrush(QColor(STATUS_COLOR.get(i.status, "#000"))))
-            self.t.item(r, 7).setForeground(QBrush(QColor(ETA_COLOR.get(i.eta_status, "#6b7280"))))
-            if i.eta_error: self.t.item(r, 7).setToolTip(i.eta_error)
-            if i.status != "ملغاة": total += i.total
+            data = [dict(id=i.id, number=i.number, date=i.date, customer=i.customer.name, payment=i.payment,
+                         status=i.status, before=i.subtotal - i.discount, total=i.total,
+                         eta=i.eta_status or "—", eta_err=i.eta_error) for i in rows]
+        total = sum(i.total for i in rows if i.status != "ملغاة")
         from . import cycle_widgets as cw
-        cw.add_actions(self.t, [x.id for x in rows], lambda iid: [("view", cw.on_row(self.t, iid, self.open)), ("print", cw.on_row(self.t, iid, self.printit))])
+        cw.fill(self.t, data, [("number", "b"), ("date", "d"), ("customer", "r"), ("payment", ""),
+                               ("status", "s"), ("before", "m"), ("total", "m"), ("eta", "")])
+        for r, d in enumerate(data):                      # لون حالة الضرائب + تلميح الخطأ
+            if self.t.item(r, 7):
+                self.t.item(r, 7).setForeground(QBrush(QColor(ETA_COLOR.get(d["eta"] if d["eta"] != "—" else None, "#6b7280"))))
+                if d["eta_err"]: self.t.item(r, 7).setToolTip(d["eta_err"])
+        cw.add_actions(self.t, data, lambda d: [("view", cw.on_row(self.t, d["id"], self.open)), ("print", cw.on_row(self.t, d["id"], self.printit))])
         self.sum.setText(f"{len(rows)} فاتورة — إجمالي (من غير الملغي): {total:,.2f} ج.م")
         if getattr(self, "b_issue", None):
             from .. import cycle as cy
@@ -517,9 +516,13 @@ class InvoicesPage(QWidget):
         self.reload()
 
     def _id(self):
-        r = self.t.currentRow()
-        if r < 0: theme.info(self, "اختار فاتورة الأول"); return None
-        return self.t.item(r, 0).data(Qt.UserRole)
+        from . import cycle_widgets as cw
+        i = cw.current_id(self.t)
+        if i is None:
+            ch = cw.checked_ids(self.t)
+            if len(ch) == 1: return ch[0]
+        if i is None: theme.info(self, "اختار فاتورة الأول (علّم عليها أو دوس عليها)"); return None
+        return i
 
     def new(self):
         if not sv.can(self.user, "manual_invoice"):
@@ -537,18 +540,20 @@ class InvoicesPage(QWidget):
             except Exception as e: theme.warn(self, f"مقدرتش أعمل PDF: {e}")
 
     def _selected_ids(self):
-        rows = sorted({i.row() for i in self.t.selectedIndexes()})
-        return [self.t.item(r, 0).data(Qt.UserRole) for r in rows]
+        from . import cycle_widgets as cw
+        ids = cw.checked_ids(self.t)                       # المعلّم عليهم بالتشيك بوكس
+        if ids: return ids
+        i = cw.current_id(self.t)                          # أو الصف الحالي لو مفيش تعليم
+        return [i] if i is not None else []
 
     def send_eta(self):
-        ids = self._selected_ids()
-        if not ids: theme.info(self, "اختار فاتورة أو أكتر (Ctrl أو Shift للتحديد المتعدد)"); return
-        from .eta_page import EtaPage
-        if not EtaPage.check_gs1(self, ids): return
-        r = sv.queue_eta(ids)
-        msg = f"اتحطّت {r['queued']} في طابور الإرسال.\nوسيط التوقيع (على جهاز التوكن) هيمضيها ويبعتها ويحدّث حالتها لوحده."
-        if r["errors"]: msg += "\n\nمتبعتتش:\n" + "\n".join(r["errors"][:15])
-        theme.info(self, msg, "إرسال للضرائب"); self.reload()
+        # (أ) مش بيحط في الطابور تلقائياً — بيوديك لصفحة «الفواتير الإلكترونية» وإنت تختار وتبعت بنفسك
+        win = self.window()
+        go = getattr(win, "go", None)
+        if callable(go):
+            go("الفواتير الإلكترونية")
+        else:
+            theme.info(self, "افتح صفحة «الفواتير الإلكترونية» من القائمة — كل الفواتير النهائية بتظهر هناك «لم تُرسل بعد» وتقدر تعلّم عليها وتبعتها بنفسك.", "الإرسال للضرائب")
 
     def _all_ids(self):
         return [self.t.item(r, 0).data(Qt.UserRole) for r in range(self.t.rowCount())]

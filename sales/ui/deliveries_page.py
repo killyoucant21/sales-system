@@ -30,7 +30,9 @@ class DeliveryView(QDialog):
     """فحص إذن التسليم (للقراءة بس)"""
     def __init__(self, did, parent=None, actions=()):
         super().__init__(parent); d = cy.get_delivery(did); self.did = did
-        self.setWindowTitle(f"إذن تسليم {d.number}"); self.resize(1250, 680); v = QVBoxLayout(self); v.setSpacing(10)
+        self.setWindowTitle(f"إذن تسليم {d.number}"); self.resize(1250, 680)
+        self.setStyleSheet("QDialog{background:#F8FAFC}")      # خلفية فاتحة مضمونة (منع الشاشة السودا على وضع ويندوز الداكن)
+        v = QVBoxLayout(self); v.setSpacing(10)
         bg, fg = cw.STATUS_STYLE.get(d.status, ("#F1F5F9", "#334155"))
         top = QHBoxLayout(); top.addWidget(theme.title(f"إذن تسليم {d.number}")); st = QLabel(d.status)
         st.setStyleSheet(f"background:{bg};color:{fg};border-radius:11px;padding:4px 12px;font-weight:600"); top.addWidget(st); top.addStretch()

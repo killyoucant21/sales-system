@@ -316,7 +316,7 @@ class EtaPage(QWidget):
                 if c_ == 9 and val: it.setToolTip(val); it.setForeground(QBrush(QColor(theme.RED)))
                 self.t.setItem(r, c_, it)
             self.t.item(r, 0).setData(Qt.UserRole, d["id"]); self.t.item(r, 0).setData(Qt.UserRole + 1, d)
-            if d["eta"] in ("", "Invalid", "Rejected", "Error"): cw.make_checkable(self.t.item(r, 0))      # اللي ينفع يتبعت بس
+            if d["eta"] in ("", "Invalid", "Rejected", "Error", "في الانتظار", "جاري الإرسال"): cw.make_checkable(self.t.item(r, 0))   # اللي ينفع يتبعت أو يتشال من الطابور
             self.t.setCellWidget(r, 6, theme.pill(d["eta"])); tot += d["total"] if d["kind"] == "sale" else -d["total"]
         self.t.blockSignals(False); self.chk.update()
         self.sum.setText(f"{len(rows)} مستند — الصافي {tot:,.2f} ج.م — الإرسال الفعلي بيعمله «وسيط التوقيع» على جهاز التوكن")
