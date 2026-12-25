@@ -61,6 +61,31 @@ def set_item_edit_password(admin, new_pw: str):
     log(admin.username, "الإعدادات", result="تغيير الباسورد", note="الأدمن غيّر باسورد تعديل الصنف")
 
 
+def preview_export_password_set() -> bool:
+    with db.session() as s:
+        st = s.get(Setting, "preview_export_pw_hash")
+        return bool(st and st.value)
+
+
+def set_preview_export_password(admin, new_pw: str):
+    """باسورد مستقل للمعاينة (تعديل الأسعار) والتصدير Excel. فاضي = مفيش باسورد."""
+    if not admin.is_admin: raise PermissionError("الأدمن بس اللي يغيّر باسورد المعاينة والتصدير")
+    with db.session() as s:
+        st = s.get(Setting, "preview_export_pw_hash") or Setting(key="preview_export_pw_hash")
+        if not (new_pw or "").strip():
+            st.value = ""; s.merge(st); s.commit()                 # مسح الباسورد (إلغاء الحماية)
+            log(admin.username, "الإعدادات", result="تغيير الباسورد", note="الأدمن شال باسورد المعاينة والتصدير"); return
+        if len(new_pw) < 6: raise ValueError("باسورد المعاينة والتصدير لازم 6 حروف/أرقام على الأقل")
+        st.value = security.hash_password(new_pw); s.merge(st); s.commit()
+    log(admin.username, "الإعدادات", result="تغيير الباسورد", note="الأدمن غيّر باسورد المعاينة والتصدير")
+
+
+def check_preview_export(pw: str) -> bool:
+    with db.session() as s:
+        st = s.get(Setting, "preview_export_pw_hash")
+        return bool(st and st.value and security.check_password(pw, st.value))
+
+
 def lock_import(admin):
     """قفل الاستيراد على الكل فوراً — الباسورد القديم بيبطل، ومحدش يستورد لحد ما الأدمن يحط باسورد جديد"""
     if not admin.is_admin: raise PermissionError("الأدمن بس")

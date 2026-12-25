@@ -297,7 +297,14 @@ class SettingsPage(QWidget):
             h7 = QHBoxLayout(); self.ie_pw = QLineEdit(); self.ie_pw.setEchoMode(QLineEdit.Password); self.ie_pw.setPlaceholderText("باسورد تعديل الصنف (6 على الأقل)")
             self.ie_pw2 = QLineEdit(); self.ie_pw2.setEchoMode(QLineEdit.Password); self.ie_pw2.setPlaceholderText("تأكيد الباسورد")
             h7.addWidget(self.ie_pw); h7.addWidget(self.ie_pw2); h7.addWidget(theme.btn("حفظ باسورد تعديل الصنف", "primary", self.save_item_edit_pw)); f5.addLayout(h7)
-            v.addWidget(g5); self.user = user; self._imp_state(); self._ie_state()
+            # ---- باسورد المعاينة والتصدير (مستقل)
+            f5.addWidget(theme.h2("🔑 باسورد المعاينة والتصدير"))
+            self.pe_state = theme.hint(""); f5.addWidget(self.pe_state)
+            f5.addWidget(theme.hint("باسورد مستقل بيتطلب قبل «معاينة وتعديل الأسعار» وقبل تصدير أي Excel. سيبه فاضي = من غير حماية."))
+            h8 = QHBoxLayout(); self.pe_pw = QLineEdit(); self.pe_pw.setEchoMode(QLineEdit.Password); self.pe_pw.setPlaceholderText("باسورد المعاينة والتصدير (6 على الأقل)")
+            self.pe_pw2 = QLineEdit(); self.pe_pw2.setEchoMode(QLineEdit.Password); self.pe_pw2.setPlaceholderText("تأكيد الباسورد")
+            h8.addWidget(self.pe_pw); h8.addWidget(self.pe_pw2); h8.addWidget(theme.btn("حفظ باسورد المعاينة والتصدير", "primary", self.save_pe_pw)); f5.addLayout(h8)
+            v.addWidget(g5); self.user = user; self._imp_state(); self._ie_state(); self._pe_state()
         v.addStretch()
 
     def _imp_state(self):
@@ -314,6 +321,18 @@ class SettingsPage(QWidget):
         try: ig.set_item_edit_password(self.user, self.ie_pw.text())
         except (ValueError, PermissionError) as e: theme.warn(self, str(e)); return
         self.ie_pw.clear(); self.ie_pw2.clear(); self._ie_state(); theme.info(self, "اتحفظ باسورد تعديل الصنف ✓", "تم")
+
+    def _pe_state(self):
+        from .. import import_guard as ig
+        self.pe_state.setText("الحالة: ✓ باسورد المعاينة والتصدير متحدد" if ig.preview_export_password_set() else "الحالة: ⚠ مش متحدد — المعاينة والتصدير مفتوحين من غير باسورد")
+
+    def save_pe_pw(self):
+        from .. import import_guard as ig
+        if self.pe_pw.text() != self.pe_pw2.text(): theme.warn(self, "الباسوردين مش زي بعض"); return
+        try: ig.set_preview_export_password(self.user, self.pe_pw.text())
+        except (ValueError, PermissionError) as e: theme.warn(self, str(e)); return
+        self.pe_pw.clear(); self.pe_pw2.clear(); self._pe_state()
+        theme.info(self, "اتحفظ باسورد المعاينة والتصدير ✓" if ig.preview_export_password_set() else "اتشال باسورد المعاينة والتصدير — بقى مفتوح", "تم")
 
     def save_imp_pw(self):
         from .. import import_guard as ig

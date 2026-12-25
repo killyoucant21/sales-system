@@ -300,6 +300,7 @@ class PricesPage(QWidget):
         rows = [r for r in live if r["id"] in set(ids)] if ids else list(live)
         if not rows:
             theme.warn(self, "مفيش أصناف. اعمل فلتر الأول، وعلّم اللي عايز تعدّله (أو سيبهم من غير تعليم عشان تعدّل الكل)."); return
+        if not tt.guard_preview_export(self): return        # باسورد المعاينة والتصدير المستقل
         d = SmartPriceDialog(self, rows, self.method.currentData(), self.value.value())
         if d.exec():
             n = d.apply(self.user.username)

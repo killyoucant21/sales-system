@@ -60,8 +60,21 @@ def _num(v):
     except ValueError: return v
 
 
+def guard_preview_export(parent) -> bool:
+    """لو فيه باسورد مستقل للمعاينة/التصدير متفعّل: يسأل عنه. فاضي = عدّي من غير باسورد."""
+    from .. import import_guard as ig
+    if not ig.preview_export_password_set(): return True
+    from PySide6.QtWidgets import QInputDialog, QLineEdit
+    pw, ok = QInputDialog.getText(parent, "باسورد المعاينة والتصدير", "اكتب باسورد المعاينة والتصدير:", QLineEdit.Password)
+    if not ok: return False
+    if not ig.check_preview_export(pw):
+        theme.warn(parent, "الباسورد غلط."); return False
+    return True
+
+
 def export_view(parent, view, title):
     """زرار «تصدير Excel» في أي قسم"""
+    if not guard_preview_export(parent): return
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
     p, flt = QFileDialog.getSaveFileName(parent, "تصدير Excel", f"{title}_{stamp}.xlsx", EXPORT_FILTER)
     if not p: return

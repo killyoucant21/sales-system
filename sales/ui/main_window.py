@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QRectF, QSize, QTimer, Signal
 from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QPen, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel, QPushButton, QStackedWidget,
                                QButtonGroup, QGridLayout, QLineEdit, QTableWidget, QTableWidgetItem, QAbstractItemView,
-                               QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QFileDialog, QMenu, QWidgetAction)
+                               QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QFileDialog, QMenu, QWidgetAction, QLayout)
 from .. import db, services as sv, APP_NAME, APP_VERSION
 from . import theme, table_tools as tt
 from .icons import icon, pixmap
@@ -715,8 +715,19 @@ class MainWindow(QMainWindow):
         if search is not None and hasattr(w, "q"): w.q.setText(search)
         if hasattr(w, "refresh"): w.refresh()
         elif hasattr(w, "reload"): w.reload()
+        self._relayout(w)                                 # إجبار إعادة ترتيب الصفحة عشان الأزرار تبان من غير ما نكبّر/نصغّر
         self.update_eta()
         if hasattr(self, "badge"): self.refresh_alerts()
+
+    def _relayout(self, w):
+        """بعض الصفحات بتتبني وهي مخفية فالأزرار مبتظهرش غير بعد تكبير/تصغير النافذة — ده بيجبر إعادة الترتيب فوراً."""
+        try:
+            for lay in w.findChildren(QLayout):
+                lay.invalidate(); lay.activate()
+            if w.layout(): w.layout().activate()
+            w.updateGeometry(); w.adjustSize()
+        except Exception:
+            pass
 
     def show_page(self, w):
         for n, p in self.pages.items():
