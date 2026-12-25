@@ -168,6 +168,22 @@ ITEM_COLS = {
 }
 
 
+ITEM_EDITABLE_FIELDS = {"price", "price_usd", "min_stock"}
+
+
+def set_item_field(item_id, field, value):
+    """تعديل حقل رقمي مسموح على صنف مباشرة (مثلاً سعر التصدير بالدولار من دليل أصناف التصدير).
+    بيسجّل تغيير السعر في سجل الأسعار لو كان السعر المحلي. بيرجّع True لو اتعدّل."""
+    if field not in ITEM_EDITABLE_FIELDS: return False
+    if field == "price":
+        from . import cycle as cy
+        return cy.set_item_price(item_id, value)
+    with db.session() as s:
+        it = s.get(Item, item_id)
+        if not it: return False
+        setattr(it, field, round(float(value or 0), 2)); s.commit(); return True
+
+
 def delete_items(ids):
     """بيحذف الأصناف المحددة. اللي عليهم حركات (فواتير/تصاريح/إذون) مابيتحذفوش عشان الروابط متبوظش — بيتعملوا «معطل».
     بيرجّع (عدد المحذوف، عدد المعطّل)."""

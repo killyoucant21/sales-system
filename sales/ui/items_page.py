@@ -23,6 +23,8 @@ def _badge_color(key, val):
 COLS = [("code", "الكود"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"), ("sorting", "الفرز"),
         ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("pricing_spec", "مواصفات التسعير"),
         ("gs1", "GS1"), ("active", "الحالة")]
+# أعمدة دليل أصناف التصدير: نفس الترتيب بس بسعر الدولار بدل الجنيه (عشان باقي الأكواد اللي بتعتمد على مكان الأعمدة تفضل سليمة)
+EXPORT_COLS = [c if c[0] != "price" else ("price_usd", "سعر التصدير ($)") for c in COLS]
 
 
 def ask_password(parent, user, title="تأكيد بكلمة المرور", pw_key="import_pw_hash"):
@@ -51,27 +53,32 @@ def gs1_missing(g):
     return not (g.isdigit() and len(g) >= 8)
 
 
-def load_items(active_only=False):
+def load_items(active_only=False, cols=None):
+    cols = cols or COLS
     with db.session() as s:
-        q = select(Item.id, *[getattr(Item, c) for c, _ in COLS], Item.extra).order_by(Item.code)
+        q = select(Item.id, *[getattr(Item, c) for c, _ in cols], Item.extra).order_by(Item.code)
         if active_only: q = q.where(Item.active == True)  # noqa
         return [tuple(r) for r in s.execute(q)]
 
 
 class ItemsModel(QAbstractTableModel):
-    def __init__(self, rows):
+    def __init__(self, rows, cols=None, cf_entity="item"):
         super().__init__(); self.rows = rows
+        self.cols = cols or COLS
         self.checked = set()                          # أرقام الأصناف المعلَّمة بالتشيك بوكس
         self._all_checked = False; self._filtered = set()
+        self.editable_cols = set()                    # أعمدة يتعدّل سعرها مباشرة (مثلاً سعر الدولار في دليل التصدير)
+        self.can_edit = False
+        self.cf_entity = cf_entity
         from .. import custom_fields as cf
-        self.cf_defs = cf.get_defs("item")
+        self.cf_defs = cf.get_defs(cf_entity)
 
     def rowCount(self, p=QModelIndex()): return 0 if p.isValid() else len(self.rows)
-    def columnCount(self, p=QModelIndex()): return len(COLS) + len(self.cf_defs)
+    def columnCount(self, p=QModelIndex()): return len(self.cols) + len(self.cf_defs)
 
     def headerData(self, i, o, role=Qt.DisplayRole):
         if o == Qt.Horizontal and role == Qt.DisplayRole:
-            base = COLS[i][1] if i < len(COLS) else self.cf_defs[i - len(COLS)]
+            base = self.cols[i][1] if i < len(self.cols) else self.cf_defs[i - len(self.cols)]
             if i == 0: return "   " + (("🔽 " + base) if i in self._filtered else (base + " ▾"))  # مسافة لمربع التحديد + فلتر
             if i in self._filtered: return "🔽 " + base                       # مفلتر
             return base + " ▾"                                                # قابل للتصفية
@@ -79,6 +86,7 @@ class ItemsModel(QAbstractTableModel):
     def flags(self, idx):
         fl = super().flags(idx)
         if idx.column() == 0: fl |= Qt.ItemIsUserCheckable       # تشيك بوكس على عمود الكود
+        if self.can_edit and idx.column() in self.editable_cols: fl |= Qt.ItemIsEditable   # تعديل السعر مباشرة
         return fl
 
     def checked_ids(self):
@@ -90,24 +98,34 @@ class ItemsModel(QAbstractTableModel):
             if Qt.CheckState(value) == Qt.Checked: self.checked.add(rid)
             else: self.checked.discard(rid)
             self.dataChanged.emit(idx, idx, [Qt.CheckStateRole]); return True
+        if role == Qt.EditRole and self.can_edit and idx.column() in self.editable_cols:
+            col = idx.column(); key = self.cols[col][0]
+            try: val = round(float(str(value).replace(",", "").replace("$", "").strip()), 2)
+            except Exception: return False
+            rid = self.rows[idx.row()][0]
+            from .. import services as _sv
+            if not _sv.set_item_field(rid, key, val): return False
+            r = list(self.rows[idx.row()]); r[col + 1] = val; self.rows[idx.row()] = tuple(r)
+            self.dataChanged.emit(idx, idx, [Qt.DisplayRole]); return True
         return False
 
     def data(self, idx, role=Qt.DisplayRole):
         r = self.rows[idx.row()]; col = idx.column()
         if role == Qt.CheckStateRole and col == 0:
             return Qt.Checked if r[0] in self.checked else Qt.Unchecked
-        if col >= len(COLS):
+        if col >= len(self.cols):
             if role == Qt.DisplayRole:
-                from .. import custom_fields as cf
                 extra = r[len(COLS) + 1] if len(r) > len(COLS) + 1 else ""
                 try:
                     import json
                     d = json.loads(extra) if extra else {}
                 except Exception:
                     d = {}
-                return str(d.get(self.cf_defs[col - len(COLS)], "")) if isinstance(d, dict) else ""
+                lbl = self.cf_defs[col - len(self.cols)]
+                # الحقول الإضافية مخزّنة namespaced لكل شاشة (entity:label) مع fallback للقديم المسطّح
+                return str(d.get(f"{self.cf_entity}:{lbl}", d.get(lbl, ""))) if isinstance(d, dict) else ""
             return None
-        v = r[col + 1]; key = COLS[col][0]
+        v = r[col + 1]; key = self.cols[col][0]
         if role == Qt.DisplayRole:
             if key == "active": return "نشط" if v else "معطل"
             if key == "price": return f"{v:,.2f}"
@@ -303,6 +321,10 @@ class ItemDialog(QDialog):
 class ItemsPage(QWidget):
     TITLE = "دليل أصناف المبيعات"; SUB = "كل أصناف الشركة بالكود والباركود والمقاس والفرز والسعر بالجنيه وسعر التصدير بالدولار"
     GS1_MODE = False   # أزرار GS1 (استيراد/تعديل/نسخ) تظهر بس في صفحة GS1 المستقلة؛ والأسعار بقت في «تعديل أسعار الأصناف»
+    COLS = COLS                 # أعمدة الجدول (دليل التصدير بيغيّرها لسعر الدولار)
+    CF_ENTITY = "item"          # كيان الحقول الإضافية (منفصل لكل شاشة)
+    EDIT_PRICE_COL = None       # لو محدّد: index عمود السعر اللي يتعدّل مباشرة
+    SORT_FILTER = None          # لو محدّد: set بالفرزات المسموحة (دليل التصدير = أول/ثاني)
 
     def __init__(self, user):
         super().__init__(); self.user = user
@@ -323,7 +345,10 @@ class ItemsPage(QWidget):
             bar.addWidget(theme.btn("✎ تعديل الصنف", "", self.edit))
             bar.addWidget(theme.btn("🗑 حذف أصناف", "danger", self.delete_items))
         v.addLayout(bar)
-        self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
+        self.model = ItemsModel([], self.COLS, self.CF_ENTITY); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
+        if self.EDIT_PRICE_COL is not None:       # تعديل السعر (الدولار) مباشرة في دليل التصدير
+            self.model.editable_cols = {self.EDIT_PRICE_COL}; self.model.can_edit = self.can_edit
+            self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.SelectedClicked | QAbstractItemView.EditKeyPressed)
         self.proxy.setDynamicSortFilter(False)      # أسرع وقت التعليم بالتشيك بوكس على آلاف الأصناف
         tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit, print_slot=self.print_checked)
         if self.can_edit:
@@ -342,7 +367,8 @@ class ItemsPage(QWidget):
         self.q.textChanged.connect(lambda *_: self._search_timer.start())
         self.only.toggled.connect(self.reload); self.no_gs1.toggled.connect(self.reload)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.table.doubleClicked.connect(lambda *_: self.edit())
+        if self.EDIT_PRICE_COL is None:           # في دليل التصدير الدبل-كليك بيعدّل خانة السعر مش بيفتح الديالوج
+            self.table.doubleClicked.connect(lambda *_: self.edit())
         self._loaded = False; self._loading = False
         self.reload()
 
@@ -358,8 +384,11 @@ class ItemsPage(QWidget):
         if self._loading: return                          # منع إعادة الدخول (كليك مرتين بسرعة)
         self._loading = True
         try:
-            rows = load_items(self.only.isChecked())
+            rows = load_items(self.only.isChecked(), self.COLS)
             if self.no_gs1.isChecked(): rows = [r for r in rows if gs1_missing(r[10])]   # r[10] = GS1 (فاضي أو قصير = ناقص)
+            if self.SORT_FILTER:          # دليل التصدير: أول/ثاني بس
+                from ..services import canon_sorting
+                rows = [r for r in rows if canon_sorting(r[5]) in self.SORT_FILTER]   # r[5] = الفرز
             self.model.beginResetModel(); self.model.rows = rows; self.model.endResetModel()
             self.count.setText(f"{len(self.model.rows):,} صنف")
             from .. import cycle as cy
@@ -548,6 +577,9 @@ class ExportItemsPage(ItemsPage):
     """دليل أصناف التصدير — نفس أصناف الشركة بس بالتركيز على سعر التصدير بالدولار للمتر.
     نفس كل وظائف دليل المبيعات (نشط/تصفية/إضافة/تعديل/حذف/استيراد/تصدير/طباعة/نموذج)."""
     TITLE = "دليل أصناف التصدير"
-    SUB = "كل أصناف الشركة بسعر التصدير بالدولار ($) للمتر — استيراد وتصدير وتعديل أصناف التصدير (نفس الأصناف، سعر الدولار)"
+    SUB = "أصناف التصدير (الفرز الأول والثاني) بسعر المتر بالدولار ($) — دوس على خانة السعر لتعديله مباشرة، أو استورد قايمة بالدولار"
     GS1_MODE = False
     CF_ENTITY = "item_export"
+    COLS = EXPORT_COLS                                  # سعر الدولار بدل الجنيه
+    EDIT_PRICE_COL = 7                                  # عمود «سعر التصدير ($)» يتعدّل مباشرة
+    SORT_FILTER = {"أول", "ثاني"}                        # التصدير = أول وثاني بس

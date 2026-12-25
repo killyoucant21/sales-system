@@ -63,6 +63,7 @@ class InvoiceEditor(QDialog):
         self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setInsertPolicy(QComboBox.NoInsert)
         self.cust.completer().setFilterMode(Qt.MatchContains); self.cust.completer().setCaseSensitivity(Qt.CaseInsensitive)
         self.cust.setMinimumWidth(320); self.load_customers()
+        self.pick_cust = theme.btn("🔍 اختيار العميل (F2)", "", self.choose_customer)
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
         self.pay = QComboBox(); self.pay.addItems(["آجل", "نقدي"])
@@ -71,7 +72,7 @@ class InvoiceEditor(QDialog):
             for w in s.scalars(select(Warehouse).where(Warehouse.active == True).order_by(Warehouse.id)): self.wh.addItem(w.name, w.id)  # noqa
         self.notes = QLineEdit(); self.notes.setPlaceholderText("مثال: التسليم في موقع العميل…")
         lab = lambda t: (lambda l: (l.setStyleSheet("color:#334155;font-weight:600"), l)[1])(QLabel(t))
-        ch = QHBoxLayout(); ch.addWidget(self.cust, 1); ch.addWidget(self.add_cust)
+        ch = QHBoxLayout(); ch.addWidget(self.cust, 1); ch.addWidget(self.pick_cust); ch.addWidget(self.add_cust)
         g.addWidget(lab("العميل"), 0, 0, 1, 2); g.addLayout(ch, 1, 0, 1, 2)
         g.addWidget(lab("تاريخ الفاتورة"), 0, 2); g.addWidget(self.date, 1, 2)
         g.addWidget(lab("طريقة الدفع"), 2, 0); g.addWidget(self.pay, 3, 0)
@@ -98,7 +99,7 @@ class InvoiceEditor(QDialog):
         self.t.horizontalHeader().setSectionResizeMode(C_DESC, QHeaderView.Stretch); self.t.horizontalHeader().setMinimumSectionSize(34)
         self.t.itemChanged.connect(self.changed); il.addWidget(self.t, 1); main.addWidget(itf, 1)
         from PySide6.QtGui import QShortcut, QKeySequence
-        QShortcut(QKeySequence("F2"), self, self.find_item)
+        QShortcut(QKeySequence("F2"), self, self.f2)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:600"); self.err.setWordWrap(True); main.addWidget(self.err)
 
         # ---------- ملخص الفاتورة
@@ -150,6 +151,22 @@ class InvoiceEditor(QDialog):
         if d.exec():
             with db.session() as s: cid = s.scalar(select(func.max(Customer.id)))
             self.load_customers(cid)
+
+    def choose_customer(self):
+        """بحث واختيار العميل بالاسم/الكود (زي إنشاء تصريح آجل)."""
+        from .cycle_widgets import PickFromList
+        items = [(self.cust.itemText(i), self.cust.itemData(i)) for i in range(self.cust.count())]
+        d = PickFromList(self, "اختار العميل", items, "ابحث باسم العميل أو كوده…")
+        if d.exec() and d.picked is not None:
+            idx = self.cust.findData(d.picked)
+            if idx >= 0: self.cust.setCurrentIndex(idx)
+
+    def f2(self):
+        """F2: لو التركيز على خانة العميل → بحث العملاء، غير كده → بحث الأصناف."""
+        if self.cust.hasFocus() or (self.cust.lineEdit() and self.cust.lineEdit().hasFocus()):
+            self.choose_customer()
+        else:
+            self.find_item()
 
     def load(self, inv_id):
         with db.session() as s:

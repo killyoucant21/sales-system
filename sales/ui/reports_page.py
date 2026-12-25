@@ -29,13 +29,16 @@ class ReportsPage(QWidget):
         bar2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, self.kind.currentText(), self.subtitle())))
         self.b_chart = theme.btn("📊 رسم بياني", "blue", self.toggle_chart); bar2.addWidget(self.b_chart)
         # اختيار عمود القيمة للرسم
-        self.chart_col = QComboBox(); self.chart_col.setMinimumWidth(150); self.chart_col.currentIndexChanged.connect(self._draw_chart); bar2.addWidget(self.chart_col)
+        self.chart_col_lbl = QLabel("عمود الرسم:"); self.chart_col_lbl.setStyleSheet("font-weight:600"); bar2.addWidget(self.chart_col_lbl)
+        self.chart_col = QComboBox(); self.chart_col.setMinimumWidth(170)
+        self.chart_col.setStyleSheet("QComboBox{border:1px solid #CBD5E1;border-radius:6px;padding:4px 8px;background:white}")
+        self.chart_col.currentIndexChanged.connect(self._draw_chart); bar2.addWidget(self.chart_col)
         bar2.addStretch(); self.info = QLabel(""); self.info.setObjectName("hint"); bar2.addWidget(self.info); v.addLayout(bar2)
         self.t.setAlternatingRowColors(True); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False)
-        self.t.setSelectionBehavior(QAbstractItemView.SelectRows); v.addWidget(self.t)
+        self.t.setSelectionBehavior(QAbstractItemView.SelectRows); v.addWidget(self.t, 1)
         self.chart = cw.BarChart(); self.chart.hide(); v.addWidget(self.chart)
         self._last_head = []; self._last_rows = []
-        self.chart_col.hide()
+        self.chart_col.hide(); self.chart_col_lbl.hide()
         self.kind.currentIndexChanged.connect(self.run)
         # F2 = تركيز خانة البحث (كود الصنف / العميل) وتحديد النص
         self.code.returnPressed.connect(self.run)
@@ -84,7 +87,9 @@ class ReportsPage(QWidget):
 
     def toggle_chart(self):
         show = not self.chart.isVisible()
-        self.chart.setVisible(show); self.chart_col.setVisible(show)
+        if show and not self._last_rows:        # مفيش بيانات لسه → شغّل التقرير الأول عشان الرسم ميطلعش فاضي
+            self.run()
+        self.chart.setVisible(show); self.chart_col.setVisible(show); self.chart_col_lbl.setVisible(show)
         self.b_chart.setText("📊 إخفاء الرسم" if show else "📊 رسم بياني")
         if show: self._draw_chart()
 
