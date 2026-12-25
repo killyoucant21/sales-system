@@ -495,6 +495,8 @@ def _make_invoice(s, d, user_name, status="نهائية"):
         pre = _pref(s, "exinv_prefix", "E-")
         while s.scalar(select(func.count(Invoice.id)).where(Invoice.number == f"{pre}{n}")): n += 1
         number = f"{pre}{n}"; c.value = str(n + 1); s.merge(c)
+    elif p and p.channel == "cash":
+        number, n, cnt = next_number(s, "cashinv_prefix", "cashinv_next", "N-"); cnt.value = str(n + 1)
     else:
         number, n, cnt = next_number(s); cnt.value = str(n + 1)
     inv = Invoice(number=number, date=dt.date.today(), customer_id=d.customer_id, warehouse_id=d.warehouse_id,

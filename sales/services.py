@@ -398,7 +398,10 @@ def save_invoice(data: dict, lines: list, user_name="", invoice_id=None):
             if inv.status != "مسودة": raise ValueError("الفاتورة دي مش مسودة — مينفعش تتعدّل")
             inv.lines.clear(); s.flush()
         else:
-            number, n, cnt = next_number(s)
+            if (data.get("payment") or "") == "نقدي":          # فاتورة نقدي = بادئة N-
+                number, n, cnt = next_number(s, "cashinv_prefix", "cashinv_next", "N-")
+            else:
+                number, n, cnt = next_number(s)
             inv = Invoice(number=number, created_by=user_name); s.add(inv)
             cnt.value = str(n + 1)
         inv.date = data["date"]; inv.customer_id = data["customer_id"]; inv.warehouse_id = data.get("warehouse_id")

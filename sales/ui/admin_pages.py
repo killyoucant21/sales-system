@@ -130,21 +130,17 @@ class UsersPage(QWidget):
             self.b_rec = theme.btn("🔑 مفتاح الطوارئ", "", self.recovery_key); bar.addWidget(self.b_rec)
             self.rec_lbl = theme.hint(""); bar.addWidget(self.rec_lbl)
         bar.addStretch(); v.addLayout(bar)
-        self.t = QTableWidget(0, 5); self.t.setHorizontalHeaderLabels(["المستخدم", "الاسم", "النوع", "الحالة", "إجراءات"]); self.t.verticalHeader().setDefaultSectionSize(36)
+        self.t = cw.table(["المستخدم", "الاسم", "النوع", "الحالة", "إجراءات"], (170, 230, 110, 110))
         tt.bar_buttons(bar, self, self.t, "المستخدمين")
-        self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.t.verticalHeader().setVisible(False); self.t.horizontalHeader().setStretchLastSection(True)
-        for i, w in enumerate((160, 220, 120)): self.t.setColumnWidth(i, w)
         v.addWidget(self.t); self.t.doubleClicked.connect(lambda *_: self.edit()); self.reload(); self._rec_info()
 
     def reload(self):
-        with db.session() as s: rows = list(s.scalars(select(User).order_by(User.id)))
-        self.t.setRowCount(len(rows))
-        for r, u in enumerate(rows):
-            a = QTableWidgetItem(u.username); a.setData(Qt.UserRole, u.id); self.t.setItem(r, 0, a)
-            for i, val in enumerate((u.full_name, "مدير" if u.is_admin else "مستخدم", "نشط" if u.active else "موقوف"), 1): self.t.setItem(r, i, QTableWidgetItem(val))
         from . import cycle_widgets as cw
-        cw.add_actions(self.t, [u.id for u in rows], lambda uid: [("edit", cw.on_row(self.t, uid, self.edit))])
+        with db.session() as s: objs = list(s.scalars(select(User).order_by(User.id)))
+        rows = [dict(id=u.id, username=u.username, full_name=u.full_name,
+                     kind="مدير" if u.is_admin else "مستخدم", status="نشط" if u.active else "موقوف") for u in objs]
+        cw.fill(self.t, rows, [("username", "b"), ("full_name", "r"), ("kind", ""), ("status", "s")])
+        cw.add_actions(self.t, rows, lambda r: [("edit", cw.on_row(self.t, r["id"], self.edit))])
 
     def _rec_info(self):
         if not getattr(self, "rec_lbl", None): return
@@ -194,9 +190,13 @@ class SettingsPage(QWidget):
             self.w[k] = QLineEdit(sv.get_setting(k)); f.addRow(lbl, self.w[k])
         v.addWidget(g)
         g2 = QGroupBox("ترقيم الفواتير"); f2 = QFormLayout(g2)
-        self.w["inv_prefix"] = QLineEdit(sv.get_setting("inv_prefix", "A-")); f2.addRow("بادئة الرقم (مثلاً A-)", self.w["inv_prefix"])
-        self.next = QSpinBox(); self.next.setRange(1, 99_999_999); self.next.setValue(int(sv.get_setting("inv_next", "1") or 1)); f2.addRow("رقم الفاتورة الجاية", self.next)
-        self.vat = QSpinBox(); self.vat.setRange(0, 30); self.vat.setValue(int(float(sv.get_setting("vat_rate", "14")))); self.vat.setSuffix(" %"); f2.addRow("ضريبة القيمة المضافة", self.vat)
+        self.w["inv_prefix"] = QLineEdit(sv.get_setting("inv_prefix", "A-")); f2.addRow("بادئة المبيعات المحلي (مثلاً A-)", self.w["inv_prefix"])
+        self.next = QSpinBox(); self.next.setRange(1, 99_999_999); self.next.setValue(int(sv.get_setting("inv_next", "1") or 1)); f2.addRow("رقم فاتورة المحلي الجاية", self.next)
+        self.w["cashinv_prefix"] = QLineEdit(sv.get_setting("cashinv_prefix", "N-")); f2.addRow("بادئة النقدي (N-)", self.w["cashinv_prefix"])
+        self.cashnext = QSpinBox(); self.cashnext.setRange(1, 99_999_999); self.cashnext.setValue(int(sv.get_setting("cashinv_next", "1") or 1)); f2.addRow("رقم فاتورة النقدي الجاية", self.cashnext)
+        self.w["exinv_prefix"] = QLineEdit(sv.get_setting("exinv_prefix", "E-")); f2.addRow("بادئة التصدير (E-)", self.w["exinv_prefix"])
+        self.exnext = QSpinBox(); self.exnext.setRange(1, 99_999_999); self.exnext.setValue(int(sv.get_setting("exinv_next", "1") or 1)); f2.addRow("رقم فاتورة التصدير الجاية", self.exnext)
+        self.vat = QSpinBox(); self.vat.setRange(0, 30); self.vat.setValue(int(float(sv.get_setting("vat_rate", "14")))); self.vat.setSuffix(" %"); f2.addRow("ضريبة القيمة المضافة (على الكل)", self.vat)
         self.idle = QSpinBox(); self.idle.setRange(0, 240); self.idle.setValue(int(sv.get_setting("idle_logout_min", "15") or 15)); self.idle.setSuffix(" دقيقة")
         self.idle.setSpecialValueText("مقفول"); f2.addRow("خروج أوتوماتيك لو الجهاز ساب من غير شغل", self.idle)
         v.addWidget(g2)
@@ -278,7 +278,8 @@ class SettingsPage(QWidget):
         ImportLogDialog(self).exec()
 
     def save(self):
-        vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value(); vals["exinv_next"] = self.exnext.value()
+        vals = {k: w.text().strip() for k, w in self.w.items()}; vals["inv_next"] = self.next.value(); vals["vat_rate"] = self.vat.value()
+        vals["exinv_next"] = self.exnext.value(); vals["cashinv_next"] = self.cashnext.value()
         vals["idle_logout_min"] = str(self.idle.value())
         sv.set_settings(vals); theme.info(self, "اتحفظت الإعدادات")
 
