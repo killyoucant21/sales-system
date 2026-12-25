@@ -187,7 +187,7 @@ class EtaPage(QWidget):
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False); self.t.verticalHeader().setDefaultSectionSize(42)
         self.t.setAlternatingRowColors(True); self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        self.t.setMinimumHeight(520)      # الجدول يبان كبير وواضح مش مضغوط تحت الكروت
+        self.t.setMinimumHeight(600)      # الجدول يبان كبير وواضح مش مضغوط تحت الكروت
         self.t.horizontalHeader().setMinimumSectionSize(70)
         for i, wd in enumerate((90, 110, 95, 0, 110, 110, 180, 70, 150, 240)):
             if wd: self.t.setColumnWidth(i, wd)
@@ -274,14 +274,14 @@ class EtaPage(QWidget):
 
     def kpi_card(self, idx, title, value, tint, color, ic, sub=""):
         # كروت مُصغّرة (ارتفاع أقل) عشان الجدول ياخد أكبر مساحة ممكنة من الشاشة
-        f, l = theme.card(); f.setMaximumHeight(72)
-        try: l.setContentsMargins(10, 6, 10, 6)
+        f, l = theme.card(); f.setMaximumHeight(58)
+        try: l.setContentsMargins(8, 3, 8, 3)
         except Exception: pass
-        h = QHBoxLayout(); h.setSpacing(8); b = QLabel(); b.setFixedSize(34, 34); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 18))
-        b.setStyleSheet(f"background:{tint};border-radius:9px"); h.addWidget(b)
-        c = QVBoxLayout(); c.setSpacing(0); a = QLabel(title); a.setStyleSheet("color:#475569;font-size:8.5pt"); n = QLabel(value); n.setStyleSheet(f"font-size:15pt;font-weight:bold;color:{color}")
+        h = QHBoxLayout(); h.setSpacing(6); b = QLabel(); b.setFixedSize(26, 26); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 15))
+        b.setStyleSheet(f"background:{tint};border-radius:7px"); h.addWidget(b)
+        c = QVBoxLayout(); c.setSpacing(0); a = QLabel(title); a.setStyleSheet("color:#475569;font-size:7.5pt"); n = QLabel(value); n.setStyleSheet(f"font-size:13pt;font-weight:bold;color:{color}")
         c.addWidget(a); c.addWidget(n)
-        if sub: s_ = QLabel(sub); s_.setStyleSheet("color:#94A3B8;font-size:8pt"); c.addWidget(s_)
+        if sub: s_ = QLabel(sub); s_.setStyleSheet("color:#94A3B8;font-size:7pt"); c.addWidget(s_)
         h.addLayout(c, 1); l.addLayout(h); self.kpi.addWidget(f, idx // 4, idx % 4)
 
     def reload(self, *_):
@@ -449,7 +449,7 @@ class EtaPage(QWidget):
         self.xt.setColumnWidth(1, 150)
         self.xt.setSelectionBehavior(QAbstractItemView.SelectRows); self.xt.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.xt.setEditTriggers(QAbstractItemView.NoEditTriggers); self.xt.verticalHeader().setVisible(False); self.xt.verticalHeader().setDefaultSectionSize(40)
-        self.xt.setMinimumHeight(520); self.xt.setAlternatingRowColors(True)      # جدول المعاينة يبان كبير وواضح
+        self.xt.setMinimumHeight(600); self.xt.setAlternatingRowColors(True)      # جدول المعاينة يبان كبير وواضح
         self.xt.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         for i, wd in enumerate((110, 90, 260, 120, 110, 230)): self.xt.setColumnWidth(i, wd)
         from . import cycle_widgets as cw

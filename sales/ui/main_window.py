@@ -13,7 +13,7 @@ from .customers_page import CustomersPage
 from .invoices_page import InvoicesPage, InvoiceEditor
 from .collections_page import CollectionsPage
 from .finance_pages import (ChecksPage, ExpensesPage, CashboxPage, CashInPage, CashOutPage, BankReceiptsPage,
-                            CreditCashPage, CustomerStatementPage, CustomerWithdrawalsPage, PurchasesJournalPage)
+                            CreditCashPage, CustomerStatementPage, CustomerWithdrawalsPage, PurchasesJournalPage, AccountTreePage)
 from .manager_page import ManagerPage
 from .chat_page import ChatPage
 from .profile_page import ProfilePage
@@ -95,14 +95,31 @@ class Dashboard(QWidget):
         name = (user.full_name or user.username).split()[0] if (user.full_name or user.username) else ""
         self.hello = QLabel(f"{greeting()} يا {name}، دي نظرة سريعة على مبيعات النهارده"); self.hello.setStyleSheet(f"color:{theme.MUTED};background:transparent"); tcol.addWidget(self.hello)
         hd.addLayout(tcol); hd.addStretch()
-        self.search = QLineEdit(); self.search.setPlaceholderText("ابحث عن فاتورة أو عميل…"); self.search.setFixedWidth(300)
-        self.search.addAction(icon("search", theme.MUTED), QLineEdit.LeadingPosition); self.search.returnPressed.connect(self.do_search)
-        hd.addWidget(self.search)
-        if sv.can(user, "inv_edit"):
-            nb = theme.btn("فاتورة جديدة", "primary", self.new_invoice); nb.setIcon(icon("plus", "white")); nb.setMinimumHeight(44); hd.addWidget(nb)
-        ini = QLabel("".join(x[0] for x in (user.full_name or user.username).split()[:2])); ini.setFixedSize(44, 44); ini.setAlignment(Qt.AlignCenter)
-        ini.setStyleSheet("background:#CCFBF1;color:#115E59;border-radius:22px;font-weight:bold;font-size:12pt")
-        hd.addWidget(ini); v.addLayout(hd)
+        # ---- كارت المستخدم الداخل: صورته + اسمه + قسمه (بدل البحث وزرار الفاتورة الجديدة)
+        name_full = (user.full_name or user.username) or ""
+        dept = (getattr(user, "job_title", "") or "").strip() or ("مدير النظام" if user.is_admin else "مستخدم")
+        av = QLabel(); av.setFixedSize(50, 50); av.setAlignment(Qt.AlignCenter)
+        pm = None
+        try:
+            from .profile_page import photo_pixmap
+            pm = photo_pixmap(getattr(user, "photo", "") or "", 50)
+        except Exception:
+            pm = None
+        if pm:
+            from PySide6.QtGui import QPainter, QPainterPath
+            rounded = QPixmap(50, 50); rounded.fill(Qt.transparent)
+            _p = QPainter(rounded); _p.setRenderHint(QPainter.Antialiasing)
+            _path = QPainterPath(); _path.addEllipse(0, 0, 50, 50); _p.setClipPath(_path)
+            _p.drawPixmap(0, 0, pm.scaled(50, 50, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)); _p.end()
+            av.setPixmap(rounded)
+        else:
+            av.setText("".join(x[0] for x in name_full.split()[:2]))
+            av.setStyleSheet("background:#CCFBF1;color:#115E59;border-radius:25px;font-weight:bold;font-size:13pt")
+        uinfo = QVBoxLayout(); uinfo.setSpacing(0)
+        _nm = QLabel(name_full); _nm.setStyleSheet("font-weight:bold;font-size:12pt;color:#0F172A;background:transparent")
+        _dp = QLabel(dept); _dp.setStyleSheet("color:#64748B;background:transparent;font-size:9.5pt")
+        uinfo.addWidget(_nm); uinfo.addWidget(_dp)
+        hd.addWidget(av); hd.addSpacing(8); hd.addLayout(uinfo); v.addLayout(hd)
 
         # ---- الشغل المستني (من التنبيهات)
         self.todo_card, tl0 = theme.card(); th0 = QHBoxLayout(); th0.addWidget(theme.h2("🔔 الشغل اللي مستنيك")); th0.addStretch()
@@ -137,8 +154,7 @@ class Dashboard(QWidget):
 
         # ---- آخر الفواتير
         rf, rl = theme.card(); rh = QHBoxLayout(); rh.addWidget(theme.h2("آخر الفواتير")); rh.addStretch()
-        rh.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.recent, "آخر الفواتير")))
-        lk = theme.btn("كل الفواتير", "link", lambda: self.main and self.main.go("فواتير المبيعات")); rh.addWidget(lk); rl.addLayout(rh)
+        rh.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.recent, "آخر الفواتير"))); rl.addLayout(rh)
         self.recent = QTableWidget(0, 7)
         self.recent.setHorizontalHeaderLabels(["رقم الفاتورة", "العميل", "التاريخ", "النوع", "الدفع", "الإجمالي", "حالة الضرائب"])
         self.recent.verticalHeader().setVisible(False); self.recent.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -287,7 +303,7 @@ NAV = [
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("دليل أصناف التصدير", "box"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
-    ("الإدارة المالية والحسابات", [("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
+    ("الإدارة المالية والحسابات", [("شجرة التوجيه الحسابي", "report"), ("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
                                    ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("كشف حساب العملاء", "report"),
                                    ("حساب مسحوبات العملاء", "users2"), ("وارد الصندوق - عملاء آجل", "coins"),
                                    ("::sub", "يومية المشتريات والموردين", "report", [
@@ -378,7 +394,7 @@ class MainWindow(QMainWindow):
                    "إذون تسليم مبيعات محلي": c("warehouse_issue"), "إذون تسليم محلي (الأرشيف)": c("inv_view", "reports"),
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok, "التحصيل من العملاء": c("collections", "collections_cancel", "reports"),
-                   "وارد الصندوق": c("collections", "collections_cancel", "reports"), "صادر الصندوق": c("expenses", "reports"), "يومية حركة الخزينة": c("cashbox", "reports"),
+                   "شجرة التوجيه الحسابي": c("cashbox", "expenses", "settings"), "وارد الصندوق": c("collections", "collections_cancel", "reports"), "صادر الصندوق": c("expenses", "reports"), "يومية حركة الخزينة": c("cashbox", "reports"),
                    "وارد الشيكات (أوراق القبض)": c("checks", "collections", "reports"), "المقبوضات البنكية": c("collections", "reports"),
                    "كشف حساب العملاء": c("collections", "reports", "inv_view"), "حساب مسحوبات العملاء": c("collections", "reports"),
                    "وارد الصندوق - عملاء آجل": c("cashbox", "collections", "reports"),
@@ -411,7 +427,7 @@ class MainWindow(QMainWindow):
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
-                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CollectionsPage, "صادر الصندوق": ExpensesPage, "يومية حركة الخزينة": CashboxPage,
+                   "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CollectionsPage, "صادر الصندوق": ExpensesPage, "يومية حركة الخزينة": CashboxPage, "شجرة التوجيه الحسابي": AccountTreePage,
                    "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "كشف حساب العملاء": CustomerStatementPage,
                    "حساب مسحوبات العملاء": CustomerWithdrawalsPage, "وارد الصندوق - عملاء آجل": CreditCashPage,
                    "سجل الموردين الموحّد": SuppliersRegisterPage, "دليل وحسابات الموردين": SuppliersAccountsPage,

@@ -4,7 +4,7 @@ import datetime as dt
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from . import db
-from .models import Payment, Expense, CashMove, Customer, Setting
+from .models import Payment, Expense, CashMove, Customer, Setting, AccountNode
 
 EXPENSE_CATS = ["كهرباء ومياه", "إيجار", "نقل وشحن", "صيانة", "مرتبات", "مصاريف إدارية", "عمولات", "ضرائب ورسوم",
                 "دعاية وتسويق", "مشتريات نثرية", "بنزين وانتقالات", "أخرى"]
@@ -71,14 +71,14 @@ def checks_due_alert() -> int:
 
 
 # ----------------------------------------------------------------- المصروفات
-def add_expense(category, amount, user_name="", date=None, method="نقدي", ref="", notes="", number=None):
+def add_expense(category, amount, user_name="", date=None, method="نقدي", ref="", notes="", number=None, account=""):
     amount = round(float(amount or 0), 2)
     if amount <= 0: raise ValueError("اكتب المبلغ")
     if not (category or "").strip(): raise ValueError("اختار بند المصروف")
     with db.session() as s:
         if number and s.scalar(select(func.count(Expense.id)).where(Expense.number == number)): raise ValueError("رقم المصروف موجود")
         e = Expense(number=number or _next(s, Expense, "EX", "ex_next"), date=date or dt.date.today(), category=category.strip(),
-                    amount=amount, method=method, ref=(ref or "").strip(), notes=(notes or "").strip(), created_by=user_name)
+                    amount=amount, method=method, ref=(ref or "").strip(), notes=(notes or "").strip(), account=(account or "").strip(), created_by=user_name)
         s.add(e); s.commit(); return e.number
 
 
@@ -103,14 +103,14 @@ def expenses_list(d1=None, d2=None, q="", category="") -> list[dict]:
 
 
 # ----------------------------------------------------------------- الخزنة
-def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=None):
+def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=None, account=""):
     amount = round(float(amount or 0), 2)
     if amount <= 0: raise ValueError("اكتب المبلغ")
     if direction not in ("وارد", "منصرف"): raise ValueError("النوع")
     if not (reason or "").strip(): raise ValueError("اكتب السبب")
     with db.session() as s:
         m = CashMove(number=number or _next(s, CashMove, "CM", "cm_next"), date=date or dt.date.today(), direction=direction,
-                     amount=amount, reason=reason.strip(), ref=(ref or "").strip(), created_by=user_name)
+                     amount=amount, reason=reason.strip(), ref=(ref or "").strip(), account=(account or "").strip(), created_by=user_name)
         s.add(m); s.commit(); return m.number
 
 
@@ -195,3 +195,107 @@ def credit_cash_receipts(d1=None, d2=None, q=""):
     with db.session() as s:
         agents = {c.id for c in s.scalars(select(Customer).where(Customer.kind != "export"))}
     return [r for r in _pay_rows(["نقدي"], d1, d2, q)]
+
+
+# ====================================================================== شجرة التوجيه الحسابي
+# الحسابات الرئيسية الافتراضية (من النظام القديم) — المستخدم يقدر يضيف/يعدّل/يضيف حسابات فرعية (مراكز تكلفة)
+DEFAULT_MAIN_ACCOUNTS = [
+    "حساب رئيسي", "حساب العملاء", "حساب موردين", "موردين", "مدينون", "دائنون",
+    "المرتبات", "إيرادات متنوعة", "توريد", "حساب شخصي", "حساب مصروفات تشغيل",
+    "م إدارية وعمومية", "إدارة عموم", "مبالغ تحت التسوية", "مباني وإنشاءات",
+    "وسائل نقل وانتقال", "صيانة وإصلاحات", "مصاريف بنكية",
+]
+
+
+def seed_accounts_if_empty():
+    with db.session() as s:
+        if s.scalar(select(func.count(AccountNode.id))):
+            return
+        for i, name in enumerate(DEFAULT_MAIN_ACCOUNTS):
+            s.add(AccountNode(name=name, kind="main", parent_id=None, sort=i, active=True))
+        s.commit()
+
+
+def account_tree() -> list[dict]:
+    """الشجرة كاملة: كل حساب رئيسي ومعاه حساباته الفرعية (مراكز التكلفة)."""
+    seed_accounts_if_empty()
+    with db.session() as s:
+        nodes = list(s.scalars(select(AccountNode).order_by(AccountNode.sort, AccountNode.id)))
+    mains = [n for n in nodes if n.parent_id is None]
+    subs_by = {}
+    for n in nodes:
+        if n.parent_id is not None:
+            subs_by.setdefault(n.parent_id, []).append(n)
+    out = []
+    for m in mains:
+        out.append(dict(id=m.id, name=m.name, active=m.active,
+                        subs=[dict(id=x.id, name=x.name, active=x.active) for x in subs_by.get(m.id, [])]))
+    return out
+
+
+def account_options(active_only=True) -> list[dict]:
+    """قائمة مسطّحة للاستخدام في القوائم المنسدلة (التوجيه الحسابي): [{id, label}].
+    الحساب الفرعي بيظهر «الرئيسي ← الفرعي»."""
+    seed_accounts_if_empty()
+    with db.session() as s:
+        nodes = list(s.scalars(select(AccountNode).order_by(AccountNode.sort, AccountNode.id)))
+    names = {n.id: n.name for n in nodes}
+    out = []
+    for n in nodes:
+        if active_only and not n.active:
+            continue
+        if n.parent_id is None:
+            out.append(dict(id=n.id, label=n.name))
+        else:
+            out.append(dict(id=n.id, label=f"{names.get(n.parent_id, '')} ← {n.name}"))
+    return out
+
+
+def account_label(node_id) -> str:
+    if not node_id:
+        return ""
+    with db.session() as s:
+        n = s.get(AccountNode, int(node_id)) if str(node_id).isdigit() else None
+        if not n:
+            return ""
+        if n.parent_id is None:
+            return n.name
+        p = s.get(AccountNode, n.parent_id)
+        return f"{p.name if p else ''} ← {n.name}"
+
+
+def add_account(name, kind="main", parent_id=None):
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("اكتب اسم الحساب")
+    with db.session() as s:
+        mx = s.scalar(select(func.coalesce(func.max(AccountNode.sort), 0))) or 0
+        node = AccountNode(name=name, kind=("sub" if parent_id else "main"),
+                           parent_id=int(parent_id) if parent_id else None, sort=mx + 1, active=True)
+        s.add(node); s.commit(); return node.id
+
+
+def rename_account(node_id, name):
+    with db.session() as s:
+        n = s.get(AccountNode, int(node_id))
+        if n:
+            n.name = (name or "").strip() or n.name; s.commit()
+
+
+def toggle_account(node_id, active):
+    with db.session() as s:
+        n = s.get(AccountNode, int(node_id))
+        if n:
+            n.active = bool(active); s.commit()
+
+
+def delete_account(node_id):
+    """بيحذف الحساب (ومعاه فروعه لو رئيسي). مش بيأثر على حركات قديمة (بتحتفظ باسم التوجيه كنص)."""
+    with db.session() as s:
+        n = s.get(AccountNode, int(node_id))
+        if not n:
+            return
+        if n.parent_id is None:
+            for sub in s.scalars(select(AccountNode).where(AccountNode.parent_id == n.id)):
+                s.delete(sub)
+        s.delete(n); s.commit()

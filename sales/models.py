@@ -325,6 +325,18 @@ class PriceLog(Base):
     user: Mapped[str] = mapped_column(String(60), default="")
 
 
+class AccountNode(Base):
+    """شجرة التوجيه الحسابي: حسابات رئيسية + حسابات/مراكز تكلفة فرعية تحتها.
+    بتظهر كـ «التوجيه الحسابي» في وارد/صادر الصندوق وواردات البنوك والمصروفات."""
+    __tablename__ = "account_nodes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), default="", index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="main")        # main / sub (مركز تكلفة)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("account_nodes.id"), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class EtaSendLog(Base):
     """سجل إرسال الفواتير الإلكترونية الموحّد — بيتسجّل فيه كل فاتورة اتبعتت للمصلحة،
     سواء من داخل البرنامج (وسيط التوقيع) أو من «الإرسال من ملف Excel». منه بتتحسب إحصائيات الشاشة."""
@@ -463,6 +475,7 @@ class Expense(Base):
     category: Mapped[str] = mapped_column(String(60), default="", index=True)
     amount: Mapped[float] = mapped_column(Float, default=0)
     method: Mapped[str] = mapped_column(String(20), default="نقدي")                # نقدي / بنك
+    account: Mapped[str] = mapped_column(String(160), default="")                   # التوجيه الحسابي
     ref: Mapped[str] = mapped_column(String(60), default="")
     notes: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)
@@ -481,6 +494,7 @@ class CashMove(Base):
     direction: Mapped[str] = mapped_column(String(10), default="وارد")             # وارد / منصرف
     amount: Mapped[float] = mapped_column(Float, default=0)
     reason: Mapped[str] = mapped_column(String(120), default="")
+    account: Mapped[str] = mapped_column(String(160), default="")                   # التوجيه الحسابي
     ref: Mapped[str] = mapped_column(String(60), default="")
     status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)
     created_by: Mapped[str] = mapped_column(String(60), default="")
@@ -500,6 +514,7 @@ class Payment(Base):
     method: Mapped[str] = mapped_column(String(20), default="نقدي")                # نقدي / شيك / تحويل بنكي / إيداع
     ref: Mapped[str] = mapped_column(String(60), default="")                        # رقم الشيك / الإيصال / التحويل
     bank: Mapped[str] = mapped_column(String(80), default="")
+    account: Mapped[str] = mapped_column(String(160), default="")                   # التوجيه الحسابي
     due_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)           # استحقاق الشيك
     notes: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(10), default="مسجل", index=True)    # مسجل / ملغي

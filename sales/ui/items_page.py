@@ -324,6 +324,7 @@ class ItemsPage(QWidget):
             bar.addWidget(theme.btn("🗑 حذف أصناف", "danger", self.delete_items))
         v.addLayout(bar)
         self.model = ItemsModel([]); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
+        self.proxy.setDynamicSortFilter(False)      # أسرع وقت التعليم بالتشيك بوكس على آلاف الأصناف
         tt.bar_buttons(bar, self, self.table, "الأصناف", self.imp, self.can_edit, print_slot=self.print_checked)
         if self.can_edit:
             bar.addWidget(theme.btn("نموذج الاستيراد", "", self.template))
@@ -492,7 +493,11 @@ class ItemPicker(QDialog):
         self.q = QLineEdit(text); self.q.setPlaceholderText("اكتب جزء من الكود أو الاسم أو اللون أو المقاس..."); v.addWidget(self.q)
         self.model = ItemsModel(load_items(True)); self.table, self.proxy = make_table(self.model); v.addWidget(self.table)
         for i, w in enumerate((150, 130, 120, 80, 70, 70, 100, 80, 80, 60)): self.table.setColumnWidth(i, w)
-        self.q.textChanged.connect(self.proxy.setFilterFixedString); self.proxy.setFilterFixedString(text)
+        self.proxy.setDynamicSortFilter(False)      # مايعيدش الفلترة/الترتيب وقت التعليم بالتشيك بوكس (أسرع بكتير على آلاف الأصناف)
+        # تأخير بسيط للبحث: مايفلترش إلا لما تبطّل كتابة (عشان مايهنجش)
+        self._ptimer = QTimer(self); self._ptimer.setSingleShot(True); self._ptimer.setInterval(260)
+        self._ptimer.timeout.connect(lambda: self.proxy.setFilterFixedString(self.q.text()))
+        self.q.textChanged.connect(lambda *_: self._ptimer.start()); self.proxy.setFilterFixedString(text)
         self.table.doubleClicked.connect(lambda *_: self.pick())
         self.q.returnPressed.connect(self.pick)
         # التصدير: أول وتاني بس افتراضيًا + زرار لإظهار التجاري/الرابع. المحلي: كل الفرزات

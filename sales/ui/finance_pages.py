@@ -9,6 +9,53 @@ from . import theme, cycle_widgets as cw, table_tools as tt
 PURPLE, GREEN, RED = "#7C3AED", theme.GREEN, theme.RED
 
 
+def _account_combo(current=""):
+    """قائمة منسدلة بالتوجيه الحسابي (من شجرة الحسابات) — بترجّع الـ label في currentData."""
+    c = QComboBox(); c.addItem("— اختر التوجيه —", "")
+    try:
+        for o in fin.account_options():
+            c.addItem(o["label"], o["label"])
+    except Exception:
+        pass
+    if current:
+        i = c.findData(current)
+        if i < 0: c.addItem(current, current); i = c.count() - 1
+        c.setCurrentIndex(i)
+    c.setMaxVisibleItems(18)
+    try:
+        from .cycle_widgets import _COMBO_POPUP_QSS
+        c.setStyleSheet((c.styleSheet() or "") + _COMBO_POPUP_QSS); c.view().setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+    except Exception:
+        pass
+    return c
+
+
+class CashMoveDialog(QDialog):
+    """إيداع/سحب كاش مع التوجيه الحسابي والبيان."""
+    def __init__(self, user, direction, parent=None):
+        super().__init__(parent); self.user = user; self.direction = direction; self.number = None
+        title = "إيداع / إضافة كاش" if direction == "وارد" else "سحب / إيداع بنك"
+        self.setWindowTitle(title); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(460)
+        v = QVBoxLayout(self); v.addWidget(theme.h2(title))
+        f = QFormLayout()
+        self.amount = QDoubleSpinBox(); self.amount.setRange(0, 1e9); self.amount.setDecimals(2); self.amount.setGroupSeparatorShown(True); self.amount.setMinimumHeight(34); f.addRow("المبلغ", self.amount)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.account = _account_combo(); f.addRow("التوجيه الحسابي", self.account)
+        self.reason = QLineEdit(); self.reason.setPlaceholderText("سبب الحركة (مثال: إيداع في البنك / عهدة / إضافة رأس مال)"); f.addRow("البيان / السبب", self.reason)
+        self.ref = QLineEdit(); f.addRow("مرجع / إيصال", self.ref)
+        v.addLayout(f)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED}"); v.addWidget(self.err)
+        h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("حفظ", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
+
+    def save(self):
+        try:
+            self.number = fin.add_cash(self.direction, self.amount.value(), self.reason.text(), self.user.username,
+                                       self.date.date().toPython(), self.ref.text(), account=self.account.currentData() or "")
+        except ValueError as e:
+            self.err.setText(str(e)); return
+        self.accept()
+
+
 # ===================================================================== الشيكات
 class ChecksPage(QWidget):
     VIEWS = [("تحت التحصيل", "due"), ("محصّلة", "cashed"), ("مرتدة", "bounced"), ("الكل", "")]
@@ -75,6 +122,7 @@ class ExpenseDialog(QDialog):
         self.amount = QDoubleSpinBox(); self.amount.setRange(0, 1e9); self.amount.setDecimals(2); self.amount.setGroupSeparatorShown(True); self.amount.setMinimumHeight(34); f.addRow("المبلغ", self.amount)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
         self.method = QComboBox(); self.method.addItems(["نقدي", "بنك"]); f.addRow("مصدر الدفع", self.method)
+        self.account = _account_combo(); f.addRow("التوجيه الحسابي", self.account)
         self.ref = QLineEdit(); f.addRow("مرجع / إيصال", self.ref)
         self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
         from . import cf_widgets as _cfw
@@ -89,7 +137,8 @@ class ExpenseDialog(QDialog):
 
     def save(self):
         try: self.number = fin.add_expense(self.cat.currentText(), self.amount.value(), self.user.username,
-                                           self.date.date().toPython(), self.method.currentText(), self.ref.text(), self.notes.text())
+                                           self.date.date().toPython(), self.method.currentText(), self.ref.text(), self.notes.text(),
+                                           account=self.account.currentData() or "")
         except ValueError as e: self.err.setText(str(e)); return
         from . import cf_widgets as _cfw
         from ..models import Expense as _Exp
@@ -185,13 +234,8 @@ class CashboxPage(QWidget):
                     ("منصرف الفترة", f"{vout:,.2f}", RED), ("شيكات تحت التحصيل", f"{st['due_amount']:,.2f}", PURPLE)])
 
     def move(self, direction):
-        amt, ok = QInputDialog.getDouble(self, "إيداع/إضافة كاش" if direction == "وارد" else "سحب/إيداع بنك", "المبلغ:", 0, 0, 1e9, 2)
-        if not ok or amt <= 0: return
-        reason, ok = QInputDialog.getText(self, "السبب", "سبب الحركة (مثال: إيداع في البنك / عهدة / إضافة رأس مال):")
-        if not ok or not reason.strip(): return
-        try: fin.add_cash(direction, amt, reason, self.user.username)
-        except ValueError as e: theme.warn(self, str(e)); return
-        theme.info(self, "اتسجلت ✓", "تم"); self.reload()
+        if CashMoveDialog(self.user, direction, self).exec():
+            theme.info(self, "اتسجلت ✓", "تم"); self.reload()
 
 
 # ===================================================================== قوائم عرض بسيطة (وارد/صادر/بنكي)
@@ -250,6 +294,83 @@ class CreditCashPage(_MoneyView):
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).credit_cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 340, "r"),
             ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
+
+
+class AccountTreePage(QWidget):
+    """شجرة التوجيه الحسابي: حسابات رئيسية + حسابات/مراكز تكلفة فرعية — بتظهر في «التوجيه الحسابي» في كل حركات الصندوق والبنوك والمصروفات."""
+    TITLE = "شجرة التوجيه الحسابي"
+
+    def __init__(self, user):
+        from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
+        self._QTWI = QTreeWidgetItem
+        super().__init__(); self.user = user; self.can = sv.has_perm(user, "cashbox") or user.is_admin
+        v = cw.page_layout(self)
+        acts = [theme.btn("↻ تحديث", "", self.reload)]
+        if self.can:
+            acts = [theme.btn("＋ حساب رئيسي", "green", self.add_main),
+                    theme.btn("＋ حساب فرعي", "blue", self.add_sub),
+                    theme.btn("✎ إعادة تسمية", "", self.rename),
+                    theme.btn("🚫 تفعيل/إيقاف", "", self.toggle),
+                    theme.btn("🗑 حذف", "danger", self.remove)] + acts
+        v.addWidget(cw.banner(self.TITLE, "الحسابات الرئيسية ومراكز التكلفة الفرعية تحتها — دي اللي بتظهر كـ «التوجيه الحسابي» في وارد/صادر الصندوق والمصروفات وواردات البنوك", acts, "#0F766E"))
+        v.addWidget(theme.hint("الحساب الرئيسي = بند أساسي (زي: المرتبات، موردين، مباني وإنشاءات). الفرعي = مركز تكلفة تحت رئيسي. الحركات القديمة بتحتفظ باسم التوجيه حتى لو عدّلت الشجرة."))
+        self.tree = QTreeWidget(); self.tree.setHeaderLabels(["الحساب", "النوع", "الحالة"])
+        self.tree.setColumnWidth(0, 420); self.tree.setColumnWidth(1, 160); self.tree.setAlternatingRowColors(True)
+        v.addWidget(self.tree, 1)
+        if not self.can: v.addWidget(theme.hint("🔒 التعديل محتاج صلاحية «الخزنة»."))
+        self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        self.tree.clear()
+        for m in fin.account_tree():
+            it = self._QTWI([m["name"], "رئيسي", "نشط" if m["active"] else "موقوف"]); it.setData(0, Qt.UserRole, m["id"])
+            f = it.font(0); f.setBold(True); it.setFont(0, f)
+            for sub in m["subs"]:
+                ch = self._QTWI([sub["name"], "فرعي (مركز تكلفة)", "نشط" if sub["active"] else "موقوف"]); ch.setData(0, Qt.UserRole, sub["id"])
+                it.addChild(ch)
+            self.tree.addTopLevelItem(it)
+        self.tree.expandAll()
+
+    def _sel(self):
+        it = self.tree.currentItem()
+        return (it, it.data(0, Qt.UserRole)) if it else (None, None)
+
+    def add_main(self):
+        name, ok = QInputDialog.getText(self, "حساب رئيسي جديد", "اسم الحساب الرئيسي:")
+        if ok and name.strip():
+            try: fin.add_account(name, "main", None)
+            except ValueError as e: theme.warn(self, str(e)); return
+            self.reload()
+
+    def add_sub(self):
+        it, nid = self._sel()
+        if not it: theme.info(self, "اختار الحساب الرئيسي اللي هتضيف تحته الفرعي."); return
+        if it.parent() is not None: it = it.parent(); nid = it.data(0, Qt.UserRole)   # لو مختار فرعي، نضيف تحت رئيسيه
+        name, ok = QInputDialog.getText(self, "حساب فرعي جديد", f"مركز تكلفة فرعي تحت «{it.text(0)}»:")
+        if ok and name.strip():
+            try: fin.add_account(name, "sub", nid)
+            except ValueError as e: theme.warn(self, str(e)); return
+            self.reload()
+
+    def rename(self):
+        it, nid = self._sel()
+        if not it: return
+        name, ok = QInputDialog.getText(self, "إعادة تسمية", "الاسم الجديد:", text=it.text(0))
+        if ok and name.strip(): fin.rename_account(nid, name); self.reload()
+
+    def toggle(self):
+        it, nid = self._sel()
+        if not it: return
+        fin.toggle_account(nid, it.text(2) != "نشط"); self.reload()
+
+    def remove(self):
+        it, nid = self._sel()
+        if not it: return
+        extra = " (ومعاه كل حساباته الفرعية)" if it.parent() is None and it.childCount() else ""
+        if theme.ask(self, f"تحذف «{it.text(0)}»{extra}؟\nالحركات القديمة مش هتتأثر (بتحتفظ باسم التوجيه)."):
+            fin.delete_account(nid); self.reload()
 
 
 class PlaceholderPage(QWidget):
