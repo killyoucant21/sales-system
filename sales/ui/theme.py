@@ -96,7 +96,13 @@ QFrame#side QPushButton#navsub:checked {{ background: rgba(255,255,255,0.12); co
 QFrame#sidecard {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #5C1226, stop:1 #3A0A18); border-radius: 14px; }}
 QFrame#sidecard QLabel {{ background: transparent; }}
 QLineEdit#scan {{ border: 2px dashed #99F6E4; background: #F0FDFA; border-radius: 12px; }}
-QTabWidget::pane {{ border: 1px solid {BORDER}; background: white; }}
+QTabWidget::pane {{ border: 1px solid {BORDER}; background: white; border-radius: 8px; top: -1px; }}
+QTabBar {{ qproperty-drawBase: 0; }}
+QTabBar::tab {{ background: #F1F5F9; color: #475569; padding: 9px 20px; margin-right: 6px; margin-bottom: 2px;
+    border: 1px solid {BORDER}; border-bottom: none; border-top-left-radius: 10px; border-top-right-radius: 10px;
+    font-size: 10pt; font-weight: 600; min-width: 92px; }}
+QTabBar::tab:selected {{ background: white; color: {PRIMARY}; border-color: {BORDER}; }}
+QTabBar::tab:hover:!selected {{ background: #E2E8F0; color: #0F172A; }}
 QScrollArea {{ border: none; }}
 QProgressBar {{ background: #F1F5F9; border: none; border-radius: 4px; max-height: 8px; }}
 QProgressBar::chunk {{ background: {PRIMARY}; border-radius: 4px; }}

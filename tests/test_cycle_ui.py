@@ -57,5 +57,9 @@ def test_cycle_screens(boss):
     rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_INVOICED
     assert cy.get_delivery(d.did).invoice.status == "نهائية"
     inq = w.pages["استعلام منصرف الأصناف بإذون"]; inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
-    pr = w.pages["تعديل أسعار الأصناف"]; pr.method.setCurrentIndex(0); pr.value.setValue(5); pr.do_preview(); assert pr.t.rowCount() == 1
-    pr.apply(); assert pr.lt.rowCount() == 1
+    pr = w.pages["تعديل أسعار الأصناف"]; pr.show_items(); assert pr.t.rowCount() == 1
+    from sales.ui.extra_pages import SmartPriceDialog
+    _rows = [{"id": r["id"], "code": r["code"], "name": r["name"], "old": r["old"]} for r in pr._live]
+    _d = SmartPriceDialog(pr, _rows, "inc", 5.0); _d._apply_method(); _d._save()
+    assert _d.apply(pr.user.username) == 1
+    pr.load_log(); assert pr.lt.rowCount() == 1

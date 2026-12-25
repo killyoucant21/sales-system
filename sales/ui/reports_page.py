@@ -1,6 +1,6 @@
 """التقارير: كل تقرير بيتعرض في جدول، ويتصدّر Excel أو يتطبع."""
 from PySide6.QtCore import Qt, QDate
-from PySide6.QtGui import QFont, QColor, QBrush
+from PySide6.QtGui import QFont, QColor, QBrush, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QDateEdit, QLineEdit, QLabel, QTableWidget,
                                QTableWidgetItem, QAbstractItemView, QHeaderView)
 from .. import services as sv
@@ -37,6 +37,9 @@ class ReportsPage(QWidget):
         self._last_head = []; self._last_rows = []
         self.chart_col.hide()
         self.kind.currentIndexChanged.connect(self.run)
+        # F2 = تركيز خانة البحث (كود الصنف / العميل) وتحديد النص
+        self.code.returnPressed.connect(self.run)
+        sc = QShortcut(QKeySequence(Qt.Key_F2), self); sc.activated.connect(lambda: (self.code.setFocus(), self.code.selectAll()))
 
     def subtitle(self):
         s = f"من {self.d1.date().toString('yyyy-MM-dd')} إلى {self.d2.date().toString('yyyy-MM-dd')}"

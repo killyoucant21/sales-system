@@ -99,6 +99,8 @@ class PermitEditor(QDialog):
         self.b_add = theme.btn("+ سطر", "", lambda: self.add_row()); self.b_find = theme.btn("بحث عن صنف (F2)", "", self.find_item)
         self.b_edit = theme.btn("✎ تعديل السطر", "", self.edit_row); self.b_del = theme.btn("حذف السطر", "danger", self.del_row)
         for b in (self.b_add, self.b_find, self.b_edit, self.b_del): bar.addWidget(b)
+        if self.export:        # زرار مخصّص لأصناف التصدير (أول وتاني بالدولار) في تصريح التصدير
+            self.b_export_items = theme.btn("📦 أصناف التصدير (F2)", "blue", self.find_item); bar.addWidget(self.b_export_items)
         bar.addStretch(); bar.addWidget(theme.hint("اكتب عدد الكراتين والأمتار بتتحسب لوحدها (الكراتين × متر الكرتونة).")); il.addLayout(bar)
         self.t = QTableWidget(0, len(H)); self.t.setHorizontalHeaderLabels(H); self.t.setAlternatingRowColors(True)
         self.t.verticalHeader().setVisible(False); self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.verticalHeader().setDefaultSectionSize(38)

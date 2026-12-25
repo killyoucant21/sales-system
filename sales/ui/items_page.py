@@ -25,15 +25,16 @@ COLS = [("code", "الكود"), ("name", "الاسم"), ("size", "المقاس")
         ("gs1", "GS1"), ("active", "الحالة")]
 
 
-def ask_password(parent, user, title="تأكيد بكلمة المرور"):
-    """بيطلب كلمة مرور قبل عملية حساسة (تعديل/حذف). بيقبل باسورد الاستيراد لو متحدد، وإلا باسورد المستخدم."""
+def ask_password(parent, user, title="تأكيد بكلمة المرور", pw_key="import_pw_hash"):
+    """بيطلب كلمة مرور قبل عملية حساسة (تعديل/حذف). بيقبل الباسورد المخصّص (pw_key) لو متحدد، وإلا باسورد المستخدم.
+    pw_key: 'import_pw_hash' لباسورد الاستيراد، 'item_edit_pw_hash' لباسورد تعديل الصنف."""
     from .. import security
     from ..models import User, Setting
     pw, ok = QInputDialog.getText(parent, title, "اكتب كلمة المرور للمتابعة:", QLineEdit.Password)
     if not ok:
         return False
     with db.session() as s:
-        st = s.get(Setting, "import_pw_hash"); u = s.get(User, user.id)
+        st = s.get(Setting, pw_key); u = s.get(User, user.id)
         if st and st.value:
             good = security.check_password(pw, st.value)
         else:
@@ -295,7 +296,7 @@ class ItemDialog(QDialog):
             it.sorting = sv.canon_sorting(it.sorting)
             it.active = self.active.isChecked()
             from . import cf_widgets as _cfw
-            it.extra = _cfw.dump(self._cf); s.commit()
+            _cfw.save(it, self._cf); s.commit()
         self.accept()
 
 
@@ -421,7 +422,7 @@ class ItemsPage(QWidget):
         if iid is None: theme.info(self, "علّم الصنف بالمربع جنب الكود (أو اختر سطر) وبعدين «تعديل»"); return
         if len(ids) > 1: theme.info(self, "التعديل لصنف واحد — هيتفتح أول صنف معلّم.")
         if not getattr(self, "_edit_pw_ok", False):
-            if not ask_password(self, self.user, "تعديل صنف — تأكيد بكلمة المرور"): return
+            if not ask_password(self, self.user, "تعديل صنف — باسورد تعديل الصنف", pw_key="item_edit_pw_hash"): return
             self._edit_pw_ok = True                         # نسأل مرة واحدة في الجلسة
         if ItemDialog(self, iid, gs1_only=self.GS1_MODE).exec(): self.reload()
 
@@ -432,7 +433,7 @@ class ItemsPage(QWidget):
             theme.info(self, "علّم الأصناف اللي عايز تحذفها بالمربع جنب الكود الأول."); return
         if not theme.ask(self, f"متأكد تحذف {len(ids)} صنف؟\nالأصناف اللي عليها فواتير أو حركات مش هتتحذف — هتتعمل «معطل» بدل الحذف."):
             return
-        if not ask_password(self, self.user, "حذف أصناف — تأكيد بكلمة المرور"):
+        if not ask_password(self, self.user, "حذف أصناف — باسورد تعديل الصنف", pw_key="item_edit_pw_hash"):
             return
         deleted, skipped = sv.delete_items(ids)
         self.reload()
@@ -536,3 +537,12 @@ class ItemsGs1Page(ItemsPage):
 
     def __init__(self, user):
         super().__init__(user); self.no_gs1.setChecked(True)
+
+
+class ExportItemsPage(ItemsPage):
+    """دليل أصناف التصدير — نفس أصناف الشركة بس بالتركيز على سعر التصدير بالدولار للمتر.
+    نفس كل وظائف دليل المبيعات (نشط/تصفية/إضافة/تعديل/حذف/استيراد/تصدير/طباعة/نموذج)."""
+    TITLE = "دليل أصناف التصدير"
+    SUB = "كل أصناف الشركة بسعر التصدير بالدولار ($) للمتر — استيراد وتصدير وتعديل أصناف التصدير (نفس الأصناف، سعر الدولار)"
+    GS1_MODE = False
+    CF_ENTITY = "item_export"

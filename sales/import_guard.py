@@ -45,6 +45,22 @@ def set_import_password(admin, new_pw: str):
     log(admin.username, "الإعدادات", result="تغيير الباسورد", note="الأدمن غيّر باسورد استيراد الإكسل")
 
 
+def item_edit_password_set() -> bool:
+    with db.session() as s:
+        st = s.get(Setting, "item_edit_pw_hash")
+        return bool(st and st.value)
+
+
+def set_item_edit_password(admin, new_pw: str):
+    """باسورد مستقل لتعديل/حذف الأصناف في دليل الأصناف (زي باسورد الاستيراد بالظبط)."""
+    if not admin.is_admin: raise PermissionError("الأدمن بس اللي يغيّر باسورد تعديل الصنف")
+    if len(new_pw) < 6: raise ValueError("باسورد تعديل الصنف لازم 6 حروف/أرقام على الأقل")
+    with db.session() as s:
+        st = s.get(Setting, "item_edit_pw_hash") or Setting(key="item_edit_pw_hash")
+        st.value = security.hash_password(new_pw); s.merge(st); s.commit()
+    log(admin.username, "الإعدادات", result="تغيير الباسورد", note="الأدمن غيّر باسورد تعديل الصنف")
+
+
 def lock_import(admin):
     """قفل الاستيراد على الكل فوراً — الباسورد القديم بيبطل، ومحدش يستورد لحد ما الأدمن يحط باسورد جديد"""
     if not admin.is_admin: raise PermissionError("الأدمن بس")

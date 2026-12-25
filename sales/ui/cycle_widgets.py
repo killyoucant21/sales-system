@@ -91,8 +91,18 @@ def table(headers, widths=(), multi=True):
     t.setShowGrid(True)                       # فواصل/مربعات بين الخلايا (كود/اسم/قسم)
     t.verticalHeader().setDefaultSectionSize(36)
     t.setSelectionMode(QAbstractItemView.ExtendedSelection if multi else QAbstractItemView.SingleSelection)
-    t.horizontalHeader().setStretchLastSection(True)
-    for i, w in enumerate(widths): t.setColumnWidth(i, w)
+    # ---- أعمدة متناسقة في كل الجداول: كلها قابلة للتوسيع/التصغير يدوياً (Interactive)،
+    #      مفيش عمود صغير أوي (حد أدنى)، وتوسيع عمود بيوزّع على اللي بعده، وآخر عمود بيملا عرض الجدول.
+    _hh0 = t.horizontalHeader()
+    _hh0.setSectionResizeMode(QHeaderView.Interactive)      # كل عمود يتسحب بالماوس
+    _hh0.setMinimumSectionSize(72)                          # مفيش عمود يتقفل صغير
+    _hh0.setCascadingSectionResizes(True)
+    _hh0.setDefaultSectionSize(120)
+    _hh0.setStretchLastSection(True)                        # الجدول يملا عرضه من غير فراغ
+    for i, w in enumerate(widths):
+        if w: t.setColumnWidth(i, w)
+    for i in range(len(widths), len(headers)):              # عمود مالوش عرض محدّد ياخد عرض معقول
+        if t.columnWidth(i) < 100: t.setColumnWidth(i, 120)
     t._orig_headers = {i: h for i, h in enumerate(headers)}     # الأسماء الأصلية (من غير علامات)
     t._all_checked = False
     # فلتر زي الإكسل: كليك على عنوان العمود يفتح قايمة تشيك بوكس بحث (كل الأعمدة بما فيها الأول)

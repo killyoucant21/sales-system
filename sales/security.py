@@ -21,7 +21,9 @@ PERMS = {
     "cash_sales": "المبيعات النقدية",
     "export_sales": "مبيعات التصدير",
     "exchange_rate": "سعر الدولار الشهري وأسعار التصدير",
-    "eta_live": "الإرسال الفعلي للضرائب (تحويل البيئة لـ «فعلي»)",
+    "eta_send_local": "إرسال فواتير المبيعات المحلي للضرائب",
+    "eta_send_export": "إرسال فواتير التصدير للضرائب",
+    "eta_live": "الإرسال الفعلي للضرائب (مش تجريبي)",
     "excel_import": "استيراد ملفات Excel (محتاج باسورد الاستيراد كمان)",
     "collections": "التحصيل من العملاء (تسجيل إيصالات)",
     "checks": "متابعة الشيكات (تحصيل/ارتداد)",
@@ -44,7 +46,7 @@ PERM_GROUPS = [
                             "cashbox", "expenses", "see_cost", "reports", "exchange_rate"]),
     ("المخازن والتسليم", ["warehouses", "warehouse_issue", "delivery_review"]),
     ("الأمن والبوابة", ["security_gate"]),
-    ("الفواتير الإلكترونية والضرائب", ["invoice_issue", "eta_live", "excel_import", "price_bulk"]),
+    ("الفواتير الإلكترونية والضرائب", ["invoice_issue", "eta_send_local", "eta_send_export", "eta_live", "excel_import", "price_bulk"]),
     ("إدارة النظام", ["users", "settings", "edit_records"]),
 ]
 
@@ -58,7 +60,7 @@ ROLE_BUNDLES = {
                            "expenses", "see_cost", "reports", "inv_view", "credit_override"],
     "المخازن والتسليم": ["warehouses", "warehouse_issue", "delivery_review", "inv_view"],
     "أمن البوابة": ["security_gate"],
-    "الفواتير الإلكترونية / الضرائب": ["invoice_issue", "eta_live", "excel_import", "inv_view"],
+    "الفواتير الإلكترونية / الضرائب": ["invoice_issue", "eta_send_local", "eta_send_export", "eta_live", "excel_import", "inv_view"],
     "التسعير": ["price_bulk", "price_edit", "items", "inquiry"],
     "مدير نظام (كل الصلاحيات)": ["__admin__"],
 }

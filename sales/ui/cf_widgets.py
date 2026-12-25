@@ -5,9 +5,14 @@ from PySide6.QtCore import Qt
 from .. import custom_fields as cf
 
 
+class _CF(dict):
+    """dict للحقول (label -> widget) بيحمل معاه اسم الشاشة/الكيان (entity) عشان القيم تتخزّن منفصلة لكل شاشة."""
+    entity = ""
+
+
 def inputs(entity):
     """يرجّع dict: اسم الحقل -> widget (QLineEdit للنص، QComboBox لقايمة الاختيار)."""
-    out = {}
+    out = _CF(); out.entity = entity
     for d in cf.field_defs(entity):
         if d["type"] == "list":
             c = QComboBox(); c.addItem("")                     # اختيار فاضي ممكن
@@ -50,15 +55,30 @@ def add_to_bar(hbox, widgets):
 
 
 def load(widgets, obj):
-    """يملأ الحقول من سجل موجود."""
+    """يملأ الحقول من سجل موجود — بيقرا القيمة المنفصلة لكل شاشة (entity:label)، ولو مش موجودة يقرا القديمة المسطّحة."""
+    ent = getattr(widgets, "entity", "")
     ex = cf.read(obj)
     for lbl, w in widgets.items():
-        _set(w, ex.get(lbl, ""))
+        _set(w, ex.get(f"{ent}:{lbl}" if ent else lbl, ex.get(lbl, "")))
+
+
+def save(obj, widgets):
+    """يحفظ قيم هذه الشاشة في extra بدون ما يمسح حقول الشاشات التانية لنفس السجل (merge namespaced)."""
+    ent = getattr(widgets, "entity", "")
+    ex = cf.read(obj)
+    for lbl, w in widgets.items():
+        key = f"{ent}:{lbl}" if ent else lbl
+        v = _val(w)
+        if v: ex[key] = v
+        else: ex.pop(key, None)
+    obj.extra = cf.dump(ex)
+    return obj.extra
 
 
 def dump(widgets):
-    """يرجّع JSON للحفظ في عمود extra."""
-    return cf.dump({lbl: _val(w) for lbl, w in widgets.items()})
+    """يرجّع JSON للحفظ في عمود extra (منفصل لكل شاشة). للتوافق — يفضّل استخدام save() اللي بيعمل merge."""
+    ent = getattr(widgets, "entity", "")
+    return cf.dump({(f"{ent}:{lbl}" if ent else lbl): _val(w) for lbl, w in widgets.items()})
 
 
 def fill_grid(table, entity, model, ids, base_cols, has_actions=False):
@@ -98,10 +118,10 @@ def fill_grid(table, entity, model, ids, base_cols, has_actions=False):
                 table.setCellWidget(r, new_act, w)   # بينقل الـwidget (reparent)
             d = vals_by_id.get(rid, {})
             for j, lbl in enumerate(defs):
-                table.setItem(r, act + j, QTableWidgetItem(str(d.get(lbl, ""))))
+                table.setItem(r, act + j, QTableWidgetItem(str(d.get(f"{entity}:{lbl}", d.get(lbl, "")))))
     else:
         table.setHorizontalHeaderLabels(hdrs + defs)
         for r, rid in enumerate(ids):
             d = vals_by_id.get(rid, {})
             for j, lbl in enumerate(defs):
-                table.setItem(r, base_cols + j, QTableWidgetItem(str(d.get(lbl, ""))))
+                table.setItem(r, base_cols + j, QTableWidgetItem(str(d.get(f"{entity}:{lbl}", d.get(lbl, "")))))

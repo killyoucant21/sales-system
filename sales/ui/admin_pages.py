@@ -82,8 +82,7 @@ class UserDialog(QDialog):
         f.addRow("الباسورد" + (" (سيبه فاضي لو مش هتغيره)" if uid else ""), self.pw)
         self.admin = QCheckBox("مدير (كل الصلاحيات)"); f.addRow("", self.admin)
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
-        self.scope = QComboBox(); self.scope.addItem("محلي + تصدير (شامل)", "both"); self.scope.addItem("محلي فقط", "local"); self.scope.addItem("تصدير فقط", "export")
-        f.addRow("صلاحية الفواتير الإلكترونية", self.scope)
+        # (صلاحية الفواتير الإلكترونية «محلي/تصدير/شامل» القديمة اتشالت — بقت صلاحيات منفصلة تحت في قسم الضرائب)
         # القسم / الدور الوظيفي — تختاره فيعلّم صلاحيات القسم أوتوماتيك
         self.role = QComboBox()
         for name in ROLE_BUNDLES: self.role.addItem(name)
@@ -98,6 +97,14 @@ class UserDialog(QDialog):
                 if k in PERMS:
                     self.cb[k] = QCheckBox(PERMS[k]); gv.addWidget(self.cb[k])
             f.addRow(g)
+        # أي صلاحية جديدة اتضافت لـ PERMS ومش في أي قسم → بتظهر أوتوماتيك هنا (عشان أي تابة/قسم جديد تنزل في الصلاحيات)
+        grouped = {k for _, ks in PERM_GROUPS for k in ks}
+        extra = [k for k in PERMS if k not in grouped]
+        if extra:
+            g = QGroupBox("صلاحيات: أخرى"); gv = QVBoxLayout(g)
+            for k in extra:
+                self.cb[k] = QCheckBox(PERMS[k]); gv.addWidget(self.cb[k])
+            f.addRow(g)
         self.admin.toggled.connect(lambda c: [w.setEnabled(not c) for w in self.cb.values()])
         self.admin.toggled.connect(lambda c: self.role.setEnabled(not c))
         sg = QGroupBox("صلاحية المراجعة في ورديات معيّنة بس (لو مش معلّم حاجة = أي وقت)"); sv_ = QVBoxLayout(sg); self.shift_cb = {}
@@ -111,7 +118,6 @@ class UserDialog(QDialog):
             with db.session() as s:
                 u = s.get(User, uid); self.un.setText(u.username); self.un.setReadOnly(True); self.fn.setText(u.full_name)
                 self.admin.setChecked(u.is_admin); self.active.setChecked(u.active)
-                i = self.scope.findData(u.inv_scope or "both"); self.scope.setCurrentIndex(i if i >= 0 else 0)
                 for k in (u.perms or "").split(","):
                     if k in self.cb: self.cb[k].setChecked(True)
                 for x in (u.review_shifts or "").split(","):
@@ -130,11 +136,10 @@ class UserDialog(QDialog):
         shifts = [n for n, c in self.shift_cb.items() if c.isChecked()]
         try:
             if self.uid:
-                sv.update_user(self.uid, self.fn.text(), perms, self.admin.isChecked(), self.active.isChecked(), self.pw.text() or None, shifts,
-                               inv_scope=self.scope.currentData())
+                sv.update_user(self.uid, self.fn.text(), perms, self.admin.isChecked(), self.active.isChecked(), self.pw.text() or None, shifts)
             else:
                 uid = sv.create_user(self.un.text(), self.pw.text(), self.fn.text(), self.admin.isChecked(), perms)
-                sv.update_user(uid, active=self.active.isChecked(), review_shifts=shifts, inv_scope=self.scope.currentData())
+                sv.update_user(uid, active=self.active.isChecked(), review_shifts=shifts)
             self.accept()
         except ValueError as e:
             self.err.setText(str(e))
@@ -285,12 +290,30 @@ class SettingsPage(QWidget):
             h5.addWidget(self.imp_pw); h5.addWidget(self.imp_pw2); h5.addWidget(theme.btn("حفظ باسورد الاستيراد", "primary", self.save_imp_pw))
             h5.addWidget(theme.btn("سجل الاستيراد", "", self.show_log)); f5.addLayout(h5)
             h6 = QHBoxLayout(); h6.addWidget(theme.btn("🔒 قفل الاستيراد دلوقتي (على الكل)", "danger", self.lock_imp)); h6.addStretch(); f5.addLayout(h6)
-            v.addWidget(g5); self.user = user; self._imp_state()
+            # ---- باسورد تعديل الصنف (مستقل عن باسورد الاستيراد)
+            f5.addWidget(theme.h2("🔑 باسورد تعديل الصنف"))
+            self.ie_state = theme.hint(""); f5.addWidget(self.ie_state)
+            f5.addWidget(theme.hint("باسورد مستقل بيتطلب قبل تعديل أو حذف صنف في دليل الأصناف. لو مش متحدد بيُستخدم باسورد المستخدم نفسه."))
+            h7 = QHBoxLayout(); self.ie_pw = QLineEdit(); self.ie_pw.setEchoMode(QLineEdit.Password); self.ie_pw.setPlaceholderText("باسورد تعديل الصنف (6 على الأقل)")
+            self.ie_pw2 = QLineEdit(); self.ie_pw2.setEchoMode(QLineEdit.Password); self.ie_pw2.setPlaceholderText("تأكيد الباسورد")
+            h7.addWidget(self.ie_pw); h7.addWidget(self.ie_pw2); h7.addWidget(theme.btn("حفظ باسورد تعديل الصنف", "primary", self.save_item_edit_pw)); f5.addLayout(h7)
+            v.addWidget(g5); self.user = user; self._imp_state(); self._ie_state()
         v.addStretch()
 
     def _imp_state(self):
         from .. import import_guard as ig
         self.imp_state.setText("الحالة: ✓ باسورد الاستيراد متحدد" if ig.import_password_set() else "الحالة: ⚠ باسورد الاستيراد لسه متحددش — الاستيراد مقفول على الكل")
+
+    def _ie_state(self):
+        from .. import import_guard as ig
+        self.ie_state.setText("الحالة: ✓ باسورد تعديل الصنف متحدد" if ig.item_edit_password_set() else "الحالة: ⚠ مش متحدد — بيُستخدم باسورد المستخدم")
+
+    def save_item_edit_pw(self):
+        from .. import import_guard as ig
+        if self.ie_pw.text() != self.ie_pw2.text(): theme.warn(self, "الباسوردين مش زي بعض"); return
+        try: ig.set_item_edit_password(self.user, self.ie_pw.text())
+        except (ValueError, PermissionError) as e: theme.warn(self, str(e)); return
+        self.ie_pw.clear(); self.ie_pw2.clear(); self._ie_state(); theme.info(self, "اتحفظ باسورد تعديل الصنف ✓", "تم")
 
     def save_imp_pw(self):
         from .. import import_guard as ig

@@ -79,7 +79,7 @@ class PaymentDialog(QDialog):
         from ..models import Payment as _Pay
         with db.session() as _s:
             _o = _s.query(_Pay).filter_by(number=self.number).first() if self.number else None
-            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+            if _o: _cfw.save(_o, self._cf); _s.commit()
         if prn: print_receipt(self, self.number)
         self.accept()
 

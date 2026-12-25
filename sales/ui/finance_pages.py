@@ -95,7 +95,7 @@ class ExpenseDialog(QDialog):
         from ..models import Expense as _Exp
         with db.session() as _s:
             _eo = _s.query(_Exp).order_by(_Exp.id.desc()).first()
-            if _eo: _eo.extra = _cfw.dump(self._cf); _s.commit()
+            if _eo: _cfw.save(_eo, self._cf); _s.commit()
         self.accept()
 
 

@@ -2,7 +2,8 @@
 import datetime as dt
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QDialog, QFormLayout, QLineEdit, QComboBox, QCheckBox, QLabel, QPushButton,
-                               QTableWidgetItem, QDoubleSpinBox, QDateEdit, QFrame)
+                               QTableWidgetItem, QDoubleSpinBox, QDateEdit, QFrame, QTabWidget)
+from PySide6.QtGui import QColor, QBrush
 from PySide6.QtCore import QDate
 from .. import cycle as cy
 from .. import services as sv, export_sales as ex
@@ -528,34 +529,46 @@ class ExportPriceListPage(QWidget):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         self.can_edit = sv.can(user, "exchange_rate")
         self.b_save = theme.btn("💾 حفظ قائمة الأسعار", "primary", self.save); self.b_save.setVisible(self.can_edit)
-        v.addWidget(cw.banner("قائمة أسعار التصدير", "سعر المتر بالدولار لجميع الدول حسب المقاس والمواصفات — الفرز الأول والثاني، والزيادات للألوان والليزر",
-                              [self.b_save, theme.btn("تحديث", "", self.reload)], EXPORT_COLOR))
-        row = QHBoxLayout(); row.setSpacing(14)
-        lf, ll = theme.card(); ll.addWidget(theme.h2("الأسعار ($ للمتر) — أرض المصنع"))
-        self.t = cw.table(["المقاس", "المواصفات", "الوصف (زي الورقة)", "أول ($)", "ثاني ($)"], (150, 230, 300, 100, 100), multi=False)
+        acts = [self.b_save, theme.btn("⬆ استيراد قائمة", "excel", self.price_import) if self.can_edit else None,
+                theme.btn("⬇ تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "قائمة أسعار التصدير")),
+                theme.btn("⬇ نموذج", "", self.price_template) if self.can_edit else None,
+                theme.btn("↻ تحديث", "", self.reload)]
+        v.addWidget(cw.banner("قائمة أسعار التصدير",
+                              "سعر المتر بالدولار حسب المقاس والمواصفات — الفرز الأول والثاني، والزيادات للألوان والليزر. تقدر تستورد قايمة جديدة أو تصدّر الحالية.",
+                              [a for a in acts if a], EXPORT_COLOR))
+        # ---- سطر التغطية (كام صنف اتسعّر)
+        self.cov = QLabel(""); self.cov.setWordWrap(True)
+        self.cov.setStyleSheet("font-weight:700;font-size:11pt;padding:6px 10px;background:#ECFEFF;border:1px solid #A5F3FC;border-radius:8px;color:#0E7490")
+        v.addWidget(self.cov)
+        self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
+        # ======= تاب 1: قائمة الأسعار =======
+        w1 = QWidget(); w1.setObjectName("tabpage"); w1.setStyleSheet("#tabpage{background:white}"); l1 = QVBoxLayout(w1)
+        self.t = cw.table(["المقاس", "المواصفات", "الوصف (زي الورقة)", "أول ($)", "ثاني ($)"], (160, 240, 320, 110, 110), multi=False)
         self.t.setEditTriggers(cw.QAbstractItemView.AllEditTriggers if self.can_edit else cw.QAbstractItemView.NoEditTriggers)
-        ll.addWidget(self.t, 1)
+        l1.addWidget(self.t, 1)
         h = QHBoxLayout()
         if self.can_edit:
-            h.addWidget(theme.btn("+ سطر", "", self.add_row)); h.addWidget(theme.btn("حذف السطر", "danger", self.del_row))
-        h.addStretch()
-        h.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "قائمة أسعار التصدير")))
-        if self.can_edit:
-            h.addWidget(theme.btn("⬇ نموذج الأسعار", "", self.price_template)); h.addWidget(theme.btn("⬆ استيراد Excel", "excel", self.price_import))
-        ll.addLayout(h)
-        row.addWidget(lf, 3)
-        rf, rl = theme.card(); rl.addWidget(theme.h2("الزيادات ($ للمتر)"))
-        f = QFormLayout(); self.sp = {}
-        for k, t in (("exp_add_dark", "الألوان الأسود والكحلي"), ("exp_add_red", "الألوان الأحمر والموف"),
-                     ("exp_add_laser", "قطع الليزر (للمقاسات اللي ملهاش سطر ليزر)"), ("exp_second_diff", "الفرز الثاني أقل من الأول بـ")):
-            d = QDoubleSpinBox(); d.setRange(0, 20); d.setDecimals(3); d.setSuffix(" $"); d.setEnabled(self.can_edit); self.sp[k] = d; f.addRow(t, d)
-        rl.addLayout(f)
-        rl.addWidget(theme.hint("الأسعار قابلة للزيادة حسب أسعار سوق الصرف. سعر الصنف بالدولار لو متسجّل في «دليل الأصناف» بيتقدّم على القايمة."))
-        rl.addWidget(theme.h2("التطبيق على الأصناف"))
-        self.cov = QLabel(""); self.cov.setWordWrap(True); self.cov.setStyleSheet("font-weight:600"); rl.addWidget(self.cov)
-        self.miss = cw.table(["أصناف ملهاش سعر (مقاس — مواصفات — فرز)", "العدد"], (300, 70), multi=False); rl.addWidget(self.miss, 1)
-        if not self.can_edit: rl.addWidget(theme.hint("🔒 التعديل محتاج صلاحية «سعر الدولار الشهري وأسعار التصدير»."))
-        row.addWidget(rf, 2); v.addLayout(row, 1); self.reload()
+            h.addWidget(theme.btn("+ سطر", "green", self.add_row)); h.addWidget(theme.btn("🗑 حذف السطر", "danger", self.del_row))
+        h.addWidget(theme.hint("🟩 مسعّر   🟧 بدون سعر — دوس على الخانة واكتب السعر، والتعديل بيتحفظ لما تضغط «حفظ قائمة الأسعار»."))
+        h.addStretch(); l1.addLayout(h)
+        # الزيادات
+        sc = QFrame(); sc.setStyleSheet("QFrame{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px}"); scl = QHBoxLayout(sc)
+        scl.addWidget(theme.h2("الزيادات ($ للمتر):")); self.sp = {}
+        for k, t in (("exp_add_dark", "أسود/كحلي"), ("exp_add_red", "أحمر/موف"),
+                     ("exp_add_laser", "ليزر"), ("exp_second_diff", "الفرز الثاني أقل بـ")):
+            d = QDoubleSpinBox(); d.setRange(0, 20); d.setDecimals(3); d.setSuffix(" $"); d.setEnabled(self.can_edit); d.setMaximumWidth(140); self.sp[k] = d
+            scl.addSpacing(8); scl.addWidget(QLabel(t)); scl.addWidget(d)
+        scl.addStretch(); l1.addWidget(sc)
+        if not self.can_edit: l1.addWidget(theme.hint("🔒 التعديل محتاج صلاحية «سعر الدولار الشهري وأسعار التصدير»."))
+        self.tabs.addTab(w1, "قائمة الأسعار")
+        # ======= تاب 2: الأصناف غير المسعّرة =======
+        w2 = QWidget(); w2.setObjectName("tabpage"); w2.setStyleSheet("#tabpage{background:white}"); l2 = QVBoxLayout(w2)
+        l2.addWidget(theme.hint("الأصناف النشطة (فرز أول وثاني) اللي لسه ملهاش سعر في القايمة — ضيف لها سطر في «قائمة الأسعار» بنفس المقاس والمواصفات."))
+        bar2 = QHBoxLayout(); bar2.addStretch()
+        bar2.addWidget(theme.btn("⬇ تصدير Excel", "excel", lambda: tt.export_view(self, self.miss, "أصناف التصدير بدون سعر"))); l2.addLayout(bar2)
+        self.miss = cw.table(["المقاس", "المواصفات", "الفرز", "العدد"], (200, 300, 140, 90), multi=False); l2.addWidget(self.miss, 1)
+        self.tabs.addTab(w2, "الأصناف غير المسعّرة")
+        self.reload()
 
     def refresh(self): self.reload()
 
@@ -577,8 +590,10 @@ class ExportPriceListPage(QWidget):
         for k, t in ex.SPECS.items(): c.addItem(t, k)
         c.setCurrentIndex(max(0, c.findData(rule["spec"]))); c.setEnabled(self.can_edit); self.t.setCellWidget(r, 1, c)
         self.t.setItem(r, 2, QTableWidgetItem(rule.get("label", "")))
+        priced = float(rule.get("first") or 0) > 0
+        tint = QBrush(QColor("#ECFDF5" if priced else "#FFF7ED"))      # 🟩 مسعّر / 🟧 بدون سعر
         for col, k in ((3, "first"), (4, "second")):
-            it = QTableWidgetItem(f"{float(rule[k]):.2f}"); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(r, col, it)
+            it = QTableWidgetItem(f"{float(rule[k]):.2f}"); it.setTextAlignment(Qt.AlignCenter); it.setBackground(tint); self.t.setItem(r, col, it)
 
     def reload(self, *_):
         ex.seed_price_rules_if_empty()
@@ -587,8 +602,12 @@ class ExportPriceListPage(QWidget):
         for k, v in ex.surcharges().items(): self.sp[k].setValue(v)
         c = ex.price_coverage()
         pct = c["priced"] / c["total"] * 100 if c["total"] else 0
-        self.cov.setText(f"أصناف الفرز الأول والثاني (التصدير أول وثاني بس): {c['priced']:,} من {c['total']:,} اتسعّروا من القايمة ({pct:.0f}%)")
-        cw.fill(self.miss, [dict(id=i, k=k, n=n) for i, (k, n) in enumerate(c["missing"])], [("k", "r"), ("n", "n")])
+        gap = c["total"] - c["priced"]
+        self.cov.setText(f"التطبيق على أصناف الفرز الأول والثاني: {c['priced']:,} من {c['total']:,} اتسعّروا من القايمة ({pct:.0f}%)"
+                         + (f"  —  باقي {gap:,} صنف بدون سعر (شوف تاب «الأصناف غير المسعّرة»)" if gap else "  —  كله متسعّر ✓"))
+        rows = [dict(id=i, size=m["size"], spec=ex.SPECS.get(m["spec"], m["spec"]), sorting=m["sorting"], n=m["n"])
+                for i, m in enumerate(c["missing"])]
+        cw.fill(self.miss, rows, [("size", "b"), ("spec", "r"), ("sorting", ""), ("n", "n")])
 
     def add_row(self):
         r = self.t.rowCount(); self.t.setRowCount(r + 1); self._put(r, dict(sizes="", spec="digital", label="", first=0, second=0))

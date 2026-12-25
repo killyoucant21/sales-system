@@ -5,7 +5,7 @@ import datetime as dt
 from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 from . import db
-from .models import Invoice
+from .models import Invoice, EtaSendLog
 from .services import ETA_QUEUED
 from . import eta_bridge  # noqa: F401  (بيضيف eta_legacy للمسار)
 
@@ -36,7 +36,20 @@ def _save(results, env, today=False):
             if r.get("sub"): inv.eta_submission = r["sub"]
             if r["status"] in ("Submitted", "Valid"):
                 inv.eta_env = env; inv.eta_sent_at = inv.eta_sent_at or dt.datetime.now()
+                _log_sent(s, inv, env, r["status"])
         s.commit()
+
+
+def _log_sent(s, inv, env, status):
+    """بيسجّل/بيحدّث الفاتورة في سجل الإرسال الموحّد (upsert بالرقم + البيئة)."""
+    kind = "return" if inv.kind == "return" else ("export" if (inv.currency or "") == "USD" else "local")
+    now = dt.datetime.now()
+    row = s.scalar(select(EtaSendLog).where(EtaSendLog.number == inv.number, EtaSendLog.env == env))
+    if row:
+        row.status = status; row.sent_at = row.sent_at or now; row.day = row.day or now.date(); row.kind = kind; row.total = float(inv.total or 0)
+    else:
+        s.add(EtaSendLog(number=inv.number, kind=kind, env=env, status=status, total=float(inv.total or 0),
+                         source="app", sent_at=now, day=now.date()))
 
 
 def send_queued(s, pin, log=print) -> int:

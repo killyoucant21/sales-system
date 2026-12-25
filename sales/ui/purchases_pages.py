@@ -59,7 +59,7 @@ class SupplierDialog(QDialog):
             from ..models import Supplier as _Sup
             with db.session() as _s:
                 _so = _s.get(_Sup, self.sid) if self.sid else _s.query(_Sup).filter_by(name=self.name.text().strip()).order_by(_Sup.id.desc()).first()
-                if _so: _so.extra = _cfw.dump(self._cf); _s.commit()
+                if _so: _cfw.save(_so, self._cf); _s.commit()
             self.accept()
         except Exception as e:
             self.err.setText(str(e))

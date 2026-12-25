@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, 
 from .. import db, services as sv, APP_NAME, APP_VERSION
 from . import theme, table_tools as tt
 from .icons import icon, pixmap
-from .items_page import ItemsPage, ItemsGs1Page
+from .items_page import ItemsPage, ItemsGs1Page, ExportItemsPage
 from .customers_page import CustomersPage
 from .invoices_page import InvoicesPage, InvoiceEditor
 from .collections_page import CollectionsPage
@@ -284,7 +284,7 @@ NAV = [
                           ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return")]),
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
                           ("إصدار إذن التسليم والفاتورة نقدي", "invoice"), ("مراجعة وفوترة النقدي", "review")]),
-    ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
+    ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("دليل أصناف التصدير", "box"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock")]),
     ("الإدارة المالية والحسابات", [("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
@@ -388,7 +388,7 @@ class MainWindow(QMainWindow):
                    "اليومية الشهرية للمشتريات": c("reports", "settings"), "إقرار الخصم (نموذج 41)": c("reports", "settings"),
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
-                   "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"),
+                   "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"), "دليل أصناف التصدير": c("export_sales", "items"),
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "مراجعة التصدير (المالية)": c("delivery_review"), "تصاريح مبيعات التصدير": c("export_sales"),
                    "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True,
                    "اعتماد خروج الشحنات": c("security_gate"), "بيان دخول الموظفين (حضور)": c("security_gate", "hr", "reports", "settings"), "ضبط ماكينة الحضور والانصراف": c("security_gate", "settings"), "بيان منصرف مكتب أمن البوابة": c("security_gate", "reports", "settings"), "سيارات التصدير بالدول (خروج)": c("security_gate", "reports", "settings"),
@@ -420,7 +420,7 @@ class MainWindow(QMainWindow):
                    "اليومية الشهرية للمشتريات": MonthlyPurchasesPage, "إقرار الخصم (نموذج 41)": Form41Page,
                    "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
-                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
+                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "دليل أصناف التصدير": ExportItemsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage,
                    "اعتماد خروج الشحنات": SecurityPage, "بيان دخول الموظفين (حضور)": GateAttendancePage, "ضبط ماكينة الحضور والانصراف": GateMachinePage, "بيان منصرف مكتب أمن البوابة": SecurityDispatchPage, "سيارات التصدير بالدول (خروج)": ExportCarsPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الحقول الإضافية": CustomFieldsPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
                    "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "سجل الإنذارات والجزاءات": WarningsPage, "الشهادات والمستخرجات": CertificatesPage, "كشوف وبطاقات": SheetsBadgesPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,

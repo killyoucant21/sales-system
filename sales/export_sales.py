@@ -342,8 +342,10 @@ def price_coverage() -> dict:
     for it in items:
         p, _ = export_price_for(it, rules, sur)
         if p: priced += 1
-        else: miss[f"{it.size or '؟'} — {it.pricing_spec or '-'} — {it.sorting or '-'}"] += 1
-    return dict(total=len(items), priced=priced, missing=miss.most_common(40))   # total = أصناف الفرز الأول والثاني بس
+        else: miss[(it.size or "؟", it.pricing_spec or "-", it.sorting or "-")] += 1
+    # missing: أعمدة منفصلة (مقاس / مواصفات / فرز / العدد) + نص مدمج للتوافق القديم
+    missing = [dict(size=k[0], spec=k[1], sorting=k[2], label=" — ".join(k), n=n) for k, n in miss.most_common(60)]
+    return dict(total=len(items), priced=priced, missing=missing)   # total = أصناف الفرز الأول والثاني بس
 
 
 # ====================================================================== استيراد فواتير التصدير من Excel (احتياطي)

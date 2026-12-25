@@ -3,7 +3,8 @@ import datetime as dt
 from ..table_reader import FILE_FILTER
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDoubleSpinBox, QTabWidget, QFileDialog,
-                               QDateEdit, QCheckBox, QGridLayout, QInputDialog)
+                               QDateEdit, QCheckBox, QGridLayout, QInputDialog, QDialog, QTableWidget, QTableWidgetItem,
+                               QDialogButtonBox, QHeaderView, QAbstractItemView)
 from .. import services as sv, cycle as cy
 from . import theme, table_tools as tt
 from . import cycle_widgets as cw
@@ -76,6 +77,129 @@ class InquiryPage(QWidget):
 
 
 # ====================================================================== تعديل أسعار الأصناف
+class SmartPriceDialog(QDialog):
+    """معاينة الأسعار الذكية: الأصناف المختارة في جدول قابل للتعديل —
+    سعر جديد لكل صنف على حدة، أو سعر موحّد للكل، أو طريقة جماعية (زيادة/تخفيض مبلغ أو نسبة)."""
+
+    def __init__(self, parent, rows, seed_method="inc", seed_val=0.0):
+        super().__init__(parent)
+        self.setWindowTitle("معاينة وتعديل أسعار الأصناف المختارة")
+        self.resize(820, 600)
+        self._rows = rows                 # [{id, code, name, old}]
+        self.changes = {}                 # {id: new_price} — بتتملا عند الحفظ
+        self._guard = False
+        v = QVBoxLayout(self)
+        v.addWidget(theme.hint(f"عدد الأصناف: {len(rows):,} — اكتب السعر الجديد لكل صنف، أو استعمل «سعر موحّد» أو «طريقة جماعية» فوق."))
+        # ---- شريط الأدوات
+        bar = QHBoxLayout()
+        self.uni = QDoubleSpinBox(); self.uni.setRange(0, 1e7); self.uni.setDecimals(2); self.uni.setMaximumWidth(140)
+        bar.addWidget(QLabel("سعر موحّد للكل:")); bar.addWidget(self.uni)
+        bar.addWidget(theme.btn("طبّق على الكل", "blue", self._apply_uniform))
+        bar.addSpacing(18)
+        self.method = QComboBox()
+        for k, t in cy.METHODS.items():
+            if k != "set": self.method.addItem(t, k)
+        if seed_method and seed_method != "set":
+            i = self.method.findData(seed_method)
+            if i >= 0: self.method.setCurrentIndex(i)
+        self.val = QDoubleSpinBox(); self.val.setRange(0, 1e7); self.val.setDecimals(2); self.val.setMaximumWidth(140); self.val.setValue(seed_val or 0.0)
+        bar.addWidget(QLabel("طريقة:")); bar.addWidget(self.method); bar.addWidget(self.val)
+        bar.addWidget(theme.btn("طبّق بالطريقة", "", self._apply_method))
+        bar.addStretch()
+        v.addLayout(bar)
+        # ---- الجدول
+        self.t = QTableWidget(len(rows), 5)
+        self.t.setHorizontalHeaderLabels(["الكود", "الصنف", "السعر الحالي", "السعر الجديد", "الفرق"])
+        self.t.verticalHeader().setVisible(False)
+        self.t.setEditTriggers(QAbstractItemView.AllEditTriggers)
+        hh = self.t.horizontalHeader()
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        for c in (0, 2, 3, 4): hh.setSectionResizeMode(c, QHeaderView.Interactive)
+        self.t.setColumnWidth(0, 140); self.t.setColumnWidth(2, 120); self.t.setColumnWidth(3, 120); self.t.setColumnWidth(4, 110)
+        for r, row in enumerate(rows):
+            self._set_ro(r, 0, row["code"]); self._set_ro(r, 1, row["name"])
+            self._set_ro(r, 2, f"{row['old']:,.2f}")
+            ed = QTableWidgetItem(f"{row['old']:,.2f}"); ed.setData(Qt.UserRole, row["id"])
+            ed.setTextAlignment(Qt.AlignCenter); self.t.setItem(r, 3, ed)
+            self._set_ro(r, 4, "0.00")
+        self.t.cellChanged.connect(self._on_cell)
+        v.addWidget(self.t, 1)
+        # ---- التذييل
+        self.sumlab = theme.hint(""); v.addWidget(self.sumlab)
+        bb = QDialogButtonBox()
+        self.ok = bb.addButton("حفظ واعتماد", QDialogButtonBox.AcceptRole)
+        theme.style_button(self.ok, "green")
+        bb.addButton("إلغاء", QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self._save); bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self._refresh_sum()
+
+    def _set_ro(self, r, c, text):
+        it = QTableWidgetItem(str(text)); it.setFlags(Qt.ItemIsEnabled)
+        if c in (2, 4): it.setTextAlignment(Qt.AlignCenter)
+        self.t.setItem(r, c, it)
+
+    @staticmethod
+    def _parse(txt):
+        try: return round(float(str(txt).replace(",", "").strip()), 2)
+        except Exception: return None
+
+    def _on_cell(self, r, c):
+        if self._guard or c != 3: return
+        self._recalc_row(r); self._refresh_sum()
+
+    def _recalc_row(self, r):
+        old = self._rows[r]["old"]
+        np = self._parse(self.t.item(r, 3).text())
+        if np is None:                                   # قيمة غلط → رجّع القديم
+            self._guard = True; self.t.item(r, 3).setText(f"{old:,.2f}"); self._guard = False
+            np = old
+        diff = round(np - old, 2)
+        self.t.item(r, 4).setText(f"{diff:,.2f}")
+        self.t.item(r, 4).setForeground(Qt.red if diff < 0 else (Qt.darkGreen if diff > 0 else Qt.gray))
+
+    def _set_all(self, fn):
+        self._guard = True
+        for r, row in enumerate(self._rows):
+            self.t.item(r, 3).setText(f"{fn(row['old']):,.2f}")
+        self._guard = False
+        for r in range(len(self._rows)): self._recalc_row(r)
+        self._refresh_sum()
+
+    def _apply_uniform(self):
+        v = round(self.uni.value(), 2); self._set_all(lambda old: v)
+
+    def _apply_method(self):
+        m = self.method.currentData(); val = self.val.value()
+        if val <= 0: theme.warn(self, "اكتب قيمة التعديل الأول."); return
+        self._set_all(lambda old: cy.new_price(old or 0, m, val))
+
+    def _refresh_sum(self):
+        changed = tot = 0
+        for r, row in enumerate(self._rows):
+            np = self._parse(self.t.item(r, 3).text())
+            if np is not None and abs(np - row["old"]) >= 0.005:
+                changed += 1; tot += np - row["old"]
+        self.sumlab.setText(f"هيتغيّر سعر {changed:,} صنف من {len(self._rows):,} — إجمالي فرق {tot:,.2f} ج.م")
+
+    def _save(self):
+        self.changes = {}
+        for r, row in enumerate(self._rows):
+            np = self._parse(self.t.item(r, 3).text())
+            if np is not None and abs(np - row["old"]) >= 0.005:
+                self.changes[row["id"]] = np
+        if not self.changes:
+            theme.warn(self, "مفيش أي سعر اتغيّر."); return
+        self.accept()
+
+    def apply(self, user_name=""):
+        """بيكتب التغييرات في قاعدة البيانات، كل صنف بيتسجّل في سجل الأسعار. بيرجّع عدد اللي اتغيّر."""
+        n = 0
+        for iid, np in self.changes.items():
+            if cy.set_item_price(iid, np, user_name): n += 1
+        return n
+
+
 class PricesPage(QWidget):
     TITLE = "تعديل أسعار الأصناف"
 
@@ -102,8 +226,7 @@ class PricesPage(QWidget):
         b.addWidget(theme.btn("🔍 اختيار من الكتالوج", "", self.pick_items))
         b.addWidget(theme.btn("الكل", "", self.clear_pick))
         self._clear_btn_bar = b   # نضيف زرار إلغاء التصفية بعد إنشاء الجدول (محتاج self.t)
-        b.addWidget(theme.btn("معاينة التعديل", "primary", self.do_preview))
-        self.b_apply = theme.btn("حفظ واعتماد الأسعار", "green", self.apply); self.b_apply.setEnabled(False); b.addWidget(self.b_apply)
+        b.addWidget(theme.btn("✎ معاينة وتعديل الأسعار", "primary", self.smart_preview))
         b.addWidget(theme.btn("تصدير المعاينة Excel", "excel", lambda: tt.export_view(self, self.t, "معاينة_الأسعار")))
         b.addWidget(theme.btn("⤒ قالب استيراد", "", self.price_template))
         b.addWidget(theme.btn("⤓ استيراد أسعار Excel", "green", self.import_prices))
@@ -135,9 +258,13 @@ class PricesPage(QWidget):
         if self._picked_ids is not None: rows = [r for r in rows if r["id"] in self._picked_ids]
         self._live = rows; self.preview = []
         cw.fill(self.t, rows, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("pricing_spec", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
-        self.b_apply.setEnabled(False)
+        try:    # أعمدة الحقول الإضافية الخاصة بشاشة «تعديل الأسعار» (منفصلة عن دليل الأصناف)
+            from . import cf_widgets as _cfw
+            from ..models import Item as _Item
+            _cfw.fill_grid(self.t, "item_price", _Item, [r["id"] for r in rows], 9)
+        except Exception: pass
         tag = f" — محدّد {len(self._picked_ids)}" if self._picked_ids is not None else ""
-        self.sum.setText(f"{len(rows):,} صنف{tag} — دوس مرتين على صنف لتعديل سعره مباشرة، أو اعمل معاينة لتغيير جماعي.")
+        self.sum.setText(f"{len(rows):,} صنف{tag} — علّم اللي عايزه واضغط «معاينة وتعديل الأسعار»، أو دوس مرتين على صنف لتعديل سعره مباشرة.")
 
     def pick_items(self):
         from .items_page import ItemPicker
@@ -166,22 +293,18 @@ class PricesPage(QWidget):
         if cy.set_item_price(iid, val, self.user.username):
             self.show_items(); self.load_log(); theme.info(self, "اتعدّل السعر واتسجّل في السجل.", "تم")
 
-    def do_preview(self):
-        try: self.preview = cy.price_preview(self.method.currentData(), self.value.value(), **self._filters())
-        except ValueError as e: theme.warn(self, str(e)); return
-        if self._picked_ids is not None: self.preview = [r for r in self.preview if r["id"] in self._picked_ids]
-        for r in self.preview: r["diff"] = round(r["new"] - r["old"], 2)
-        cw.fill(self.t, self.preview, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("pricing_spec", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
-        changed = sum(1 for r in self.preview if r["diff"])
-        self.sum.setText(f"{len(self.preview):,} صنف في الفلتر — {changed:,} سعرهم هيتغير")
-        self.b_apply.setEnabled(changed > 0)
-
-    def apply(self):
-        changed = [r for r in self.preview if r["diff"]]
-        if not changed or not theme.ask(self, f"اعتماد الأسعار الجديدة لـ {len(changed):,} صنف؟\n({self.method.currentText()} {self.value.value():g})"): return
-        n, _ = cy.price_apply(changed, self.method.currentData(), self.value.value(), self.user.username)
-        theme.info(self, f"اتعدّل سعر {n:,} صنف واتسجل في السجل.", "تم"); self.preview = []; self.t.setRowCount(0); self.b_apply.setEnabled(False)
-        self.load_log()
+    def smart_preview(self):
+        """يفتح نافذة المعاينة الذكية للأصناف المعلّمة (أو كل أصناف الفلتر لو مفيش تعليم)."""
+        live = getattr(self, "_live", [])
+        ids = cw.checked_ids(self.t)
+        rows = [r for r in live if r["id"] in set(ids)] if ids else list(live)
+        if not rows:
+            theme.warn(self, "مفيش أصناف. اعمل فلتر الأول، وعلّم اللي عايز تعدّله (أو سيبهم من غير تعليم عشان تعدّل الكل)."); return
+        d = SmartPriceDialog(self, rows, self.method.currentData(), self.value.value())
+        if d.exec():
+            n = d.apply(self.user.username)
+            self.show_items(); self.load_log()
+            theme.info(self, f"اتعدّل سعر {n:,} صنف واتسجّل في السجل.", "تم")
 
     def price_template(self):
         tt.save_export(self, "قالب_استيراد_الأسعار.xlsx", "قالب أسعار", ["كود الصنف", "السعر الجديد"], [["", ""]])

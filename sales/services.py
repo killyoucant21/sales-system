@@ -4,7 +4,7 @@ import datetime as dt
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select, func
 from . import db
-from .models import Setting, User, Customer, Item, Invoice, InvoiceLine, Warehouse, StockMove
+from .models import Setting, User, Customer, Item, Invoice, InvoiceLine, Warehouse, StockMove, EtaSendLog
 from .security import hash_password, check_password, PERMS
 
 
@@ -795,23 +795,47 @@ def set_eta_target(company: str, env: str, user=None):
     set_settings({"eta_target_company": company or "", "eta_target_env": env})
 
 
-def eta_dashboard(env: str, day=None) -> dict:
-    """أرقام صفحة الفواتير الإلكترونية: النهارده + الحالات على البيئة المختارة"""
-    day = day or dt.date.today()
-    start = dt.datetime.combine(day, dt.time()); end = start + dt.timedelta(days=1)
+def record_eta_sent(items, env, source="app"):
+    """بيسجّل/بيحدّث إرسال فواتير في سجل الإرسال الموحّد (EtaSendLog) — من البرنامج أو من ملف Excel.
+    items: iterable of dict(number, kind='local'/'export'/'return', total, status='Submitted'/'Valid').
+    بيطابق بالرقم + البيئة (upsert) عشان إعادة الإرسال ماتتعدّش مرتين. بيرجّع عدد الجديد."""
+    now = dt.datetime.now(); today = now.date(); added = 0
     with db.session() as s:
+        for it in items:
+            num = str(it.get("number") or "").strip()
+            status = (it.get("status") or "Submitted")
+            if not num or status not in ("Submitted", "Valid"): continue
+            row = s.scalar(select(EtaSendLog).where(EtaSendLog.number == num, EtaSendLog.env == env))
+            if row:
+                row.status = status; row.sent_at = now; row.day = today; row.source = source
+                if it.get("kind"): row.kind = it["kind"]
+                if it.get("total") is not None: row.total = float(it["total"] or 0)
+            else:
+                s.add(EtaSendLog(number=num, kind=(it.get("kind") or "local"), env=env, status=status,
+                                 total=float(it.get("total") or 0), source=source, sent_at=now, day=today)); added += 1
+        s.commit()
+    return added
+
+
+def eta_dashboard(env: str, day=None) -> dict:
+    """أرقام صفحة الفواتير الإلكترونية. العدّادات اللي بتخص الإرسال بتتحسب من سجل الإرسال الموحّد
+    (EtaSendLog) عشان تشتغل سواء الإرسال من البرنامج أو من ملف Excel؛ وحالات المراجعة/الانتظار من الفواتير."""
+    day = day or dt.date.today()
+    with db.session() as s:
+        lcnt = lambda *w: s.scalar(select(func.count(EtaSendLog.id)).where(EtaSendLog.env == env, *w)) or 0
+        lsum = lambda *w: float(s.scalar(select(func.coalesce(func.sum(EtaSendLog.total), 0)).where(EtaSendLog.env == env, *w)) or 0)
+        today = (EtaSendLog.day == day)
         cnt = lambda *w: s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", *w)) or 0
-        today = (Invoice.date == day)
         return dict(
-            sent_today=cnt(Invoice.eta_sent_at >= start, Invoice.eta_sent_at < end, Invoice.eta_env == env),
-            today_total=cnt(today),
-            today_value=float(s.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(Invoice.status == "نهائية", today, Invoice.kind == "sale")) or 0),
-            today_local=cnt(today, Invoice.kind == "sale", Invoice.currency != "USD"),
-            today_export=cnt(today, Invoice.kind == "sale", Invoice.currency == "USD"),
-            sent=cnt(Invoice.eta_env == env, Invoice.eta_status.in_(["Submitted", "Valid"])),
-            submitted=cnt(Invoice.eta_env == env, Invoice.eta_status == "Submitted"),
+            sent_today=lcnt(today),
+            today_total=lcnt(),                                   # إجمالي الفواتير المُرسلة على البيئة
+            today_value=lsum(today),                              # قيمة اللي اتبعت النهاردة
+            today_local=lcnt(today, EtaSendLog.kind == "local"),
+            today_export=lcnt(today, EtaSendLog.kind == "export"),
+            sent=lcnt(),                                          # إجمالي المُرسل
+            submitted=lcnt(EtaSendLog.status == "Submitted"),
             pending=cnt(Invoice.eta_status.in_(["", ETA_QUEUED, "جاري الإرسال"])),
-            valid=cnt(Invoice.eta_env == env, Invoice.eta_status == "Valid"),
+            valid=lcnt(EtaSendLog.status == "Valid"),
             rejected=cnt(Invoice.eta_status.in_(ETA_REJECTED)),
         )
 

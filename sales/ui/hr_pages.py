@@ -504,7 +504,7 @@ class EmployeeDialog(QDialog):
             from ..models import Employee as _Emp
             with db.session() as _s:
                 _eo = _s.get(_Emp, self.emp_id)
-                if _eo: _eo.extra = _cfw.dump(self._cf); _s.commit()
+                if _eo: _cfw.save(_eo, self._cf); _s.commit()
             # المرتب
             uname = getattr(self.user, "username", "")
             vals = {k: self.sal[k].value() for k in ("shamel", "adaa", "arbah", "tamayoz", "taqyeem", "shahri")}
@@ -1706,7 +1706,7 @@ class ITCustodyPage(QWidget):
         from ..models import ITCustody as _ITC
         with db.session() as _s:
             _o = _s.query(_ITC).filter_by(employee_id=self.pick_id).order_by(_ITC.id.desc()).first()
-            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+            if _o: _cfw.save(_o, self._cf); _s.commit()
         for _w in self._cf.values(): _w.clear()
         self.item.clear(); self.serial.clear(); self.reload()
 
@@ -1763,7 +1763,7 @@ class ClinicPage(QWidget):
         from ..models import ClinicVisit as _CV
         with db.session() as _s:
             _o = _s.query(_CV).filter_by(employee_id=self.pick_id).order_by(_CV.id.desc()).first()
-            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+            if _o: _cfw.save(_o, self._cf); _s.commit()
         for _w in self._cf.values(): _w.clear()
         self.complaint.clear(); self.diag.clear(); self.treat.clear(); self.rest.setValue(0); self.reload()
 
@@ -2035,7 +2035,7 @@ class ExitReturnPage(QWidget):
         from ..models import EmployeeExit as _EEx
         with db.session() as _s:
             _o = _s.query(_EEx).filter_by(employee_id=self.emp_id).order_by(_EEx.id.desc()).first()
-            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+            if _o: _cfw.save(_o, self._cf); _s.commit()
         for _w in self._cf.values(): _w.clear()
         self.reason.clear(); self.out.clear(); self.reload()
 
@@ -2237,12 +2237,11 @@ class PostalQRPage(QWidget):
                            "QR الاسم", "QR كود المحافظة", "QR العنوان", "QR التليفون"],
                           (44, 180, 110, 95, 200, 120, 76, 96, 76, 76), multi=False)
         self.t.verticalHeader().setDefaultSectionSize(56)
-        # الأعمدة الأربعة بتاعة الـ QR جنب بعض بعرض ثابت (التليفون مايبعدش) — العمود اللي يتمدد هو «العنوان»
+        # كل الأعمدة (الاسم • المحافظة • كود المحافظة • العنوان • التليفون • أكواد QR) تتوسّع وتتصغّر بالماوس
         from PySide6.QtWidgets import QHeaderView
         hh = self.t.horizontalHeader(); hh.setStretchLastSection(False)
-        hh.setSectionResizeMode(4, QHeaderView.Stretch)
-        for col in (6, 7, 8, 9):
-            hh.setSectionResizeMode(col, QHeaderView.Fixed)
+        for col in range(self.t.columnCount()):
+            hh.setSectionResizeMode(col, QHeaderView.Interactive)
         v.addWidget(theme.hint("تتولّد أكواد الـ QR الأربعة (الاسم • كود المحافظة • العنوان • التليفون) تلقائيًا وبشكل فوري محليًا (Offline 100%) لكل خطاب."))
         v.addWidget(self.t, 1); self.reload()
 
@@ -2255,7 +2254,7 @@ class PostalQRPage(QWidget):
         from ..models import PostalLetter as _PL
         with db.session() as _s:
             _o = _s.query(_PL).order_by(_PL.id.desc()).first()
-            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+            if _o: _cfw.save(_o, self._cf); _s.commit()
         for _w in self._cf.values(): _w.clear()
         self.to.clear(); self.govno.clear(); self.addr.clear(); self.phone.clear(); self.reload()
 
@@ -2703,7 +2702,7 @@ class WarningDialog(QDialog):
         from ..models import Warning as _Wrn
         with db.session() as _s:
             _wo = _s.query(_Wrn).filter_by(employee_id=self.emp_id).order_by(_Wrn.id.desc()).first()
-            if _wo: _wo.extra = _cfw.dump(self._cf); _s.commit()
+            if _wo: _cfw.save(_wo, self._cf); _s.commit()
         if do_print:
             tt.print_html(self, "خطاب إنذار", hr.warning_letter_html(self.emp_id, kind, reason, date, pen), landscape=False)
         self.accept()
@@ -2884,7 +2883,7 @@ class CertificatesPage(QWidget):
         from ..models import Certificate as _Crt
         with db.session() as _s:
             _o = _s.query(_Crt).filter_by(employee_id=self.emp_id).order_by(_Crt.id.desc()).first()
-            if _o: _o.extra = _cfw.dump(self._cf); _s.commit()
+            if _o: _cfw.save(_o, self._cf); _s.commit()
         theme.info(self, "اتسجّلت الشهادة في السجل.", "تم"); self.reload()
 
     def reload(self):

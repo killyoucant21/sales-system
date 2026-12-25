@@ -325,6 +325,21 @@ class PriceLog(Base):
     user: Mapped[str] = mapped_column(String(60), default="")
 
 
+class EtaSendLog(Base):
+    """سجل إرسال الفواتير الإلكترونية الموحّد — بيتسجّل فيه كل فاتورة اتبعتت للمصلحة،
+    سواء من داخل البرنامج (وسيط التوقيع) أو من «الإرسال من ملف Excel». منه بتتحسب إحصائيات الشاشة."""
+    __tablename__ = "eta_send_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(60), default="", index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="local")      # local / export / return
+    env: Mapped[str] = mapped_column(String(10), default="", index=True)   # prod / preprod
+    status: Mapped[str] = mapped_column(String(20), default="")            # Submitted / Valid
+    total: Mapped[float] = mapped_column(Float, default=0)
+    source: Mapped[str] = mapped_column(String(10), default="app")         # app / excel
+    sent_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now, index=True)
+    day: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+
+
 class ArchiveDelivery(Base):
     """أرشيف إذون التسليم من النظام القديم (للعرض والطباعة بس)"""
     __tablename__ = "archive_deliveries"

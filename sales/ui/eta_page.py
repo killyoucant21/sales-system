@@ -187,7 +187,7 @@ class EtaPage(QWidget):
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False); self.t.verticalHeader().setDefaultSectionSize(42)
         self.t.setAlternatingRowColors(True); self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        self.t.setMinimumHeight(360)      # الجدول يبان كبير وواضح مش مضغوط تحت الكروت
+        self.t.setMinimumHeight(520)      # الجدول يبان كبير وواضح مش مضغوط تحت الكروت
         self.t.horizontalHeader().setMinimumSectionSize(70)
         for i, wd in enumerate((90, 110, 95, 0, 110, 110, 180, 70, 150, 240)):
             if wd: self.t.setColumnWidth(i, wd)
@@ -273,11 +273,15 @@ class EtaPage(QWidget):
         h.addStretch(); return f
 
     def kpi_card(self, idx, title, value, tint, color, ic, sub=""):
-        f, l = theme.card(); h = QHBoxLayout(); b = QLabel(); b.setFixedSize(42, 42); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 22))
-        b.setStyleSheet(f"background:{tint};border-radius:11px"); h.addWidget(b)
-        c = QVBoxLayout(); c.setSpacing(0); a = QLabel(title); a.setStyleSheet("color:#475569"); n = QLabel(value); n.setStyleSheet(f"font-size:19pt;font-weight:bold;color:{color}")
+        # كروت مُصغّرة (ارتفاع أقل) عشان الجدول ياخد أكبر مساحة ممكنة من الشاشة
+        f, l = theme.card(); f.setMaximumHeight(72)
+        try: l.setContentsMargins(10, 6, 10, 6)
+        except Exception: pass
+        h = QHBoxLayout(); h.setSpacing(8); b = QLabel(); b.setFixedSize(34, 34); b.setAlignment(Qt.AlignCenter); b.setPixmap(pixmap(ic, color, 18))
+        b.setStyleSheet(f"background:{tint};border-radius:9px"); h.addWidget(b)
+        c = QVBoxLayout(); c.setSpacing(0); a = QLabel(title); a.setStyleSheet("color:#475569;font-size:8.5pt"); n = QLabel(value); n.setStyleSheet(f"font-size:15pt;font-weight:bold;color:{color}")
         c.addWidget(a); c.addWidget(n)
-        if sub: s_ = QLabel(sub); s_.setStyleSheet("color:#94A3B8;font-size:8.5pt"); c.addWidget(s_)
+        if sub: s_ = QLabel(sub); s_.setStyleSheet("color:#94A3B8;font-size:8pt"); c.addWidget(s_)
         h.addLayout(c, 1); l.addLayout(h); self.kpi.addWidget(f, idx // 4, idx % 4)
 
     def reload(self, *_):
@@ -286,11 +290,11 @@ class EtaPage(QWidget):
             if wd: wd.hide(); wd.setParent(None); wd.deleteLater()
         env = self.env_now() if hasattr(self, "envb") else "preprod"; envt = "فعلي" if env == "prod" else "تجريبي"
         k = sv.eta_dashboard(env)
-        self.kpi_card(0, "اتبعت النهارده", str(k["sent_today"]), "#EDE9FE", "#6D28D9", "send", f"على {envt}")
-        self.kpi_card(1, "إجمالي فواتير النهارده", str(k["today_total"]), "#E0F2FE", "#0369A1", "invoice", f"{k['today_value']:,.2f} ج.م")
-        self.kpi_card(2, "فواتير مبيعات محلي (النهارده)", str(k["today_local"]), "#CCFBF1", "#0F766E", "invoice")
-        self.kpi_card(3, "فواتير تصدير (النهارده)", str(k["today_export"]), "#DBEAFE", "#1D4ED8", "globe")
-        self.kpi_card(4, "تم الإرسال", str(k["sent"]), "#DBEAFE", "#1D4ED8", "plane", f"منهم {k['submitted']} جاري المراجعة — {envt}")
+        self.kpi_card(0, "اتبعت النهارده", str(k["sent_today"]), "#EDE9FE", "#6D28D9", "send", f"{k['today_value']:,.2f} ج.م — {envt}")
+        self.kpi_card(1, "إجمالي الفواتير المُرسلة", str(k["today_total"]), "#E0F2FE", "#0369A1", "invoice", f"على {envt}")
+        self.kpi_card(2, "مبيعات محلي اتبعتت النهارده", str(k["today_local"]), "#CCFBF1", "#0F766E", "invoice")
+        self.kpi_card(3, "تصدير اتبعت النهارده", str(k["today_export"]), "#DBEAFE", "#1D4ED8", "globe")
+        self.kpi_card(4, "تم الإرسال (الكل)", str(k["sent"]), "#DBEAFE", "#1D4ED8", "plane", f"منهم {k['submitted']} جاري المراجعة — {envt}")
         self.kpi_card(5, "في انتظار الإرسال", str(k["pending"]), "#FEF3C7", "#B45309", "hourglass", "لم تُرسل + في الطابور")
         self.kpi_card(6, "مقبولة (Valid)", str(k["valid"]), "#D1FAE5", "#047857", "check", f"على {envt}")
         self.kpi_card(7, "مرفوضة / أخطاء", str(k["rejected"]), "#FEE2E2", "#B91C1C", "x", "شوف «ملاحظات الرد»")
@@ -341,9 +345,18 @@ class EtaPage(QWidget):
             return theme.ask(self, f"لسه فيه {len(left)} صنف من غير GS1 في {bad} فاتورة — الفواتير دي مش هتتبعت.\nتبعت الباقي؟")
         return True
 
+    def _perm_send(self, channels):
+        """صلاحيات الإرسال المنفصلة: محلي / تصدير (المدير بيعدّي الكل)."""
+        if any(c == "local" for c in channels) and not sv.can(self.user, "eta_send_local"):
+            theme.warn(self, "مالكش صلاحية «إرسال فواتير المبيعات المحلي للضرائب»."); return False
+        if any(c == "export" for c in channels) and not sv.can(self.user, "eta_send_export"):
+            theme.warn(self, "مالكش صلاحية «إرسال فواتير التصدير للضرائب»."); return False
+        return True
+
     def send(self):
         ds = self.selected()
         if not ds: theme.info(self, "علّم ☑ على الفواتير اللي عايز تبعتها (أو «تحديد الكل»)"); return
+        if not self._perm_send([d.get("channel") for d in ds]): return
         if not theme.ask(self, f"تبعت {len(ds)} فاتورة للضرائب على «{sv.eta_target()['company']}» — {'فعلي' if sv.eta_target()['env'] == 'prod' else 'تجريبي'}؟"): return
         if not self.check_gs1([d["id"] for d in ds]): return
         r = sv.queue_eta([d["id"] for d in ds])
@@ -355,6 +368,7 @@ class EtaPage(QWidget):
         kind, ch = self.kindsel.value()
         rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), "لم ترسل", kind, "", ch)
         if not rows: theme.info(self, "مفيش فواتير «لم ترسل» في الفترة دي"); return
+        if not self._perm_send([d.get("channel") for d in rows]): return
         if not theme.ask(self, f"تبعت {len(rows)} مستند للضرائب؟"): return
         if not self.check_gs1([d["id"] for d in rows]): return
         r = sv.queue_eta([d["id"] for d in rows])
@@ -435,7 +449,7 @@ class EtaPage(QWidget):
         self.xt.setColumnWidth(1, 150)
         self.xt.setSelectionBehavior(QAbstractItemView.SelectRows); self.xt.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.xt.setEditTriggers(QAbstractItemView.NoEditTriggers); self.xt.verticalHeader().setVisible(False); self.xt.verticalHeader().setDefaultSectionSize(40)
-        self.xt.setMinimumHeight(360); self.xt.setAlternatingRowColors(True)      # جدول المعاينة يبان كبير وواضح
+        self.xt.setMinimumHeight(520); self.xt.setAlternatingRowColors(True)      # جدول المعاينة يبان كبير وواضح
         self.xt.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         for i, wd in enumerate((110, 90, 260, 120, 110, 230)): self.xt.setColumnWidth(i, wd)
         from . import cycle_widgets as cw
@@ -521,6 +535,7 @@ class EtaPage(QWidget):
     def x_send(self):
         invs = [i for i in self.x_sel() if i.sendable]
         if not invs: theme.info(self, "اختار مستندات ينفع تتبعت (من غير مشاكل ومش متبعتة قبل كده)"); return
+        if not self._perm_send([i.kind for i in invs]): return
         s = self.prof()
         env = "الفعلي (LIVE)" if s.env == "prod" else "التجريبي"
         local = sum(1 for i in invs if i.kind == "local"); export = len(invs) - local
@@ -535,7 +550,16 @@ class EtaPage(QWidget):
         elif err == "STOP": theme.info(self, f"الإرسال وقف بعد {len({r['id'] for r in res})} مستند — الباقي متبعتش.", "اتوقف")
         elif err: theme.warn(self, err)
         for r in res: self.L(f"{r['id']}: {r['status']} {r.get('err') or ''}".strip())
-        if res: self._apply(res)
+        if res:
+            # تسجيل اللي اتبعت فعلاً في سجل الإرسال الموحّد عشان إحصائيات الشاشة تتحدّث (محلي/تصدير/إجمالي)
+            by = {i.internal_id: i for i in self.invs}
+            items = [dict(number=i.internal_id, kind=i.kind, total=getattr(i, "total", 0), status=r["status"])
+                     for r in res if (i := by.get(r["id"])) is not None and r.get("status") in ("Submitted", "Valid")]
+            if items:
+                try: sv.record_eta_sent(items, s.env, source="excel")
+                except Exception as e: self.L(f"⚠ تعذّر تسجيل الإحصائيات: {e}")
+            self._apply(res)
+            self.reload()          # تحديث كروت الإحصائيات فوراً بعد الإرسال
 
     def x_refresh(self):
         if not self.invs: return
