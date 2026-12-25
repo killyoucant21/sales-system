@@ -26,37 +26,73 @@ ENTITIES = {
 }
 
 
-def get_defs(entity: str) -> list:
-    """أسماء الحقول الإضافية المعرّفة للكيان."""
+def _norm_def(x) -> dict:
+    """يوحّد تعريف الحقل: نص قديم = حقل نصي؛ dict = {label,type,choices}."""
+    if isinstance(x, str):
+        return {"label": x.strip(), "type": "text", "choices": []}
+    if isinstance(x, dict):
+        lbl = str(x.get("label", "")).strip()
+        typ = x.get("type", "text")
+        typ = typ if typ in ("text", "list") else "text"
+        ch = x.get("choices", []) or []
+        ch = [str(c).strip() for c in ch if str(c).strip()] if isinstance(ch, list) else []
+        return {"label": lbl, "type": typ, "choices": ch}
+    return {"label": "", "type": "text", "choices": []}
+
+
+def field_defs(entity: str) -> list:
+    """التعريفات الكاملة للحقول: [{label, type, choices}] — بتوافق مع التخزين القديم (قايمة أسماء)."""
     raw = sv.get_setting("cf_" + entity, "")
     if not raw:
         return []
     try:
         v = json.loads(raw)
-        return [str(x) for x in v] if isinstance(v, list) else []
+        if not isinstance(v, list):
+            return []
+        out = [_norm_def(x) for x in v]
+        return [d for d in out if d["label"]]
     except Exception:
         return []
 
 
-def set_defs(entity: str, labels: list):
+def get_defs(entity: str) -> list:
+    """أسماء الحقول الإضافية بس (للتوافق مع الجداول والإدخال)."""
+    return [d["label"] for d in field_defs(entity)]
+
+
+def field_type(entity: str, label: str) -> dict:
+    """تعريف حقل واحد بالاسم (أو None)."""
+    for d in field_defs(entity):
+        if d["label"] == (label or "").strip():
+            return d
+    return None
+
+
+def set_field_defs(entity: str, defs: list):
+    """يخزّن التعريفات الكاملة (dicts) بعد تنظيفها."""
     clean, seen = [], set()
-    for l in labels:
-        l = (l or "").strip()
-        if l and l not in seen:
-            clean.append(l); seen.add(l)
+    for d in defs:
+        d = _norm_def(d)
+        if d["label"] and d["label"] not in seen:
+            clean.append(d); seen.add(d["label"])
     sv.set_settings({"cf_" + entity: json.dumps(clean, ensure_ascii=False)})
     return clean
 
 
-def add_field(entity: str, label: str):
-    labels = get_defs(entity)
-    labels.append(label)
-    return set_defs(entity, labels)
+def set_defs(entity: str, labels: list):
+    """للتوافق القديم: يخزّن قايمة أسماء كحقول نصية."""
+    return set_field_defs(entity, [{"label": l, "type": "text"} for l in labels])
+
+
+def add_field(entity: str, label: str, type: str = "text", choices=None):
+    defs = field_defs(entity)
+    defs.append({"label": label, "type": type, "choices": choices or []})
+    return set_field_defs(entity, defs)
 
 
 def remove_field(entity: str, label: str):
-    labels = [l for l in get_defs(entity) if l != (label or "").strip()]
-    return set_defs(entity, labels)
+    defs = [d for d in field_defs(entity) if d["label"] != (label or "").strip()]
+    return set_field_defs(entity, defs)
 
 
 def read(obj) -> dict:

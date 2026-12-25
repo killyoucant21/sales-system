@@ -30,7 +30,7 @@ class InquiryPage(QWidget):
         self.sort = QComboBox(); self.sort.addItem("جميع الفروز", "")
         for s in cy.item_filter_values()["sortings"]: self.sort.addItem(s, s)
         self.st = cw.combo([cy.D_WAIT, cy.D_OUT, cy.D_APPROVED, cy.D_INVOICED], "الكل")
-        self.extra = cw.search_box("بحث إضافي: اسم العميل، رقم De، العربية…"); self.extra.returnPressed.connect(self.run)
+        self.extra = cw.search_box("بحث شامل (F2): العميل، إذن التسليم De، إذن المخزن CP، التصريح Pe، العربية…"); self.extra.returnPressed.connect(self.run)
         lab = lambda t: (lambda l: (l.setStyleSheet("font-weight:600"), l)[1])(QLabel(t))
         for c, (a, w) in enumerate((("الصنف المستعلم عنه (اسم أو كود)", self.item), ("نوع الفترة", self.period), ("التاريخ / من", self.d1),
                                     ("إلى", self.d2), ("الفرز", self.sort), ("حالة إذن التسليم", self.st))):
@@ -42,7 +42,10 @@ class InquiryPage(QWidget):
         self.t = cw.table(["#", "إذن التسليم (De)", "إذن المخزن (CP)", "التصريح (Pe)", "الوكيل / العميل", "اسم الصنف", "كود الصنف", "المقاس", "الفرز",
                            "اللون / التون", "م/كرتونة", "الكراتين", "إجمالي الأمتار", "الحالة", "بيانات الاعتماد والتوقيت"],
                           (40, 90, 85, 85, 200, 120, 140, 75, 55, 125, 65, 65, 90, 150, 200))
-        v.addWidget(self.t, 1); self.run()
+        v.addWidget(self.t, 1)
+        from PySide6.QtGui import QShortcut, QKeySequence       # F2 = يركّز على البحث
+        QShortcut(QKeySequence("F2"), self, activated=lambda: (self.item.setFocus(), self.item.selectAll()))
+        self.run()
 
     def _sync(self, *_):
         i = self.period.currentIndex(); self.d1.setEnabled(i < 2); self.d2.setEnabled(i == 1)
@@ -98,13 +101,15 @@ class PricesPage(QWidget):
         b = QHBoxLayout()
         b.addWidget(theme.btn("🔍 اختيار من الكتالوج", "", self.pick_items))
         b.addWidget(theme.btn("الكل", "", self.clear_pick))
+        self._clear_btn_bar = b   # نضيف زرار إلغاء التصفية بعد إنشاء الجدول (محتاج self.t)
         b.addWidget(theme.btn("معاينة التعديل", "primary", self.do_preview))
         self.b_apply = theme.btn("حفظ واعتماد الأسعار", "green", self.apply); self.b_apply.setEnabled(False); b.addWidget(self.b_apply)
         b.addWidget(theme.btn("تصدير المعاينة Excel", "excel", lambda: tt.export_view(self, self.t, "معاينة_الأسعار")))
         b.addWidget(theme.btn("⤒ قالب استيراد", "", self.price_template))
         b.addWidget(theme.btn("⤓ استيراد أسعار Excel", "green", self.import_prices))
         b.addStretch(); self.sum = theme.hint("الأصناف بتظهر تحت على طول — اعمل معاينة لتغيير جماعي، أو دوس مرتين على صنف لتعديل سعره مباشرة."); b.addWidget(self.sum); l.addLayout(b)
-        self.t = cw.table(["الكود", "الصنف", "النوع", "المقاس", "الفرز", "السعر الحالي", "السعر الجديد", "الفرق"], (150, 260, 100, 90, 70, 110, 110)); l.addWidget(self.t, 1)
+        self.t = cw.table(["الكود", "الصنف", "النوع", "المقاس", "الفرز", "مواصفات التسعير", "السعر الحالي", "السعر الجديد", "الفرق"], (150, 240, 95, 85, 65, 170, 105, 105)); l.addWidget(self.t, 1)
+        self._clear_btn_bar.insertWidget(2, cw.clear_filters_btn(self.t, self._reset_filters))   # جنب «اختيار من الكتالوج»
         self._picked_ids = None
         self.t.doubleClicked.connect(lambda *_: self.edit_price())     # تعديل السعر مباشرة من الجدول
         for _w in (self.kind, self.size, self.sort, self.color, self.spec): _w.currentIndexChanged.connect(self.show_items)
@@ -129,7 +134,7 @@ class PricesPage(QWidget):
         rows = cy.pricing_rows(**self._filters())
         if self._picked_ids is not None: rows = [r for r in rows if r["id"] in self._picked_ids]
         self._live = rows; self.preview = []
-        cw.fill(self.t, rows, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
+        cw.fill(self.t, rows, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("pricing_spec", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
         self.b_apply.setEnabled(False)
         tag = f" — محدّد {len(self._picked_ids)}" if self._picked_ids is not None else ""
         self.sum.setText(f"{len(rows):,} صنف{tag} — دوس مرتين على صنف لتعديل سعره مباشرة، أو اعمل معاينة لتغيير جماعي.")
@@ -144,6 +149,11 @@ class PricesPage(QWidget):
 
     def clear_pick(self):
         self._picked_ids = None; self.show_items()
+
+    def _reset_filters(self):
+        """يرجّع قوايم الفلتر والبحث والاختيار لأصلها ويعرض كل الأصناف تاني."""
+        for c in (self.kind, self.size, self.sort, self.color, self.spec): c.setCurrentIndex(0)
+        self.q.clear(); self._picked_ids = None; self.show_items()
 
     def edit_price(self):
         r = self.t.currentRow()
@@ -161,7 +171,7 @@ class PricesPage(QWidget):
         except ValueError as e: theme.warn(self, str(e)); return
         if self._picked_ids is not None: self.preview = [r for r in self.preview if r["id"] in self._picked_ids]
         for r in self.preview: r["diff"] = round(r["new"] - r["old"], 2)
-        cw.fill(self.t, self.preview, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
+        cw.fill(self.t, self.preview, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("pricing_spec", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
         changed = sum(1 for r in self.preview if r["diff"])
         self.sum.setText(f"{len(self.preview):,} صنف في الفلتر — {changed:,} سعرهم هيتغير")
         self.b_apply.setEnabled(changed > 0)

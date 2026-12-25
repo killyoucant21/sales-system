@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QComboBox, QWidget, QVBoxLayout, QHBoxLayout, QTa
 from sqlalchemy import select
 from .. import db, services as sv
 from ..models import User, Warehouse
-from ..security import PERMS
+from ..security import PERMS, PERM_GROUPS, ROLE_BUNDLES
 from . import theme, table_tools as tt
 
 
@@ -84,10 +84,22 @@ class UserDialog(QDialog):
         self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
         self.scope = QComboBox(); self.scope.addItem("محلي + تصدير (شامل)", "both"); self.scope.addItem("محلي فقط", "local"); self.scope.addItem("تصدير فقط", "export")
         f.addRow("صلاحية الفواتير الإلكترونية", self.scope)
-        g = QGroupBox("الصلاحيات"); gv = QVBoxLayout(g); self.cb = {}
-        for k, lbl in PERMS.items():
-            self.cb[k] = QCheckBox(lbl); gv.addWidget(self.cb[k])
-        f.addRow(g); self.admin.toggled.connect(lambda c: [w.setEnabled(not c) for w in self.cb.values()])
+        # القسم / الدور الوظيفي — تختاره فيعلّم صلاحيات القسم أوتوماتيك
+        self.role = QComboBox()
+        for name in ROLE_BUNDLES: self.role.addItem(name)
+        self.role.currentTextChanged.connect(self._apply_role)
+        f.addRow("القسم / الدور الوظيفي", self.role)
+        f.addRow("", theme.hint("اختر القسم فيتعلّم صلاحياته تلقائيًا، وتقدر تعدّل أي صلاحية تحت."))
+        # الصلاحيات مرتّبة في مجموعات حسب القسم
+        self.cb = {}
+        for grp_name, keys in PERM_GROUPS:
+            g = QGroupBox("صلاحيات: " + grp_name); gv = QVBoxLayout(g)
+            for k in keys:
+                if k in PERMS:
+                    self.cb[k] = QCheckBox(PERMS[k]); gv.addWidget(self.cb[k])
+            f.addRow(g)
+        self.admin.toggled.connect(lambda c: [w.setEnabled(not c) for w in self.cb.values()])
+        self.admin.toggled.connect(lambda c: self.role.setEnabled(not c))
         sg = QGroupBox("صلاحية المراجعة في ورديات معيّنة بس (لو مش معلّم حاجة = أي وقت)"); sv_ = QVBoxLayout(sg); self.shift_cb = {}
         for n in (1, 2, 3):
             self.shift_cb[n] = QCheckBox(sv.shift_label(n)); sv_.addWidget(self.shift_cb[n])
@@ -104,6 +116,14 @@ class UserDialog(QDialog):
                     if k in self.cb: self.cb[k].setChecked(True)
                 for x in (u.review_shifts or "").split(","):
                     if x.strip().isdigit() and int(x) in self.shift_cb: self.shift_cb[int(x)].setChecked(True)
+
+    def _apply_role(self, name):
+        keys = ROLE_BUNDLES.get(name, [])
+        if keys == ["__admin__"]:
+            self.admin.setChecked(True); return
+        if not keys and name.startswith("—"): return   # «بدون» = سيب اللي معلّم زي ما هو
+        self.admin.setChecked(False)
+        for k, c in self.cb.items(): c.setChecked(k in keys)   # يعلّم صلاحيات القسم ويشيل الباقي
 
     def save(self):
         perms = [k for k, c in self.cb.items() if c.isChecked()]
@@ -140,7 +160,7 @@ class UsersPage(QWidget):
         rows = [dict(id=u.id, username=u.username, full_name=u.full_name,
                      kind="مدير" if u.is_admin else "مستخدم", status="نشط" if u.active else "موقوف") for u in objs]
         cw.fill(self.t, rows, [("username", "b"), ("full_name", "r"), ("kind", ""), ("status", "s")])
-        cw.add_actions(self.t, rows, lambda r: [("edit", cw.on_row(self.t, r["id"], self.edit))])
+        cw.add_actions(self.t, rows, lambda r: [("edit", (lambda uid=r["id"]: self._edit_id(uid)))])
 
     def _rec_info(self):
         if not getattr(self, "rec_lbl", None): return
@@ -169,9 +189,19 @@ class UsersPage(QWidget):
     def new(self):
         if UserDialog(self).exec(): self.reload()
 
+    def _edit_id(self, uid):
+        if uid is not None and UserDialog(self, uid).exec(): self.reload()
+
     def edit(self):
-        r = self.t.currentRow()
-        if r >= 0 and UserDialog(self, self.t.item(r, 0).data(Qt.UserRole)).exec(): self.reload()
+        uid = None
+        for r in range(self.t.rowCount()):                     # المستخدم المعلَّم بالتشيك بوكس الأول
+            it0 = self.t.item(r, 0)
+            if it0 and it0.checkState() == Qt.Checked: uid = it0.data(Qt.UserRole); break
+        if uid is None:
+            r = self.t.currentRow()
+            if r < 0: theme.info(self, "علّم مستخدم بالمربع (أو اختر سطر) وبعدين «تعديل»"); return
+            uid = self.t.item(r, 0).data(Qt.UserRole)
+        self._edit_id(uid)
 
 
 # ------------------------------------------------------------------ الإعدادات
@@ -391,35 +421,50 @@ class CustomFieldsPage(QWidget):
         bar.addWidget(QLabel("الكيان:")); bar.addWidget(self.ent, 1)
         self.fld = QLineEdit(); self.fld.setPlaceholderText("اسم الحقل الجديد (مثلاً: مندوب المبيعات)")
         bar.addWidget(self.fld, 2)
+        self.ftype = QComboBox(); self.ftype.addItem("نص", "text"); self.ftype.addItem("قايمة اختيار", "list")
+        self.ftype.currentIndexChanged.connect(self._sync_type); bar.addWidget(QLabel("النوع:")); bar.addWidget(self.ftype)
         bar.addWidget(theme.btn("➕ إضافة حقل", "primary", self.add))
         v.addLayout(bar)
-        self.t = QTableWidget(0, 2); self.t.setHorizontalHeaderLabels(["اسم الحقل", "حذف"])
+        # خانة اختيارات القايمة (تظهر لما النوع = قايمة اختيار)
+        self.choices = QLineEdit(); self.choices.setPlaceholderText("اختيارات القايمة مفصولة بفاصلة — مثلاً: ممتاز، جيد، ضعيف")
+        self.choices.hide(); self.choices.returnPressed.connect(self.add); v.addWidget(self.choices)
+        self.t = QTableWidget(0, 3); self.t.setHorizontalHeaderLabels(["اسم الحقل", "النوع / الاختيارات", "حذف"])
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False)
-        self.t.setColumnWidth(0, 360); self.t.horizontalHeader().setStretchLastSection(True)
+        self.t.setColumnWidth(0, 260); self.t.setColumnWidth(1, 360); self.t.horizontalHeader().setStretchLastSection(True)
         v.addWidget(self.t, 1)
-        v.addWidget(theme.hint("بعد ما تضيف حقل بيظهر فورًا في شاشة الإدخال وفي الجدول للكيان ده — وبرضه في الموقع (الويب)."))
+        v.addWidget(theme.hint("بعد ما تضيف حقل بيظهر فورًا في شاشة الإدخال وفي الجدول للكيان ده — وبرضه في الموقع (الويب). "
+                               "«قايمة اختيار» = الموظف يختار من قايمة منسدلة (بسكرول بار) بدل ما يكتب."))
         self.fld.returnPressed.connect(self.add)
         self.reload()
+
+    def _sync_type(self, *_):
+        self.choices.setVisible(self.ftype.currentData() == "list")
 
     def _entity(self):
         return self.ent.currentData()
 
     def reload(self, *_):
         ent = self._entity()
-        flds = self.cf.get_defs(ent)
+        defs = self.cf.field_defs(ent)
         self.t.setRowCount(0)
-        for name in flds:
+        for d in defs:
             i = self.t.rowCount(); self.t.insertRow(i)
-            it = QTableWidgetItem(name); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, 0, it)
-            btn = theme.btn("🗑 حذف", "danger", lambda _=0, n=name: self.remove(n))
-            self.t.setCellWidget(i, 1, btn)
+            it = QTableWidgetItem(d["label"]); it.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, 0, it)
+            desc = "نص" if d["type"] == "text" else ("قايمة: " + "، ".join(d["choices"]))
+            it2 = QTableWidgetItem(desc); it2.setTextAlignment(Qt.AlignCenter); self.t.setItem(i, 1, it2)
+            btn = theme.btn("🗑 حذف", "danger", lambda _=0, n=d["label"]: self.remove(n))
+            self.t.setCellWidget(i, 2, btn)
 
     def add(self):
         name = self.fld.text().strip()
         if not name:
             theme.info(self, "اكتب اسم الحقل الأول."); return
-        self.cf.add_field(self._entity(), name)
-        self.fld.clear(); self.reload()
+        typ = self.ftype.currentData()
+        choices = [c.strip() for c in self.choices.text().replace("،", ",").split(",") if c.strip()] if typ == "list" else []
+        if typ == "list" and not choices:
+            theme.info(self, "اكتب اختيارات القايمة مفصولة بفاصلة."); return
+        self.cf.add_field(self._entity(), name, typ, choices)
+        self.fld.clear(); self.choices.clear(); self.reload()
 
     def remove(self, name):
         if theme.ask(self, f"حذف الحقل «{name}»؟ (البيانات المتسجّلة فيه بتفضل محفوظة)"):

@@ -34,6 +34,35 @@ PERMS = {
     "settings": "الإعدادات والنسخ الاحتياطي",
     "edit_records": "تعديل السجلات الموجودة (التعديل فوق أي سجل متحفوظ)",
 }
+
+# الصلاحيات مجمّعة حسب القسم — عشان تظهر مرتّبة في شاشة المستخدم بدل قايمة واحدة طويلة
+# كل صلاحية في مجموعة واحدة بس
+PERM_GROUPS = [
+    ("المبيعات", ["items", "customers", "permits", "inv_view", "inv_edit", "inv_cancel",
+                   "manual_invoice", "price_edit", "cash_sales", "export_sales", "credit_override", "inquiry"]),
+    ("المالية والحسابات", ["permit_approve", "collections", "collections_cancel", "checks",
+                            "cashbox", "expenses", "see_cost", "reports", "exchange_rate"]),
+    ("المخازن والتسليم", ["warehouses", "warehouse_issue", "delivery_review"]),
+    ("الأمن والبوابة", ["security_gate"]),
+    ("الفواتير الإلكترونية والضرائب", ["invoice_issue", "eta_live", "excel_import", "price_bulk"]),
+    ("إدارة النظام", ["users", "settings", "edit_records"]),
+]
+
+# الأدوار الوظيفية الجاهزة — تختار الدور فتتعلّم صلاحياته أوتوماتيك (وتقدر تعدّل بعدها)
+# "__admin__" = مدير بكل الصلاحيات
+ROLE_BUNDLES = {
+    "— بدون (أحدد يدوي) —": [],
+    "مبيعات محلي": ["items", "customers", "permits", "inv_view", "inv_edit", "cash_sales", "price_edit", "inquiry"],
+    "مبيعات تصدير": ["items", "customers", "permits", "inv_view", "inv_edit", "export_sales", "exchange_rate", "inquiry"],
+    "الحسابات والمالية": ["permit_approve", "collections", "collections_cancel", "checks", "cashbox",
+                           "expenses", "see_cost", "reports", "inv_view", "credit_override"],
+    "المخازن والتسليم": ["warehouses", "warehouse_issue", "delivery_review", "inv_view"],
+    "أمن البوابة": ["security_gate"],
+    "الفواتير الإلكترونية / الضرائب": ["invoice_issue", "eta_live", "excel_import", "inv_view"],
+    "التسعير": ["price_bulk", "price_edit", "items", "inquiry"],
+    "مدير نظام (كل الصلاحيات)": ["__admin__"],
+}
+
 ITERATIONS = 200_000
 
 

@@ -34,13 +34,65 @@ def _s(v):
     return str(v).strip().lstrip("#")
 
 
+# ------- فورمات الملفين الرسمي: «ملخص الفواتير» (فاتورة لكل سطر) + «بنود الأصناف التفصيلية» (صنف لكل سطر) -------
+_HALIAS = {"number": ["رقم الفاتورة"], "de": ["إذن التسليم", "رقم إذن التسليم"], "date": ["تاريخ الإصدار", "التاريخ", "تاريخ الفاتورة"],
+           "payment": ["نوع الفاتورة", "طريقة الدفع", "الدفع"], "name": ["اسم العميل", "اسم الوكيل", "العميل"],
+           "tax": ["الرقم الضريبي", "الرقم الضريبي للعميل"], "rate": ["سعر الصرف"]}
+_LALIAS = {"number": ["رقم الفاتورة"], "code": ["كود الصنف الداخلي", "كود الصنف", "الكود"], "gs1": ["كود GS1 الدولي", "كود GS1", "باركود GS1"],
+           "qty": ["الكمية بالمتر (Qty)", "الكمية بالمتر", "الكمية م2", "الامتار", "الكمية"], "boxes": ["الكراتين", "الكمية بالكرتونة"],
+           "price": ["سعر الوحدة (ج.م)", "سعر الوحدة", "سعر المتر $", "سعر المتر", "السعر"], "disc": ["خصم %", "الخصم"]}
+
+
+def _master_detail(path):
+    """ملف بشيتين: «ملخص الفواتير» فيه بيانات كل فاتورة، و«بنود الأصناف التفصيلية» فيه الأصناف مربوطة برقم الفاتورة."""
+    from .table_reader import sheets, norm, to_number
+    def hdr_row(rows, must_any, must_none=()):   # صف العناوين = أول صف فيه الأعمدة المطلوبة
+        for hi in range(min(6, len(rows))):
+            ns = {norm(v) for v in rows[hi] if isinstance(v, str)}
+            if norm("رقم الفاتورة") in ns and any(norm(m) in ns for m in must_any) and not any(norm(m) in ns for m in must_none):
+                return hi
+        return None
+    def cmap(headrow, alias):
+        ns = [norm(v) if isinstance(v, str) else "" for v in headrow]
+        return {k: next((ns.index(norm(a)) for a in al if norm(a) in ns), None) for k, al in alias.items()}
+    summary = detail = None
+    for name, rows in sheets(path):
+        rows = [list(r) for r in rows]
+        if not rows: continue
+        if summary is None:
+            hi = hdr_row(rows, ["اسم العميل", "الرقم الضريبي", "اسم الوكيل"], must_none=["كود الصنف الداخلي", "كود الصنف"])
+            if hi is not None: summary = (hi, rows); continue
+        if detail is None:
+            hi = hdr_row(rows, ["كود الصنف الداخلي", "كود الصنف", "كود GS1 الدولي"])
+            if hi is not None: detail = (hi, rows)
+    if not summary or not detail: return []
+    shi, srows = summary; sm = cmap(srows[shi], _HALIAS)
+    if sm["number"] is None: return []
+    heads = {}
+    for r in srows[shi + 1:]:
+        g = lambda k: (r[sm[k]] if sm.get(k) is not None and sm[k] < len(r) else None)
+        num = _s(g("number"))
+        if not num: continue
+        heads[num] = dict(number=num, de=g("de"), date=g("date"), payment=g("payment"),
+                          name=g("name"), tax=g("tax"), rate=g("rate"), sheet="ملخص الفواتير", lines=[])
+    dhi, drows = detail; dm = cmap(drows[dhi], _LALIAS)
+    for i, r in enumerate(drows[dhi + 1:], start=dhi + 2):
+        g = lambda k: (r[dm[k]] if dm.get(k) is not None and dm[k] < len(r) else None)
+        num = _s(g("number")); code = g("code") or g("gs1")
+        if not num or code in (None, "") or num not in heads: continue
+        if isinstance(code, float) and code.is_integer(): code = int(code)
+        heads[num]["lines"].append(dict(code=str(code).strip(), boxes=to_number(g("boxes")) or 0, qty=to_number(g("qty")) or 0,
+                                        price=to_number(g("price")) or 0, disc=to_number(g("disc")) or 0, row=i))
+    return [h for h in heads.values() if h["lines"]]
+
+
 def import_invoices(path: str, apply: bool = True, kind: str = "export") -> dict:
     from .services import _date, calc_line, calc_totals, canon_sorting, _post_stock
     from . import export_sales as ex
     export = kind == "export"
-    invs = F.parse(path) or _flat(path)
+    invs = _master_detail(path) or F.parse(path) or _flat(path)
     errors, preview, new = [], [], 0
-    if not invs: errors.append("مالقيتش فواتير في الملف — استخدم «نموذج فاتورة Excel» أو جدول فيه «رقم الفاتورة» و«كود الصنف»")
+    if not invs: errors.append("مالقيتش فواتير في الملف — استخدم فورمات الملفين (ملخص الفواتير + بنود الأصناف)، أو «نموذج فاتورة Excel»، أو جدول فيه «رقم الفاتورة» و«كود الصنف»")
     seen = set()
     with db.session() as s:
         q = select(Customer).where(Customer.kind == "export") if export else select(Customer).where(Customer.kind != "export")

@@ -247,7 +247,15 @@ class _FilterDialog(QDialog):
         self._rebuild()
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("موافق"); bb.button(QDialogButtonBox.Cancel).setText("إلغاء الأمر")
+        # زرار يمسح كل فلاتر الجدول مرة واحدة (مش العمود ده بس)
+        b_clear = bb.addButton("🧹 إلغاء كل التصفية", QDialogButtonBox.ResetRole)
+        theme.style_button(b_clear); b_clear.clicked.connect(self._clear_all)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb)
+
+    def _clear_all(self):
+        t = self.parent()
+        if t is not None: clear_all_filters(t)
+        self.reject()
 
     def _visible_values(self):
         txt = self.search.text().strip()
@@ -323,6 +331,28 @@ def _apply_col_filters(t):
             if (it.text() if it else "") not in allowed: show = False; break
         t.setRowHidden(r, not show)
     _decorate_headers(t)       # يحدّث علامات 🔽 / ▾ / ☑
+
+
+def clear_all_filters(t):
+    """يمسح كل فلاتر الأعمدة في جدول cw.table ويرجّع كل الصفوف تظهر."""
+    if getattr(t, "_colfilters", None): t._colfilters.clear()
+    _apply_col_filters(t)
+
+
+def has_filters(t):
+    return bool(getattr(t, "_colfilters", None))
+
+
+def clear_filters_btn(t, *also_reset, text="🧹 إلغاء التصفية"):
+    """زرار جاهز «إلغاء التصفية» لأي صفحة: يمسح فلاتر أعمدة الجدول + أي دوال تصفير إضافية
+    (قوايم/بحث) تتبعتله. استخدمه في التولبار جنب باقي الأزرار."""
+    def _do():
+        clear_all_filters(t)
+        for fn in also_reset:
+            try: fn()
+            except Exception: pass
+    b = QPushButton(text); theme.style_button(b); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(_do)
+    return b
 
 
 def cell(text, align=Qt.AlignCenter, bold=False, color=None, bg=None):
@@ -404,6 +434,57 @@ def select_id(t, rid):
 
 def on_row(t, rid, fn):
     return lambda: (select_id(t, rid), fn())
+
+
+class BarChart(QWidget):
+    """رسم بياني أعمدة بسيط (من غير مكتبات) — set_data(labels, values, title)."""
+    COLORS = ["#0F766E", "#2563EB", "#D4A017", "#7A1026", "#059669", "#B45309", "#6D28D9", "#DB2777"]
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.labels = []; self.values = []; self.title = ""
+        self.setMinimumHeight(300); self.setStyleSheet("background:white;border:1px solid #E2E8F0;border-radius:12px")
+
+    def set_data(self, labels, values, title=""):
+        n = min(len(labels), len(values))
+        self.labels = [str(x) for x in labels[:n]]; self.values = [float(v or 0) for v in values[:n]]; self.title = title
+        self.update()
+
+    def paintEvent(self, e):
+        from PySide6.QtGui import QPainter, QColor, QFont, QPen
+        from PySide6.QtCore import QRectF, QPointF
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        W, H = self.width(), self.height()
+        p.fillRect(0, 0, W, H, QColor("white"))
+        f = QFont("Arial"); f.setPointSize(11); f.setBold(True); p.setFont(f); p.setPen(QColor("#0F172A"))
+        if self.title: p.drawText(QRectF(8, 6, W - 16, 24), Qt.AlignCenter, self.title)
+        if not self.values:
+            p.setPen(QColor("#94A3B8")); f.setBold(False); p.setFont(f)
+            p.drawText(self.rect(), Qt.AlignCenter, "مفيش بيانات للرسم — اعرض تقرير فيه أرقام"); p.end(); return
+        top, bottom, left, right = 38, 46, 56, 18
+        plot = QRectF(left, top, max(1, W - left - right), max(1, H - top - bottom))
+        vmax = max(self.values + [1]); vmin = min(self.values + [0]); vmin = min(vmin, 0)
+        span = (vmax - vmin) or 1
+        # محاور + خطوط شبكة
+        p.setPen(QPen(QColor("#E2E8F0"), 1)); f.setBold(False); f.setPointSize(8); p.setFont(f)
+        for i in range(5):
+            y = plot.top() + plot.height() * i / 4; val = vmax - span * i / 4
+            p.setPen(QPen(QColor("#EEF2F6"), 1)); p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
+            p.setPen(QColor("#94A3B8")); p.drawText(QRectF(0, y - 8, left - 4, 16), Qt.AlignRight | Qt.AlignVCenter, f"{val:,.0f}")
+        n = len(self.values); gap = plot.width() / n; bw = min(gap * 0.6, 70)
+        zero_y = plot.bottom() - (0 - vmin) / span * plot.height()
+        for i, v in enumerate(self.values):
+            cx = plot.left() + gap * (i + 0.5)
+            vy = plot.bottom() - (v - vmin) / span * plot.height()
+            r = QRectF(cx - bw / 2, min(vy, zero_y), bw, abs(zero_y - vy) or 1)
+            p.fillRect(r, QColor(self.COLORS[i % len(self.COLORS)]))
+            p.setPen(QColor("#0F172A")); f.setBold(True); f.setPointSize(8); p.setFont(f)
+            p.drawText(QRectF(cx - gap / 2, vy - 18 if v >= 0 else vy + 2, gap, 16), Qt.AlignCenter, f"{v:,.0f}")
+            lbl = self.labels[i] if i < len(self.labels) else ""
+            if len(lbl) > 12: lbl = lbl[:11] + "…"
+            f.setBold(False); p.setFont(f); p.setPen(QColor("#475569"))
+            p.drawText(QRectF(cx - gap / 2, plot.bottom() + 4, gap, 40), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, lbl)
+        p.end()
 
 
 def all_ids(t):
@@ -516,10 +597,25 @@ def add_actions(t, rows, make, id_key="id"):
         t.cellDoubleClicked.connect(lambda r, c, tt=t: (tt._open_fns.get(r) or (lambda: None))())
 
 
+_COMBO_POPUP_QSS = (
+    "QComboBox QAbstractItemView{background:white;color:#0F172A;border:1px solid #CBD5E1;"
+    "selection-background-color:#7A1026;selection-color:white;outline:0;}"
+    # شريط تمرير واضح جنب القايمة المنسدلة — عشان الأصناف الكتير (بدل البكرة بس)
+    "QComboBox QAbstractItemView QScrollBar:vertical{width:14px;background:#F1F5F9;margin:0;}"
+    "QComboBox QAbstractItemView QScrollBar::handle:vertical{background:#94A3B8;border-radius:6px;min-height:28px;}"
+    "QComboBox QAbstractItemView QScrollBar::handle:vertical:hover{background:#7A1026;}"
+    "QComboBox QAbstractItemView QScrollBar::add-line:vertical,QComboBox QAbstractItemView QScrollBar::sub-line:vertical{height:0;}")
+
+
 def combo(items, first="الكل"):
     c = QComboBox()
     if first is not None: c.addItem(first, "")
     for x in items: c.addItem(STATUS_LABEL.get(x, x), x)
+    # ضبط القايمة المنسدلة: شريط تمرير ظاهر + حد أقصى للعناصر الظاهرة (عشان القوايم الطويلة)
+    c.setMaxVisibleItems(16)
+    c.setStyleSheet((c.styleSheet() or "") + _COMBO_POPUP_QSS)   # inline عشان يبان على جهازه
+    c.view().setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+    c.view().setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     return c
 
 

@@ -162,11 +162,13 @@ class EtaPage(QWidget):
     def build_docs(self):
         w = QWidget(); w.setObjectName("tabpage"); w.setStyleSheet("#tabpage{background:white}"); v = QVBoxLayout(w); v.setContentsMargins(18, 16, 18, 16); v.setSpacing(10)
         bar = QHBoxLayout()
-        self.q = QLineEdit(); self.q.setPlaceholderText("بحث: رقم الفاتورة / العميل / UUID"); bar.addWidget(self.q, 1)
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث (F2): رقم الفاتورة / العميل / UUID / الرقم الضريبي / النوع"); bar.addWidget(self.q, 1)
         today = QDate.currentDate()
-        self.d1 = QDateEdit(QDate(today.year(), today.month(), 1)); self.d2 = QDateEdit(today)
-        for d in (self.d1, self.d2): d.setCalendarPopup(True); d.setDisplayFormat("yyyy-MM-dd")
-        bar.addWidget(QLabel("من")); bar.addWidget(self.d1); bar.addWidget(QLabel("إلى")); bar.addWidget(self.d2)
+        from . import cycle_widgets as cw
+        # تاريخ من/إلى بالشكل الجديد + أزرار (السابق/أمس/أول أمس/التالي) بدل القديم
+        self.dr = cw.DateRange(days_back=today.day() - 1, on_change=self.reload)
+        self.d1 = self.dr.d1; self.d2 = self.dr.d2        # توافق مع باقي الكود
+        bar.addWidget(self.dr)
         self.st = QComboBox(); self.st.addItems(STATUSES); bar.addWidget(self.st)
         v.addLayout(bar)
         self.kindsel = TypeSelector(with_returns=True); self.kindsel.changed.connect(self.reload); v.addWidget(self.kindsel)
@@ -185,14 +187,18 @@ class EtaPage(QWidget):
         self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.verticalHeader().setVisible(False); self.t.verticalHeader().setDefaultSectionSize(42)
         self.t.setAlternatingRowColors(True); self.t.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.t.setMinimumHeight(360)      # الجدول يبان كبير وواضح مش مضغوط تحت الكروت
+        self.t.horizontalHeader().setMinimumSectionSize(70)
         for i, wd in enumerate((90, 110, 95, 0, 110, 110, 180, 70, 150, 240)):
             if wd: self.t.setColumnWidth(i, wd)
         from . import cycle_widgets as cw
         self.chk = cw.CheckBar(self.t, "المعلَّم للإرسال"); v.addWidget(self.chk)
         v.addWidget(self.t, 1)
         self.sum = theme.hint(""); v.addWidget(self.sum)
-        self.q.textChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload); None
-        self.d1.dateChanged.connect(self.reload); self.d2.dateChanged.connect(self.reload)
+        self.q.textChanged.connect(self.reload); self.st.currentIndexChanged.connect(self.reload)
+        # تواريخ DateRange موصّلة بالفعل بـ on_change=self.reload
+        from PySide6.QtGui import QShortcut, QKeySequence       # F2 = يركّز على البحث ويحدّد نصه
+        QShortcut(QKeySequence("F2"), self, activated=lambda: (self.q.setFocus(), self.q.selectAll()))
         return w
 
     # ---------- اختيار الشركة والبيئة (تجريبي / فعلي)
@@ -291,7 +297,10 @@ class EtaPage(QWidget):
         if not hasattr(self, "t"): return
         st = self.st.currentText(); st = "" if st == "كل الحالات" else st
         kind, ch = self.kindsel.value()
-        rows = sv.eta_documents(self.d1.date().toPython(), self.d2.date().toPython(), st, kind, self.q.text().strip(), ch)
+        import datetime as _dt
+        a, b = (self.dr.range() if hasattr(self, "dr") else (self.d1.date().toPython(), self.d2.date().toPython()))
+        if a is None: a, b = _dt.date(2000, 1, 1), _dt.date(2100, 1, 1)      # «كل التواريخ»
+        rows = sv.eta_documents(a, b, st, kind, self.q.text().strip(), ch)
         from . import cycle_widgets as cw
         self.t.blockSignals(True); self.t.setRowCount(0); self.t.setRowCount(len(rows)); tot = 0
         for r, d in enumerate(rows):
@@ -425,7 +434,8 @@ class EtaPage(QWidget):
         self.xt = QTableWidget(0, 7); self.xt.setHorizontalHeaderLabels(["الرقم", "النوع", "العميل", "الإجمالي", "الحالة", "UUID", "مشاكل / ملاحظات"])
         self.xt.setColumnWidth(1, 150)
         self.xt.setSelectionBehavior(QAbstractItemView.SelectRows); self.xt.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.xt.setEditTriggers(QAbstractItemView.NoEditTriggers); self.xt.verticalHeader().setVisible(False); self.xt.verticalHeader().setDefaultSectionSize(38)
+        self.xt.setEditTriggers(QAbstractItemView.NoEditTriggers); self.xt.verticalHeader().setVisible(False); self.xt.verticalHeader().setDefaultSectionSize(40)
+        self.xt.setMinimumHeight(360); self.xt.setAlternatingRowColors(True)      # جدول المعاينة يبان كبير وواضح
         self.xt.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         for i, wd in enumerate((110, 90, 260, 120, 110, 230)): self.xt.setColumnWidth(i, wd)
         from . import cycle_widgets as cw

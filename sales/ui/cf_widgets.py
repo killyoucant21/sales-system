@@ -1,12 +1,39 @@
 """مساعد مشترك للحقول الإضافية (الأعمدة الزيادة) في نوافذ البرنامج (Qt).
 نفس تعريفات الحقول المشتركة مع الويب (sales.custom_fields)."""
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QLineEdit, QComboBox
+from PySide6.QtCore import Qt
 from .. import custom_fields as cf
 
 
 def inputs(entity):
-    """يرجّع dict: اسم الحقل -> QLineEdit لكل حقل إضافي معرّف للكيان."""
-    return {lbl: QLineEdit() for lbl in cf.get_defs(entity)}
+    """يرجّع dict: اسم الحقل -> widget (QLineEdit للنص، QComboBox لقايمة الاختيار)."""
+    out = {}
+    for d in cf.field_defs(entity):
+        if d["type"] == "list":
+            c = QComboBox(); c.addItem("")                     # اختيار فاضي ممكن
+            for ch in d["choices"]: c.addItem(ch)
+            c.setMaxVisibleItems(16)
+            # شريط تمرير واضح جنب القايمة (زي الإكسل)
+            from .cycle_widgets import _COMBO_POPUP_QSS
+            c.setStyleSheet((c.styleSheet() or "") + _COMBO_POPUP_QSS)
+            c.view().setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            out[d["label"]] = c
+        else:
+            out[d["label"]] = QLineEdit()
+    return out
+
+
+def _val(w):
+    return w.currentText().strip() if isinstance(w, QComboBox) else w.text().strip()
+
+
+def _set(w, v):
+    if isinstance(w, QComboBox):
+        i = w.findText(str(v))
+        if i < 0 and v: w.addItem(str(v)); i = w.count() - 1
+        w.setCurrentIndex(max(i, 0))
+    else:
+        w.setText(str(v))
 
 
 def add_to_form(form_layout, widgets):
@@ -18,7 +45,7 @@ def add_to_form(form_layout, widgets):
 def add_to_bar(hbox, widgets):
     """يضيف الحقول الإضافية لشريط أفقي (QHBoxLayout) مع placeholder باسم الحقل."""
     for lbl, w in widgets.items():
-        w.setPlaceholderText(lbl)
+        if isinstance(w, QLineEdit): w.setPlaceholderText(lbl)
         hbox.addWidget(w)
 
 
@@ -26,12 +53,12 @@ def load(widgets, obj):
     """يملأ الحقول من سجل موجود."""
     ex = cf.read(obj)
     for lbl, w in widgets.items():
-        w.setText(str(ex.get(lbl, "")))
+        _set(w, ex.get(lbl, ""))
 
 
 def dump(widgets):
     """يرجّع JSON للحفظ في عمود extra."""
-    return cf.dump({lbl: w.text().strip() for lbl, w in widgets.items()})
+    return cf.dump({lbl: _val(w) for lbl, w in widgets.items()})
 
 
 def fill_grid(table, entity, model, ids, base_cols, has_actions=False):

@@ -1607,7 +1607,13 @@ PAGES["gate_machine"] = p_gate_machine
 def _cf_fields(entity):
     """حقول الفورم الإضافية المعرّفة لكيان."""
     from sales import custom_fields as cf
-    return [dict(name="cf_" + f, label=f, w=160) for f in cf.get_defs(entity)]
+    out = []
+    for d in cf.field_defs(entity):
+        if d["type"] == "list":
+            out.append(dict(name="cf_" + d["label"], label=d["label"], w=160, type="select", options=[""] + d["choices"]))
+        else:
+            out.append(dict(name="cf_" + d["label"], label=d["label"], w=160))
+    return out
 
 
 def _cf_collect(entity):

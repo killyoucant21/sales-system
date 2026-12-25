@@ -140,6 +140,13 @@ class ColFilterProxy(QSortFilterProxyModel):
             if allowed is None: m._filtered.discard(col)
             else: m._filtered.add(col)
             m.headerDataChanged.emit(Qt.Horizontal, col, col)
+    def clear_cols(self):
+        """يمسح كل فلاتر الأعمدة (مش البحث النصي)."""
+        cols = list(self.col_allow.keys()); self.col_allow.clear(); self.invalidateFilter()
+        m = self.sourceModel()
+        if m is not None:
+            for c in cols:
+                m._filtered.discard(c); m.headerDataChanged.emit(Qt.Horizontal, c, c)
     def filterAcceptsRow(self, row, parent):
         if not super().filterAcceptsRow(row, parent): return False      # يحترم البحث النصي
         if self.col_allow:
@@ -308,6 +315,7 @@ class ItemsPage(QWidget):
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث: كود / اسم / باركود / مقاس / لون ..."); bar.addWidget(self.q, 1)
         self.only = QCheckBox("النشط بس"); self.only.setChecked(True); bar.addWidget(self.only)
         self.no_gs1 = QCheckBox("من غير GS1 بس"); bar.addWidget(self.no_gs1)
+        self.b_clear_filters = theme.btn("🧹 إلغاء التصفية", "", self._clear_item_filters); bar.addWidget(self.b_clear_filters)
         self.can_edit = sv.can(user, "items")
         if self.can_edit:
             bar.addWidget(theme.btn("＋ إضافة صنف جديد", "", self.new))
@@ -339,6 +347,10 @@ class ItemsPage(QWidget):
     def refresh(self, *_):
         """بينده من التنقّل — بيحمّل مرة واحدة بس (عشان مايعيدش تحميل آلاف الأصناف كل مرة = هنج)."""
         if not self._loaded: self.reload()
+
+    def _clear_item_filters(self):
+        """يمسح فلاتر أعمدة دليل الأصناف + البحث النصي ويرجّع كل الأصناف."""
+        self.proxy.clear_cols(); self.q.clear(); self.proxy.setFilterFixedString("")
 
     def reload(self, *_):
         if self._loading: return                          # منع إعادة الدخول (كليك مرتين بسرعة)
