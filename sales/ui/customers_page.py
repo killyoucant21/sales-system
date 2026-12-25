@@ -11,8 +11,8 @@ TYPES = {"B": "شركة (B)", "P": "شخص (P)", "F": "أجنبي (F)"}
 
 
 class CustomerDialog(QDialog):
-    def __init__(self, parent=None, cid=None):
-        super().__init__(parent); self.cid = cid; self.setWindowTitle("عميل"); self.setMinimumWidth(440)
+    def __init__(self, parent=None, cid=None, readonly=False):
+        super().__init__(parent); self.cid = cid; self.setWindowTitle("معاينة العميل / الوكيل" if readonly else "عميل"); self.setMinimumWidth(440)
         f = QFormLayout(self)
         self.nick = QLineEdit(); self.name = QLineEdit(); self.tax = QLineEdit(); self.gov = QLineEdit(); self.addr = QLineEdit(); self.phone = QLineEdit(); self.notes = QLineEdit()
         self.type = QComboBox()
@@ -30,7 +30,10 @@ class CustomerDialog(QDialog):
         for _lbl in _cf.get_defs("customer"):
             _w = QLineEdit(); self._cf[_lbl] = _w; f.addRow(_lbl, _w)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
-        f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+        if readonly:
+            f.addRow(theme.btn("إغلاق", "primary", self.reject))
+        else:
+            f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
         if cid:
             with db.session() as s:
                 c = s.get(Customer, cid)
@@ -42,6 +45,10 @@ class CustomerDialog(QDialog):
                 _ex = _cf.read(c)
                 for _lbl, _w in self._cf.items():
                     _w.setText(str(_ex.get(_lbl, "")))
+        if readonly:                       # معاينة: كل الحقول للقراءة بس
+            for _w in (self.name, self.nick, self.tax, self.gov, self.addr, self.phone, self.notes, self.type, self.limit, self.since, self.active):
+                _w.setEnabled(False)
+            for _w in self._cf.values(): _w.setEnabled(False)
 
     def save(self):
         if not self.name.text().strip(): self.err.setText("الاسم مطلوب"); return
@@ -106,13 +113,7 @@ class CustomersPage(QWidget):
         return False
 
     def _preview(self, cid):
-        with db.session() as s:
-            c = s.get(Customer, cid)
-            if not c: return
-            txt = (f"الاسم: {c.name}\nاسم الشهرة: {c.nickname or '—'}\nالرقم الضريبي: {c.tax_id or '—'}\n"
-                   f"النوع: {TYPES.get(c.receiver_type, '—')}\nالمحافظة: {c.governorate or '—'}\nالعنوان: {c.address or '—'}\n"
-                   f"التليفون: {c.phone or '—'}\nالكود القديم: {c.old_code or '—'}\nحد الائتمان: {c.credit_limit or 0:,.2f} ج.م")
-        theme.info(self, txt, "معاينة العميل / الوكيل")
+        CustomerDialog(self, cid, readonly=True).exec()      # معاينة كاملة بكل البيانات (زي وكلاء التصدير)
 
     def _delete(self, cid):
         if not self.can_edit: return

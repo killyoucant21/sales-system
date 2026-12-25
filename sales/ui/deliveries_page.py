@@ -134,6 +134,11 @@ class WarehousePage(QWidget):
                               [theme.btn("تحديث", "", self.reload)], color="#14532D"))
         self.k = cw.Kpis(6); v.addWidget(self.k)
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
+        self.tabs.setStyleSheet(                      # تابات على شكل صناديق ملوّنة متفرقة عن بعض
+            "QTabBar::tab{padding:9px 22px;margin-left:8px;border-radius:9px 9px 0 0;font-weight:bold;"
+            "background:#E2E8F0;color:#334155;border:1px solid #CBD5E1;}"
+            "QTabBar::tab:selected{background:#0D9488;color:white;border-color:#0D9488;}"
+            "QTabWidget::pane{border:1px solid #CBD5E1;border-radius:8px;top:-1px;}")
         # ---- تصاريح جاهزة للصرف
         w1 = QWidget(); w1.setObjectName("tabpage"); w1.setStyleSheet("QWidget#tabpage{background:white}"); l1 = QVBoxLayout(w1)
         b = QHBoxLayout(); self.q1 = cw.search_box("بحث برقم التصريح / العميل…", self.reload); b.addWidget(self.q1, 1)

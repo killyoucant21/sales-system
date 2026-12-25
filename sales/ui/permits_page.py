@@ -60,6 +60,7 @@ class PermitEditor(QDialog):
         self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setInsertPolicy(QComboBox.NoInsert)
         self.cust.completer().setFilterMode(Qt.MatchContains); self.cust.completer().setCaseSensitivity(Qt.CaseInsensitive)
         self.cust.lineEdit().setPlaceholderText("اكتب اسم العميل أو الوكيل للبحث…"); self.load_customers()
+        self.pick_cust = theme.btn("🔍 اختيار (F2)", "", self.choose_customer)   # قائمة بكل العملاء زي بحث الصنف
         self.add_cust = theme.btn("+ عميل", "", self.new_customer)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
         self.pay = QComboBox(); self.pay.addItems(["آجل", "نقدي"] if channel != "cash" else ["نقدي"])
@@ -70,7 +71,7 @@ class PermitEditor(QDialog):
         else: self.stype.addItems(cy.SALE_TYPES)
         self.notes = QLineEdit(); self.notes.setPlaceholderText("ملاحظات (مكان التسليم، رقم التليفون…)")
         lab = lambda t: (lambda l: (l.setStyleSheet("color:#334155;font-weight:600"), l)[1])(QLabel(t))
-        ch = QHBoxLayout(); ch.addWidget(self.cust, 1); ch.addWidget(self.add_cust)
+        ch = QHBoxLayout(); ch.addWidget(self.cust, 1); ch.addWidget(self.pick_cust); ch.addWidget(self.add_cust)
         g.addWidget(lab("العميل / الوكيل"), 0, 0, 1, 2); g.addLayout(ch, 1, 0, 1, 2); g.addWidget(lab("التاريخ"), 0, 2); g.addWidget(self.date, 1, 2)
         if channel in ("cash", "export"):
             pw = QHBoxLayout(); pw.addWidget(self.pay); pw.addWidget(self.stype, 1)
@@ -104,7 +105,7 @@ class PermitEditor(QDialog):
         for i, w in enumerate((30, 128, 200, 66, 52, 62, 60, 62, 68, 80, 76, 50, 92)): self.t.setColumnWidth(i, w)
         self.t.horizontalHeader().setSectionResizeMode(C_DESC, QHeaderView.Stretch)
         self.t.itemChanged.connect(self.changed); il.addWidget(self.t, 1); main.addWidget(itf, 1)
-        QShortcut(QKeySequence("F2"), self, self.find_item)
+        QShortcut(QKeySequence("F2"), self, self.f2)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:600"); self.err.setWordWrap(True); main.addWidget(self.err)
 
         sf, sl = theme.card(); sl.addWidget(theme.h2("ملخص التصريح")); self.lbl = {}
@@ -212,7 +213,7 @@ class PermitEditor(QDialog):
 
     def set_readonly(self):
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        for w in (self.cust, self.add_cust, self.date, self.pay, self.stype, self.notes, self.scan, self.b_add, self.b_find, self.b_edit, self.b_del, self.b_save, self.b_submit):
+        for w in (self.cust, self.pick_cust, self.add_cust, self.date, self.pay, self.stype, self.notes, self.scan, self.b_add, self.b_find, self.b_edit, self.b_del, self.b_save, self.b_submit):
             w.setEnabled(False)
         self.b_save.hide(); self.b_submit.hide()
 
@@ -264,6 +265,19 @@ class PermitEditor(QDialog):
         if not num(self.t.item(r, C_BOX).text()): self.put(r, C_BOX, "1")
         self.recalc(r); self.t.setCurrentCell(r, C_BOX)
         if r == self.t.rowCount() - 1: self.add_row(blocked=True)
+
+    def choose_customer(self):
+        from .cycle_widgets import PickFromList
+        items = [(self.cust.itemText(i), self.cust.itemData(i)) for i in range(self.cust.count())]
+        d = PickFromList(self, "اختار العميل / الوكيل", items, "ابحث باسم العميل / الوكيل…")
+        if d.exec() and d.picked is not None:
+            idx = self.cust.findData(d.picked)
+            if idx >= 0: self.cust.setCurrentIndex(idx)
+
+    def f2(self):
+        """F2: لو التركيز على خانة العميل → قائمة العملاء، غير كده → بحث الصنف."""
+        if self.cust.hasFocus() or self.cust.lineEdit().hasFocus(): self.choose_customer()
+        else: self.find_item()
 
     def find_item(self, text=""):
         d = ItemPicker(self, text if isinstance(text, str) else "", export=self.export)

@@ -1,6 +1,6 @@
 """عناصر مشتركة لشاشات الدورة المستندية: شريط العنوان الكحلي، كروت الأرقام، الجداول، الفلاتر، وطباعة المستندات."""
 import datetime as dt, html
-from PySide6.QtCore import Qt, QDate, QPoint
+from PySide6.QtCore import Qt, QDate, QPoint, QRect
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QWidget, QFrame, QHBoxLayout, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
                                QAbstractItemView, QDateEdit, QCheckBox, QComboBox, QLineEdit, QHeaderView, QPushButton, QMenu,
@@ -52,8 +52,40 @@ class Kpis(QWidget):
             f.setStyleSheet(f"QFrame#kpi{{background:white;border:1px solid {theme.BORDER};border-right:5px solid {color};border-radius:14px}}")
 
 
+class _FilterHeader(QHeaderView):
+    """هيدر الجدول: تشيك بوكس «تحديد الكل» في أول عمود (منفصل)، وباقي العنوان كليك = فلتر زي الإكسل."""
+    def __init__(self, table):
+        super().__init__(Qt.Horizontal, table)
+        self._t = table
+        self.setSectionsClickable(True); self.setHighlightSections(True)
+        self.setDefaultAlignment(Qt.AlignCenter)
+
+    def _cb_rect(self, section_rect):
+        sz = 16; y = section_rect.center().y() - sz // 2
+        x = (section_rect.right() - sz - 6) if self.isRightToLeft() else (section_rect.left() + 6)
+        return QRect(int(x), int(y), sz, sz)
+
+    def paintSection(self, painter, rect, logicalIndex):
+        super().paintSection(painter, rect, logicalIndex)
+        if logicalIndex == 0:
+            from PySide6.QtWidgets import QStyleOptionButton, QStyle
+            opt = QStyleOptionButton(); opt.rect = self._cb_rect(rect)
+            opt.state = QStyle.State_Enabled | (QStyle.State_On if getattr(self._t, "_all_checked", False) else QStyle.State_Off)
+            self.style().drawPrimitive(QStyle.PE_IndicatorCheckBox, opt, painter)
+
+    def mousePressEvent(self, e):
+        pos = e.position().toPoint() if hasattr(e, "position") else e.pos()
+        if self.logicalIndexAt(pos) == 0:
+            srect = QRect(self.sectionViewportPosition(0), 0, self.sectionSize(0), self.height())
+            if self._cb_rect(srect).contains(pos):                 # ضغط على مربع التحديد = تحديد/إلغاء الكل
+                self._t._all_checked = not getattr(self._t, "_all_checked", False)
+                check_all(self._t, self._t._all_checked); self.viewport().update(); return
+        super().mousePressEvent(e)
+
+
 def table(headers, widths=(), multi=True):
-    t = QTableWidget(0, len(headers)); t.setHorizontalHeaderLabels(headers)
+    t = QTableWidget(0, len(headers))
+    t.setHorizontalHeader(_FilterHeader(t)); t.setHorizontalHeaderLabels(headers)
     t.setAlternatingRowColors(True); t.setSelectionBehavior(QAbstractItemView.SelectRows)
     t.setEditTriggers(QAbstractItemView.NoEditTriggers); t.verticalHeader().setVisible(False)
     t.setShowGrid(True)                       # فواصل/مربعات بين الخلايا (كود/اسم/قسم)
@@ -63,10 +95,10 @@ def table(headers, widths=(), multi=True):
     for i, w in enumerate(widths): t.setColumnWidth(i, w)
     t._orig_headers = {i: h for i, h in enumerate(headers)}     # الأسماء الأصلية (من غير علامات)
     t._all_checked = False
-    # فلتر زي الإكسل: كليك على عنوان العمود يفتح قايمة تشيك بوكس بحث
-    # والعمود 0 (اللي عليه التشيك بوكس) كليك على رأسه = تحديد/إلغاء الكل
+    # فلتر زي الإكسل: كليك على عنوان العمود يفتح قايمة تشيك بوكس بحث (كل الأعمدة بما فيها الأول)
+    # ومربع التحديد في أول عمود منفصل (بيتعامل معاه الهيدر نفسه)
     hh = t.horizontalHeader()
-    hh.setToolTip("اضغط رأس العمود للتصفية (زي الإكسل) — ورأس أول عمود لتحديد الكل")
+    hh.setToolTip("اضغط رأس العمود للتصفية (زي الإكسل) — ومربع أول عمود لتحديد الكل")
     hh.sectionClicked.connect(lambda col, tt=t: _header_click(tt, col))
     _decorate_headers(t)
     return t
@@ -83,7 +115,7 @@ def _decorate_headers(t):
         if col == act or base == "":
             hi.setText(base)                       # عمود الإجراءات: من غير علامة
         elif col == 0:
-            hi.setText(("☑ " if getattr(t, "_all_checked", False) else "☐ ") + base)
+            hi.setText("   " + (("🔽 " + base) if col in f else (base + " ▾")))   # مسافة لمربع التحديد + فلتر
         elif col in f:
             hi.setText("🔽 " + base)               # مفلتر
         else:
@@ -91,74 +123,100 @@ def _decorate_headers(t):
 
 
 def _header_click(t, col):
-    if col == 0:                                   # رأس عمود التحديد = تحديد/إلغاء الكل
-        t._all_checked = not getattr(t, "_all_checked", False)
-        check_all(t, t._all_checked); _decorate_headers(t); return
-    _header_filter_menu(t, col)
+    _header_filter_menu(t, col)                    # كل الأعمدة (بما فيها الأول) = فلتر؛ التحديد في مربع الهيدر
+
+
+class PickFromList(QDialog):
+    """نافذة اختيار من قائمة (بحث + دبل كليك/Enter) — بترجّع picked = data. للعميل/الوكيل وغيره."""
+    def __init__(self, parent, title, items, placeholder="ابحث بالاسم…"):
+        super().__init__(parent); self.setWindowTitle(title); self.setLayoutDirection(Qt.RightToLeft)
+        self.resize(560, 520); self.picked = None; self._items = [(t, d) for t, d in items if t]
+        v = QVBoxLayout(self)
+        self.q = QLineEdit(); self.q.setPlaceholderText("🔍 " + placeholder); v.addWidget(self.q)
+        self.lst = QListWidget(); v.addWidget(self.lst, 1)
+        self.q.textChanged.connect(self._rebuild); self.q.returnPressed.connect(self._pick)
+        self.lst.itemDoubleClicked.connect(lambda *_: self._pick())
+        v.addWidget(theme.hint("اكتب للبحث، ودوس مرتين على الاسم أو Enter لاختياره."))
+        self._rebuild(); self.q.setFocus()
+
+    def _rebuild(self, *_):
+        txt = self.q.text().strip(); self.lst.clear()
+        for t, d in self._items:
+            if not txt or txt in t:
+                it = QListWidgetItem(t); it.setData(Qt.UserRole, d); self.lst.addItem(it)
+            if self.lst.count() >= 1500: break
+
+    def _pick(self):
+        it = self.lst.currentItem() or (self.lst.item(0) if self.lst.count() else None)
+        if it is not None: self.picked = it.data(Qt.UserRole); self.accept()
 
 
 class _FilterDialog(QDialog):
-    """فلتر عمود زي الإكسل: بحث + تحديد الكل + تشيك بوكس لكل قيمة + فرز تصاعدي/تنازلي"""
+    """فلتر عمود زي الإكسل: بحث + تحديد الكل + تشيك بوكس لكل قيمة + فرز.
+    بيرسم بحد أقصى CAP صف (عشان مايقفلش على أعمدة فيها آلاف القيم زي الكود/الاسم) —
+    والبحث بيدوّر في كل القيم، وحالة التعليم محفوظة في dict فيفضل الفلتر صح."""
+    CAP = 1200
     def __init__(self, parent, colname, values, allowed):
         super().__init__(parent)
-        self.setWindowTitle("تصفية: " + colname); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(300); self.setMinimumHeight(420)
+        self.setWindowTitle("تصفية: " + colname); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(320); self.setMinimumHeight(440)
+        self._all = sorted(set(values), key=lambda x: (x == "", x)); self._desc = False
+        allow = set(allowed) if allowed is not None else None
+        self._checked = {v: (allow is None or v in allow) for v in self._all}
         v = QVBoxLayout(self)
-        # فرز
         hs = QHBoxLayout()
         b_asc = QPushButton("⬆ فرز تصاعدي"); b_desc = QPushButton("⬇ فرز تنازلي")
         b_asc.clicked.connect(lambda: self._sort(False)); b_desc.clicked.connect(lambda: self._sort(True))
         hs.addWidget(b_asc); hs.addWidget(b_desc); v.addLayout(hs)
-        # بحث
-        self.search = QLineEdit(); self.search.setPlaceholderText("🔍 بحث…"); self.search.textChanged.connect(self._filter_list); v.addWidget(self.search)
-        # تحديد الكل
+        self.search = QLineEdit(); self.search.setPlaceholderText("🔍 بحث…"); self.search.textChanged.connect(self._rebuild); v.addWidget(self.search)
         self.all = QCheckBox("(تحديد الكل)"); self.all.setTristate(True); self.all.clicked.connect(self._toggle_all); v.addWidget(self.all)
-        # القايمة
+        self.note = QLabel(""); self.note.setStyleSheet("color:#B45309;font-size:9pt;background:transparent"); self.note.setWordWrap(True); v.addWidget(self.note)
         self.lst = QListWidget(); v.addWidget(self.lst, 1)
-        self._sorted_vals = sorted(values, key=lambda x: (x == "", x))
-        allow = set(allowed) if allowed is not None else None
-        for val in self._sorted_vals:
-            it = QListWidgetItem(val if val != "" else "(فارغ)")
-            it.setData(Qt.UserRole, val)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if (allow is None or val in allow) else Qt.Unchecked)
-            self.lst.addItem(it)
-        self.lst.itemChanged.connect(self._sync_all); self._sync_all()
-        # أزرار
+        self.lst.itemChanged.connect(self._on_item)
+        self._rebuild()
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("موافق"); bb.button(QDialogButtonBox.Cancel).setText("إلغاء الأمر")
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); v.addWidget(bb)
 
-    def _sort(self, desc):
-        self._sorted_vals.sort(key=lambda x: (x == "", x), reverse=desc)
-        checks = {self.lst.item(i).data(Qt.UserRole): self.lst.item(i).checkState() for i in range(self.lst.count())}
-        self.lst.clear()
-        for val in self._sorted_vals:
-            it = QListWidgetItem(val if val != "" else "(فارغ)"); it.setData(Qt.UserRole, val)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(checks.get(val, Qt.Checked)); self.lst.addItem(it)
+    def _visible_values(self):
+        txt = self.search.text().strip()
+        vals = [v for v in self._all if (not txt or txt in (v if v != "" else "(فارغ)"))]
+        vals.sort(key=lambda x: (x == "", x), reverse=self._desc)
+        return vals
 
-    def _filter_list(self, txt):
-        txt = txt.strip()
-        for i in range(self.lst.count()):
-            it = self.lst.item(i); it.setHidden(bool(txt) and txt not in it.text())
+    def _rebuild(self, *_):
+        vals = self._visible_values(); shown = vals[:self.CAP]
+        self.lst.blockSignals(True); self.lst.clear()
+        for val in shown:
+            it = QListWidgetItem(val if val != "" else "(فارغ)"); it.setData(Qt.UserRole, val)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if self._checked.get(val) else Qt.Unchecked); self.lst.addItem(it)
+        self.lst.blockSignals(False)
+        more = len(vals) - len(shown)
+        if more > 0: self.note.setText(f"بيعرض {len(shown):,} من {len(self._all):,} — اكتب في البحث للوصول للباقي ({more:,} مخفية)")
+        elif len(self._all) > self.CAP: self.note.setText(f"نتيجة البحث: {len(vals):,} من {len(self._all):,}")
+        else: self.note.setText("")
+        self._sync_all()
+
+    def _on_item(self, it):
+        self._checked[it.data(Qt.UserRole)] = (it.checkState() == Qt.Checked); self._sync_all()
+
+    def _sort(self, desc): self._desc = desc; self._rebuild()
 
     def _toggle_all(self):
-        state = Qt.Checked if self.all.checkState() != Qt.Unchecked else Qt.Unchecked
-        self.all.setCheckState(state)
-        self.lst.blockSignals(True)                     # مهم: من غير ده كل تغيير بيعيد الحساب للكل = تعليق على آلاف الأصناف
-        for i in range(self.lst.count()):
-            if not self.lst.item(i).isHidden(): self.lst.item(i).setCheckState(state)
-        self.lst.blockSignals(False)
+        state = self.all.checkState() != Qt.Unchecked        # بيأثر على القيم الظاهرة (المطابقة للبحث) بس
+        for val in self._visible_values(): self._checked[val] = state
+        self._rebuild()
 
     def _sync_all(self, *_):
-        n = self.lst.count(); c = sum(1 for i in range(n) if self.lst.item(i).checkState() == Qt.Checked)
+        vis = self._visible_values(); n = len(vis); c = sum(1 for v in vis if self._checked.get(v))
         self.all.blockSignals(True)
-        self.all.setCheckState(Qt.Checked if c == n else (Qt.Unchecked if c == 0 else Qt.PartiallyChecked))
+        self.all.setCheckState(Qt.Checked if (n and c == n) else (Qt.Unchecked if c == 0 else Qt.PartiallyChecked))
         self.all.blockSignals(False)
 
     def result(self):
-        """بيرجّع set القيم المسموحة، أو None لو الكل متحدد (مفيش فلتر)"""
-        chosen = {self.lst.item(i).data(Qt.UserRole) for i in range(self.lst.count()) if self.lst.item(i).checkState() == Qt.Checked}
-        return None if len(chosen) == self.lst.count() else chosen
+        """set القيم المسموحة، أو None لو الكل متحدد (مفيش فلتر)"""
+        chosen = {v for v in self._all if self._checked.get(v)}
+        return None if len(chosen) == len(self._all) else chosen
 
 
 def _header_filter_menu(t, col):
@@ -287,12 +345,18 @@ class DateRange(QWidget):
         h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(6)
         today = QDate.currentDate()
         self.d1 = QDateEdit(today.addDays(-days_back)); self.d2 = QDateEdit(today)
-        date_qss = ("QDateEdit{background:white;border:1px solid #CBD5E1;border-radius:8px;padding:5px 10px;color:#0F172A;min-width:118px;}"
+        date_qss = ("QDateEdit{background:white;border:1px solid #CBD5E1;border-radius:8px;padding:5px 8px;color:#0F172A;min-width:122px;}"
                     "QDateEdit:focus{border:1px solid #0D9488;}"
-                    "QDateEdit::drop-down{subcontrol-position:left center;border:none;width:24px;}"
+                    "QDateEdit::drop-down{subcontrol-position:left center;width:22px;}"   # السهم الأصلي يفضل ظاهر عشان يفتح التقويم
                     "QDateEdit:disabled{background:#F1F5F9;color:#94A3B8;}")
+        cal_qss = ("QCalendarWidget QWidget{background:white;color:#0F172A;}"
+                   "QCalendarWidget QAbstractItemView{background:white;color:#0F172A;selection-background-color:#0D9488;selection-color:white;}"
+                   "QCalendarWidget QToolButton{color:#0F172A;background:transparent;}"
+                   "QCalendarWidget QToolButton:hover{background:#E2E8F0;border-radius:4px;}")
         for d in (self.d1, self.d2):
             d.setCalendarPopup(True); d.setDisplayFormat("dd / MM / yyyy"); d.setStyleSheet(date_qss)
+            calw = d.calendarWidget()                     # تنسيق التقويم المنبثق عشان يبان ويتقرا
+            if calw: calw.setStyleSheet(cal_qss)
         self.all = QCheckBox("كل التواريخ"); self.all.setChecked(all_dates)
         lab_qss = "color:#334155;font-weight:600;background:transparent;padding:0 2px;"
         l1 = QLabel("من"); l1.setStyleSheet(lab_qss); l2 = QLabel("إلى"); l2.setStyleSheet(lab_qss)

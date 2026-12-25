@@ -71,7 +71,7 @@ class ItemsModel(QAbstractTableModel):
     def headerData(self, i, o, role=Qt.DisplayRole):
         if o == Qt.Horizontal and role == Qt.DisplayRole:
             base = COLS[i][1] if i < len(COLS) else self.cf_defs[i - len(COLS)]
-            if i == 0: return ("☑ " if self._all_checked else "☐ ") + base   # تحديد الكل
+            if i == 0: return "   " + (("🔽 " + base) if i in self._filtered else (base + " ▾"))  # مسافة لمربع التحديد + فلتر
             if i in self._filtered: return "🔽 " + base                       # مفلتر
             return base + " ▾"                                                # قابل للتصفية
 
@@ -150,33 +150,56 @@ class ColFilterProxy(QSortFilterProxyModel):
         return True
 
 
+class _ViewHeader(QHeaderView):
+    """هيدر دليل الأصناف: تشيك بوكس «تحديد الكل» منفصل في أول عمود + كليك العنوان = فلتر زي الإكسل."""
+    def __init__(self, view, proxy):
+        super().__init__(Qt.Horizontal, view); self._proxy = proxy
+        self.setSectionsClickable(True); self.setHighlightSections(True); self.setDefaultAlignment(Qt.AlignCenter)
+
+    def _cb_rect(self, sr):
+        from PySide6.QtCore import QRect
+        sz = 16; y = sr.center().y() - sz // 2
+        x = (sr.right() - sz - 6) if self.isRightToLeft() else (sr.left() + 6)
+        return QRect(int(x), int(y), sz, sz)
+
+    def paintSection(self, painter, rect, logicalIndex):
+        super().paintSection(painter, rect, logicalIndex)
+        if logicalIndex == 0:
+            from PySide6.QtWidgets import QStyleOptionButton, QStyle
+            m = self._proxy.sourceModel()
+            opt = QStyleOptionButton(); opt.rect = self._cb_rect(rect)
+            opt.state = QStyle.State_Enabled | (QStyle.State_On if getattr(m, "_all_checked", False) else QStyle.State_Off)
+            self.style().drawPrimitive(QStyle.PE_IndicatorCheckBox, opt, painter)
+
+    def mousePressEvent(self, e):
+        from PySide6.QtCore import QRect
+        pos = e.position().toPoint() if hasattr(e, "position") else e.pos()
+        if self.logicalIndexAt(pos) == 0:
+            sr = QRect(self.sectionViewportPosition(0), 0, self.sectionSize(0), self.height())
+            if self._cb_rect(sr).contains(pos):
+                _view_toggle_all(self._proxy); self.viewport().update(); return
+        super().mousePressEvent(e)
+
+
+def _view_toggle_all(proxy):
+    m = proxy.sourceModel(); m._all_checked = not getattr(m, "_all_checked", False)
+    if m._all_checked:
+        m.checked = {m.rows[proxy.mapToSource(proxy.index(r, 0)).row()][0] for r in range(proxy.rowCount())}
+    else:
+        m.checked = set()
+    m.layoutChanged.emit(); m.headerDataChanged.emit(Qt.Horizontal, 0, 0)
+
+
 def make_table(model, proxy_cls=ColFilterProxy):
     proxy = proxy_cls(); proxy.setSourceModel(model); proxy.setFilterCaseSensitivity(Qt.CaseInsensitive); proxy.setFilterKeyColumn(-1)
     t = QTableView(); t.setModel(proxy); t.setAlternatingRowColors(True); t.setSelectionBehavior(QAbstractItemView.SelectRows)
     t.setSelectionMode(QAbstractItemView.SingleSelection); t.setEditTriggers(QAbstractItemView.NoEditTriggers)
     t.setSortingEnabled(False); t.verticalHeader().setVisible(False); t.verticalHeader().setDefaultSectionSize(26)
-    t.horizontalHeader().setStretchLastSection(True)
-    # فلتر زي الإكسل: كليك على عنوان العمود — ورأس العمود 0 = تحديد/إلغاء الكل
-    hh = t.horizontalHeader(); hh.setToolTip("اضغط رأس العمود للتصفية (زي الإكسل) — ورأس أول عمود لتحديد الكل")
-    hh.sectionClicked.connect(lambda col: _view_header_click(t, proxy, col))
+    t.setHorizontalHeader(_ViewHeader(t, proxy))
+    hh = t.horizontalHeader(); hh.setStretchLastSection(True)
+    hh.setToolTip("اضغط رأس العمود للتصفية (زي الإكسل) — ومربع أول عمود لتحديد الكل")
+    hh.sectionClicked.connect(lambda col: _view_filter(t, proxy, col))   # كل الأعمدة = فلتر؛ التحديد في المربع
     return t, proxy
-
-
-def _view_header_click(t, proxy, col):
-    m = proxy.sourceModel()
-    if col == 0:                                        # تحديد/إلغاء كل الصفوف الظاهرة
-        m._all_checked = not getattr(m, "_all_checked", False)
-        if m._all_checked:
-            ids = set()
-            for r in range(proxy.rowCount()):
-                src = proxy.mapToSource(proxy.index(r, 0)).row()
-                ids.add(m.rows[src][0])
-            m.checked = ids
-        else:
-            m.checked = set()
-        m.layoutChanged.emit(); m.headerDataChanged.emit(Qt.Horizontal, 0, 0)
-        return
-    _view_filter(t, proxy, col)
 
 
 def _view_filter(t, proxy, col):
@@ -188,9 +211,9 @@ def _view_filter(t, proxy, col):
         if v not in seen: seen.add(v); vals.append(v)
     if len(vals) <= 1: return
     from .cycle_widgets import _FilterDialog
-    colname = m.headerData(col, Qt.Horizontal, Qt.DisplayRole) or ""
+    colname = str(m.headerData(col, Qt.Horizontal, Qt.DisplayRole) or "").replace("🔽 ", "").replace(" ▾", "").strip()
     cur = getattr(proxy, "col_allow", {}).get(col)
-    dlg = _FilterDialog(t, str(colname), vals, cur)
+    dlg = _FilterDialog(t, colname, vals, cur)
     if dlg.exec():
         proxy.set_col(col, dlg.result())
 

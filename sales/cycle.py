@@ -607,6 +607,29 @@ def new_price(old, method, value):
     raise ValueError("طريقة التعديل مش معروفة")
 
 
+def pricing_rows(kind="", size="", sorting="", q="", color="", limit=None):
+    """أصناف الفلتر بأسعارها الحالية (للعرض الحي في صفحة تعديل الأسعار قبل المعاينة)."""
+    with db.session() as s:
+        st = _item_query(kind, size, sorting, q, color).order_by(Item.code)
+        items = s.scalars(st.limit(limit) if limit else st).all()
+        return [dict(id=i.id, code=i.code, name=i.name, kind=i.kind, size=i.size, sorting=i.sorting,
+                     pricing_spec=i.pricing_spec, old=r2(i.price), new=r2(i.price), diff=0.0) for i in items]
+
+
+def set_item_price(item_id, new_price, user_name=""):
+    """تعديل سعر صنف واحد مباشرة من شاشة العرض (بيتسجل في سجل الأسعار)."""
+    batch = dt.datetime.now().strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:4]
+    np = r2(new_price)
+    with db.session() as s:
+        it = s.get(Item, item_id)
+        if not it: return False
+        old = r2(it.price or 0)
+        if abs(old - np) < 0.005: return False
+        s.add(PriceLog(batch=batch, item_id=it.id, code=it.code, name=it.name, old_price=old,
+                       new_price=np, method="تعديل مباشر", user=user_name))
+        it.price = np; s.commit(); return True
+
+
 def price_preview(method, value, kind="", size="", sorting="", q="", color="", limit=None):
     if method not in METHODS: raise ValueError("اختار طريقة التعديل")
     if _f(value) <= 0 and method != "set": raise ValueError("اكتب قيمة التعديل")
@@ -832,6 +855,7 @@ ALERTS = [
     ("review_cash", "إذون نقدي خرجت ومستنية مراجعة", "مراجعة وفوترة النقدي", "#16A34A", "review"),
     ("to_invoice", "إذون معتمدة مستنية إصدار فاتورة", "مراجعة إذون تسليم المبيعات آجل", "#3730A3", "invoice"),
     ("export_invoice", "شحنات تصدير مستنية إذن التسليم والفاتورة", "مراجعة وفوترة التصدير", "#1D4ED8", "invoice"),
+    ("gs1_missing", "أصناف ناقصة باركود GS1", "دليل أصناف المبيعات (GS1)", "#DC2626", "barcode"),
     ("low_stock", "أصناف رصيدها قل عن حد الطلب", "أرصدة المخزون", "#EA580C", "box"),
     ("checks_due", "شيكات قرّب ميعاد استحقاقها", "الشيكات", "#7C3AED", "wallet"),
     ("eta_late", "فواتير نهائية من أيام فاتت لسه متبعتتش للضرائب", "الفواتير الإلكترونية", "#DC2626", "send"),
@@ -861,6 +885,8 @@ def alert_counts():
             "cash_issue": dc(("cash",), D_ISSUED),
             "fix": dc(("local", "cash"), D_FIX),
             "export_invoice": dc(("export",), D_ISSUED),
+            "gs1_missing": s.scalar(select(func.count(Item.id)).where(Item.active == True,  # noqa
+                                    or_(Item.gs1 == "", Item.gs1.is_(None), func.length(Item.gs1) < 8))) or 0,   # فاضي أو أقل من 8 أرقام (زي «1»)
             "low_stock": len(__import__("sales.services", fromlist=["x"]).low_stock()),
             "checks_due": __import__("sales.finance", fromlist=["x"]).checks_due_alert(),
             "eta_late": s.scalar(select(func.count(Invoice.id)).where(Invoice.status == "نهائية", Invoice.date < dt.date.today(),

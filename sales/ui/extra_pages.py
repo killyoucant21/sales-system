@@ -1,9 +1,9 @@
 """استعلام منصرف الأصناف — تعديل أسعار الأصناف (جماعي + سجل) — أرشيف النظام القديم — تابات المبيعات النقدية والتصدير."""
 import datetime as dt
 from ..table_reader import FILE_FILTER
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDoubleSpinBox, QTabWidget, QFileDialog,
-                               QDateEdit, QCheckBox, QGridLayout)
+                               QDateEdit, QCheckBox, QGridLayout, QInputDialog)
 from .. import services as sv, cycle as cy
 from . import theme, table_tools as tt
 from . import cycle_widgets as cw
@@ -37,7 +37,7 @@ class InquiryPage(QWidget):
             g.addWidget(lab(a), 0, c); g.addWidget(w, 1, c)
         g.setColumnStretch(0, 3); v.addLayout(g)
         b = QHBoxLayout(); b.addWidget(self.extra, 1); run = theme.btn("استعلام وبحث", "primary", self.run); run.setMinimumHeight(40); b.addWidget(run)
-        b.addWidget(theme.btn("↻", "", self.reset)); v.addLayout(b)
+        b.addWidget(theme.btn("↻ تحديث", "", self.run)); b.addWidget(theme.btn("🗑 مسح", "", self.reset)); v.addLayout(b)
         self.period.currentIndexChanged.connect(self._sync); self._sync()
         self.t = cw.table(["#", "إذن التسليم (De)", "إذن المخزن (CP)", "التصريح (Pe)", "الوكيل / العميل", "اسم الصنف", "كود الصنف", "المقاس", "الفرز",
                            "اللون / التون", "م/كرتونة", "الكراتين", "إجمالي الأمتار", "الحالة", "بيانات الاعتماد والتوقيت"],
@@ -94,13 +94,22 @@ class PricesPage(QWidget):
                                      ("طريقة التعديل", self.method), ("القيمة", self.value))):
             g.addWidget(lab(a), 0, c); g.addWidget(wd, 1, c)
         g.setColumnStretch(4, 2); l.addLayout(g)
-        b = QHBoxLayout(); b.addWidget(theme.btn("معاينة التعديل", "primary", self.do_preview))
+        b = QHBoxLayout()
+        b.addWidget(theme.btn("🔍 اختيار أصناف (F2)", "", self.pick_items))
+        b.addWidget(theme.btn("الكل", "", self.clear_pick))
+        b.addWidget(theme.btn("معاينة التعديل", "primary", self.do_preview))
         self.b_apply = theme.btn("حفظ واعتماد الأسعار", "green", self.apply); self.b_apply.setEnabled(False); b.addWidget(self.b_apply)
         b.addWidget(theme.btn("تصدير المعاينة Excel", "excel", lambda: tt.export_view(self, self.t, "معاينة_الأسعار")))
         b.addWidget(theme.btn("⤒ قالب استيراد", "", self.price_template))
         b.addWidget(theme.btn("⤓ استيراد أسعار Excel", "green", self.import_prices))
-        b.addStretch(); self.sum = theme.hint("اعمل معاينة الأول عشان تشوف الأسعار الجديدة قبل الحفظ."); b.addWidget(self.sum); l.addLayout(b)
+        b.addStretch(); self.sum = theme.hint("الأصناف بتظهر تحت على طول — اعمل معاينة لتغيير جماعي، أو دوس مرتين على صنف لتعديل سعره مباشرة."); b.addWidget(self.sum); l.addLayout(b)
         self.t = cw.table(["الكود", "الصنف", "النوع", "المقاس", "الفرز", "السعر الحالي", "السعر الجديد", "الفرق"], (150, 260, 100, 90, 70, 110, 110)); l.addWidget(self.t, 1)
+        self._picked_ids = None
+        self.t.doubleClicked.connect(lambda *_: self.edit_price())     # تعديل السعر مباشرة من الجدول
+        for _w in (self.kind, self.size, self.sort, self.color): _w.currentIndexChanged.connect(self.show_items)
+        self._t_timer = QTimer(self); self._t_timer.setSingleShot(True); self._t_timer.setInterval(300)
+        self._t_timer.timeout.connect(self.show_items); self.q.textChanged.connect(lambda *_: self._t_timer.start())
+        self.show_items()
         # ---- السجل
         w2, l2 = _tabpage(); self.tabs.addTab(w2, "سجل تغيير الأسعار")
         b = QHBoxLayout(); self.lq = cw.search_box("بحث بالكود / الاسم / المستخدم…", self.load_log); b.addWidget(self.lq, 1)
@@ -114,9 +123,42 @@ class PricesPage(QWidget):
         return dict(kind=self.kind.currentData(), size=self.size.currentData(), sorting=self.sort.currentData(),
                     color=self.color.currentData(), q=self.q.text())
 
+    def show_items(self, *_):
+        """عرض حي لأصناف الفلتر بأسعارها الحالية (قبل المعاينة)."""
+        rows = cy.pricing_rows(**self._filters())
+        if self._picked_ids is not None: rows = [r for r in rows if r["id"] in self._picked_ids]
+        self._live = rows; self.preview = []
+        cw.fill(self.t, rows, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
+        self.b_apply.setEnabled(False)
+        tag = f" — محدّد {len(self._picked_ids)}" if self._picked_ids is not None else ""
+        self.sum.setText(f"{len(rows):,} صنف{tag} — دوس مرتين على صنف لتعديل سعره مباشرة، أو اعمل معاينة لتغيير جماعي.")
+
+    def pick_items(self):
+        from .items_page import ItemPicker
+        d = ItemPicker(self, "")
+        if not d.exec(): return
+        ids = d.picked_ids or ([d.picked] if d.picked else [])
+        self._picked_ids = set(ids) if ids else None
+        self.show_items()
+
+    def clear_pick(self):
+        self._picked_ids = None; self.show_items()
+
+    def edit_price(self):
+        r = self.t.currentRow()
+        if r < 0: return
+        it0 = self.t.item(r, 0); iid = it0.data(Qt.UserRole) if it0 else None
+        if iid is None: return
+        cur = next((x["old"] for x in getattr(self, "_live", []) if x["id"] == iid), 0.0)
+        val, ok = QInputDialog.getDouble(self, "تعديل السعر", f"السعر الجديد للصنف {it0.text()} (الحالي {cur:,.2f}):", float(cur), 0, 1e7, 2)
+        if not ok: return
+        if cy.set_item_price(iid, val, self.user.username):
+            self.show_items(); self.load_log(); theme.info(self, "اتعدّل السعر واتسجّل في السجل.", "تم")
+
     def do_preview(self):
         try: self.preview = cy.price_preview(self.method.currentData(), self.value.value(), **self._filters())
         except ValueError as e: theme.warn(self, str(e)); return
+        if self._picked_ids is not None: self.preview = [r for r in self.preview if r["id"] in self._picked_ids]
         for r in self.preview: r["diff"] = round(r["new"] - r["old"], 2)
         cw.fill(self.t, self.preview, [("code", "b"), ("name", "r"), ("kind", ""), ("size", ""), ("sorting", ""), ("old", "m"), ("new", "m"), ("diff", "m")])
         changed = sum(1 for r in self.preview if r["diff"])

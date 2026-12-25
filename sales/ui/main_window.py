@@ -1,7 +1,7 @@
 """الشاشة الرئيسية: قائمة جانبية كحلي + لوحة التحكم (نفس تصميم نسخة الويب)."""
 import datetime as dt
 from PySide6.QtCore import Qt, QRectF, QSize, QTimer, Signal
-from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QPen
+from PySide6.QtGui import QPixmap, QPainter, QColor, QFont, QPen, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel, QPushButton, QStackedWidget,
                                QButtonGroup, QGridLayout, QLineEdit, QTableWidget, QTableWidgetItem, QAbstractItemView,
                                QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QFileDialog, QMenu, QWidgetAction)
@@ -345,6 +345,7 @@ class MainWindow(QMainWindow):
         content = QWidget(); cv = QVBoxLayout(content); cv.setContentsMargins(0, 0, 0, 0); cv.setSpacing(0)
         self.topbar = TopBar(); cv.addWidget(self.topbar)
         self.stack = WatermarkStack(); cv.addWidget(self.stack, 1)
+        QShortcut(QKeySequence("F2"), self, self._focus_search)     # F2 = بحث سريع في أي صفحة
         h.addWidget(content, 1)
 
         brand = QVBoxLayout(); brand.setSpacing(2)
@@ -656,6 +657,16 @@ class MainWindow(QMainWindow):
         if page:
             self.go(page); w = self.pages.get(page)
             if w and hasattr(w, "new"): w.new()
+
+    def _focus_search(self):
+        """F2: بيركّز على خانة البحث في الصفحة المفتوحة مهما كان اسمها."""
+        w = self.stack.currentWidget()
+        for attr in ("q", "item", "search", "lq"):
+            s = getattr(w, attr, None)
+            if s is not None and hasattr(s, "setFocus"):
+                s.setFocus()
+                if hasattr(s, "selectAll"): s.selectAll()
+                return
 
     def go(self, name, search=None, alias=None):
         if getattr(self, "_navigating", False): return     # منع إعادة الدخول لو دوست بسرعة (كان بيهنّج)
