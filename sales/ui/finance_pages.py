@@ -180,6 +180,7 @@ class ExpensesPage(QWidget):
         self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
         b2 = QHBoxLayout()
         if self.can: b2.addWidget(theme.btn("✗ إلغاء مصروف", "danger", self.cancel))
+        b2.addWidget(theme.btn("🖨 سند صرف رسمي (أصل + صورة)", "", self.print_voucher))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
         if self.can:
             b2.addWidget(theme.btn("📋 نموذج", "", self._template))
@@ -190,6 +191,12 @@ class ExpensesPage(QWidget):
         v.addWidget(self.t, 1); self.reload()
 
     def refresh(self): self.reload()
+
+    def print_voucher(self):
+        rid = cw.current_id(self.t)
+        row = next((r for r in getattr(self, "rows", []) if r.get("id") == rid), None)
+        if not row: theme.info(self, "اختار مصروف من الجدول الأول."); return
+        print_disbursement_voucher(self, row)
 
     def _imp(self):
         from . import import_dialog as imp
@@ -601,3 +608,42 @@ def print_cash_receipt(parent, data):
         "</style>")
     body = style + _receipt_half(data, "أصل", comp, amount, words) + _receipt_half(data, "صورة", comp, amount, words)
     tt.print_html(parent, f"إيصال {data.get('number','')}", body, landscape=False)
+
+
+# ===================================================================== سند صرف نقدية احترافي (أصل + صورة)
+def _voucher_half(data, label, comp, amount, words):
+    acc = data.get("account", "") or "………………"
+    return (
+        '<div class="vc">'
+        f'<div class="hd"><div class="co">{comp}</div><div class="ti">سند صرف نقدية</div><div class="lbl">{label}</div></div>'
+        f'<div class="rw"><span>رقم السند:</span><b>{data.get("number","")}</b>'
+        f'<span style="margin-right:30px">التاريخ:</span><b>{data.get("date","")}</b></div>'
+        f'<div class="rw"><span>يُصرف إلى السيد /</span><b>{data.get("party","") or data.get("category","") or "………………"}</b></div>'
+        f'<div class="rw amt"><span>مبلغًا وقدره:</span><b>{amount:,.2f} ج.م</b></div>'
+        f'<div class="rw"><span>فقط لا غير:</span><b>{words}</b></div>'
+        f'<div class="rw"><span>وذلك عن:</span><b>{data.get("desc","") or data.get("notes","") or data.get("category","") or "………………"}</b></div>'
+        f'<div class="rw"><span>التوجيه المحاسبي:</span><b>{acc}</b></div>'
+        '<div class="sg"><div>المستلم</div><div>المحاسب</div><div>أمين الخزينة</div><div>المدير</div></div>'
+        '</div>')
+
+
+def print_disbursement_voucher(parent, data):
+    """طباعة سند صرف نقدية احترافي: نسختان في صفحة واحدة — أصل + صورة، بالتفقيط والتوجيه المحاسبي."""
+    from .. import services as sv
+    from ..tafqeet import tafqeet
+    comp = sv.get_setting("company_name_ar", "") or "الشركة"
+    amount = float(data.get("amount") or 0)
+    try: words = tafqeet(amount, "EGP")
+    except Exception: words = ""
+    style = (
+        "<style>"
+        ".vc{border:2px solid #B91C1C;border-radius:12px;padding:16px 22px;margin:0 0 16px;font-family:Arial}"
+        ".hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #B91C1C;padding-bottom:8px;margin-bottom:12px}"
+        ".co{font-size:17pt;font-weight:bold;color:#B91C1C}.ti{font-size:13pt;font-weight:bold}"
+        ".lbl{background:#B91C1C;color:#fff;padding:4px 14px;border-radius:7px;font-weight:bold}"
+        ".rw{margin:10px 0;font-size:11.5pt}.rw span{color:#555;margin-left:8px}.rw b{margin-left:26px}"
+        ".amt b{font-size:15pt;color:#B91C1C}"
+        ".sg{display:flex;justify-content:space-between;margin-top:30px;font-weight:bold;color:#333}"
+        "</style>")
+    body = style + _voucher_half(data, "أصل", comp, amount, words) + _voucher_half(data, "صورة", comp, amount, words)
+    tt.print_html(parent, f"سند صرف {data.get('number','')}", body, landscape=False)

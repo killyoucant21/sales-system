@@ -47,10 +47,12 @@ def set_check(payment_id, state, user_name="", reason=""):
     if state == "مرتد":
         col.cancel_payment(payment_id, reason or "شيك مرتد", user_name)
         with db.session() as s:
-            s.get(Payment, payment_id).check_state = "مرتد"; s.commit()
+            pn = s.get(Payment, payment_id); pn.check_state = "مرتد"; num = pn.number; s.commit()
+        _audit("شيك مرتد", num, reason or "", user_name)
         return
     with db.session() as s:
-        p = s.get(Payment, payment_id); p.check_state = state; s.commit()
+        p = s.get(Payment, payment_id); p.check_state = state; num = p.number; s.commit()
+    _audit(f"شيك {state}", num, "", user_name)
 
 
 def checks_stats():
@@ -71,6 +73,15 @@ def checks_due_alert() -> int:
 
 
 # ----------------------------------------------------------------- المصروفات
+def _audit(action, target="", detail="", user=""):
+    """تسجيل الحركة في سجل الرقابة والتدقيق (AuditLog) — بيتجاهل أي خطأ عشان ما يوقفش العملية."""
+    try:
+        from .hr import log_action
+        log_action(action, target, detail, user or None)
+    except Exception:
+        pass
+
+
 def add_expense(category, amount, user_name="", date=None, method="نقدي", ref="", notes="", number=None, account=""):
     amount = round(float(amount or 0), 2)
     if amount <= 0: raise ValueError("اكتب المبلغ")
@@ -79,7 +90,9 @@ def add_expense(category, amount, user_name="", date=None, method="نقدي", re
         if number and s.scalar(select(func.count(Expense.id)).where(Expense.number == number)): raise ValueError("رقم المصروف موجود")
         e = Expense(number=number or _next(s, Expense, "EX", "ex_next"), date=date or dt.date.today(), category=category.strip(),
                     amount=amount, method=method, ref=(ref or "").strip(), notes=(notes or "").strip(), account=(account or "").strip(), created_by=user_name)
-        s.add(e); s.commit(); return e.number
+        s.add(e); s.commit(); num = e.number
+    _audit("صرف نقدية", num, f"{category.strip()} — {amount:,.2f} — توجيه: {account or '—'}", user_name)
+    return num
 
 
 def cancel_expense(expense_id, reason, user_name=""):
@@ -87,7 +100,9 @@ def cancel_expense(expense_id, reason, user_name=""):
     with db.session() as s:
         e = s.get(Expense, expense_id)
         if not e or e.status == "ملغي": raise ValueError("ملغي بالفعل")
-        e.status = "ملغي"; e.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:200]; s.commit(); return e.number
+        e.status = "ملغي"; e.cancel_reason = f"{reason.strip()} — {user_name} {dt.datetime.now():%Y-%m-%d %H:%M}"[:200]; s.commit(); num = e.number
+    _audit("إلغاء سند صرف", num, reason.strip(), user_name)
+    return num
 
 
 def expenses_list(d1=None, d2=None, q="", category="") -> list[dict]:
@@ -99,7 +114,7 @@ def expenses_list(d1=None, d2=None, q="", category="") -> list[dict]:
         if q:
             like = f"%{q}%"; st = st.where(or_(Expense.number.like(like), Expense.category.like(like), Expense.notes.like(like), Expense.ref.like(like)))
         return [dict(id=e.id, number=e.number, date=e.date, category=e.category, amount=e.amount, method=e.method, ref=e.ref,
-                     notes=e.notes, status=e.status, cancel=e.cancel_reason, by=e.created_by) for e in s.scalars(st.limit(5000))]
+                     account=e.account, notes=e.notes, status=e.status, cancel=e.cancel_reason, by=e.created_by) for e in s.scalars(st.limit(5000))]
 
 
 # ----------------------------------------------------------------- الخزنة
@@ -111,7 +126,9 @@ def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=
     with db.session() as s:
         m = CashMove(number=number or _next(s, CashMove, "CM", "cm_next"), date=date or dt.date.today(), direction=direction,
                      amount=amount, reason=reason.strip(), ref=(ref or "").strip(), account=(account or "").strip(), created_by=user_name)
-        s.add(m); s.commit(); return m.number
+        s.add(m); s.commit(); num = m.number
+    _audit(f"خزنة {direction}", num, f"{amount:,.2f} — {reason.strip()}", user_name)
+    return num
 
 
 def cash_balance(until=None) -> float:
