@@ -21,7 +21,7 @@ def _badge_color(key, val):
 
 
 COLS = [("code", "الكود"), ("name", "الاسم"), ("size", "المقاس"), ("kind", "النوع"), ("sorting", "الفرز"),
-        ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("price_usd", "تصدير $"),
+        ("color", "اللون"), ("meters_per_box", "م²/كرتونة"), ("price", "سعر المتر"), ("pricing_spec", "مواصفات التسعير"),
         ("gs1", "GS1"), ("active", "الحالة")]
 
 
@@ -389,9 +389,9 @@ class ItemsPage(QWidget):
             rows = [self.model.rows[r] for r in src_rows]
         if not rows:
             theme.info(self, "مفيش أصناف للطباعة"); return
-        head = ["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", "سعر المتر", "تصدير $", "GS1", "الحالة"]
+        head = ["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", "سعر المتر", "مواصفات التسعير", "GS1", "الحالة"]
         out = [[r[1], r[2], r[3] or "", r[4] or "", r[5] or "", r[6] or "", f"{(r[7] or 0):g}",
-                f"{(r[8] or 0):,.2f}", (f"$ {r[9]:,.2f}" if r[9] else "—"), r[10] or "", "نشط" if r[11] else "معطل"] for r in rows]
+                f"{(r[8] or 0):,.2f}", r[9] or "", r[10] or "", "نشط" if r[11] else "معطل"] for r in rows]
         tt.print_html(self, "دليل أصناف المبيعات", tt.table_html("دليل أصناف المبيعات", head, out, f"{len(out)} صنف"), landscape=True)
 
     def imp(self):
