@@ -325,7 +325,11 @@ class ReviewPage(QWidget):
         b.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE, self.st.currentText()))); v.addLayout(b)
         self.t = cw.table(["رقم الإذن", "التاريخ", "إذن المخزن", "التصريح", "اسم العميل", "الفاتورة", "الكراتين", "المتر م2", "بعد الضريبة (ج.م)",
                            "الحالة", "خروج", "راجعه", "ملاحظة المراجعة", "إجراءات"], (85, 95, 75, 75, 210, 75, 70, 80, 120, 180, 130, 80, 160))
-        self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
+        self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1)
+        from PySide6.QtGui import QShortcut, QKeySequence
+        self._f2 = QShortcut(QKeySequence("F2"), self)      # F2 = تركيز خانة البحث وتحديد النص
+        self._f2.activated.connect(lambda: (self.q.setFocus(), self.q.selectAll()))
+        self.reload()
 
     def _guard(self) -> bool:
         """صلاحية المراجعة ممكن تكون مقفولة على ورديات معيّنة — بتتشيك وقت التنفيذ"""

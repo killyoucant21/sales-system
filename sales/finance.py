@@ -4,7 +4,7 @@ import datetime as dt
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from . import db
-from .models import Payment, Expense, CashMove, Customer, Setting, AccountNode
+from .models import Payment, Expense, CashMove, Customer, Setting, AccountNode, Invoice, InvoiceLine
 
 EXPENSE_CATS = ["كهرباء ومياه", "إيجار", "نقل وشحن", "صيانة", "مرتبات", "مصاريف إدارية", "عمولات", "ضرائب ورسوم",
                 "دعاية وتسويق", "مشتريات نثرية", "بنزين وانتقالات", "أخرى"]
@@ -299,3 +299,31 @@ def delete_account(node_id):
             for sub in s.scalars(select(AccountNode).where(AccountNode.parent_id == n.id)):
                 s.delete(sub)
         s.delete(n); s.commit()
+
+
+# ----------------------------------------------------------------- حساب مسحوبات العملاء (الفواتير الآجلة)
+def customer_withdrawals(d1=None, d2=None, q="", only_credit=True):
+    """الفواتير الآجلة للعملاء (مسحوباتهم) في فترة — مع الكراتين والأمتار والضريبة والصافي.
+    بيرجّع (rows, kpis). only_credit=True يعرض الآجل بس؛ False يعرض الكل."""
+    from sqlalchemy.orm import selectinload
+    rows = []
+    with db.session() as s:
+        st = (select(Invoice).options(selectinload(Invoice.customer), selectinload(Invoice.lines))
+              .where(Invoice.status == "نهائية", Invoice.kind == "sale"))
+        if only_credit: st = st.where(Invoice.payment == "آجل")
+        if d1: st = st.where(Invoice.date >= d1)
+        if d2: st = st.where(Invoice.date <= d2)
+        if q:
+            like = f"%{q.strip()}%"
+            st = st.join(Customer, Invoice.customer_id == Customer.id).where(
+                or_(Invoice.number.like(like), Customer.name.like(like), Customer.tax_id.like(like)))
+        for inv in s.scalars(st.order_by(Invoice.date.desc(), Invoice.id.desc()).limit(5000)):
+            boxes = round(sum(l.boxes or 0 for l in inv.lines), 2)
+            meters = round(sum(l.qty or 0 for l in inv.lines), 2)
+            before = round((inv.subtotal or 0) - (inv.discount or 0), 2)
+            rows.append(dict(id=inv.id, number=inv.number, date=inv.date, customer=inv.customer.name if inv.customer else "",
+                             boxes=boxes, meters=meters, before_tax=before, vat=round(inv.vat or 0, 2),
+                             net=round(inv.total or 0, 2), payment=inv.payment))
+    kpis = dict(count=len(rows), net=round(sum(r["net"] for r in rows), 2),
+                meters=round(sum(r["meters"] for r in rows), 2), before_tax=round(sum(r["before_tax"] for r in rows), 2))
+    return rows, kpis

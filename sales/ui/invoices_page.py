@@ -441,7 +441,7 @@ ETA_COLOR = {"Valid": "#166534", "Submitted": "#1d4ed8", "في الانتظار"
 
 
 class InvoicesPage(QWidget):
-    KIND = "sale"; TITLE = "فواتير المبيعات المحلية"; SUB = "الفواتير اللي طلعت من إذون التسليم بعد المراجعة — ومنها بتتبعت للضرائب"
+    KIND = "sale"; TITLE = "فواتير المبيعات المحلية"; SUB = "اعمل فاتورة + تسليم مباشرة من «+ فاتورة جديدة» (من غير دورة) وتخصم المخزون وتبعت للضرائب — أو استقبل الفواتير الجاية من إذون التسليم بعد المراجعة"
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_edit = sv.can(user, "inv_edit"); self.can_cancel = sv.can(user, "inv_cancel")

@@ -214,6 +214,7 @@ class CashboxPage(QWidget):
         v.addWidget(cw.banner("الخزنة", "الكاش الموجود فعلًا — بيزيد بالتحصيل النقدي، وبينقص بالمصروفات النقدي والسحب", btns, GREEN))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); b.addStretch(); self.dr = cw.DateRange(7, on_change=self.reload); b.addWidget(self.dr)
+        b.addWidget(theme.btn("🖨 إيصال احترافي (أصل + صورة)", "", self.print_receipt))
         b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كشف الخزنة")))
         b.addWidget(theme.btn("طباعة الكشف", "", lambda: tt.print_view(self, self.t, "كشف الخزنة", ""))); v.addLayout(b)
         self.t = cw.table(["التاريخ", "المستند", "البيان", "وارد", "منصرف", "الرصيد"], (110, 90, 420, 120, 120, 130), multi=False)
@@ -226,12 +227,20 @@ class CashboxPage(QWidget):
         d1, d2 = self.dr.range()
         if not d1: d1 = dt.date.today() - dt.timedelta(days=7)
         if not d2: d2 = dt.date.today()
-        led = fin.cash_ledger(d1, d2)
+        led = fin.cash_ledger(d1, d2); self._led = led
         cw.fill(self.t, [dict(id=i, **r) for i, r in enumerate(led)],
                 [("date", "d"), ("ref", ""), ("desc", "r"), (lambda r: r["vin"] or "", "m"), (lambda r: r["vout"] or "", "m"), ("bal", "m")])
         vin = sum(r["vin"] for r in led); vout = sum(r["vout"] for r in led)
         self.k.set([("الكاش في الخزنة الآن", f"{bal:,.2f}", GREEN), ("وارد الفترة", f"{vin:,.2f}", theme.PRIMARY),
                     ("منصرف الفترة", f"{vout:,.2f}", RED), ("شيكات تحت التحصيل", f"{st['due_amount']:,.2f}", PURPLE)])
+
+    def print_receipt(self):
+        rid = cw.current_id(self.t); led = getattr(self, "_led", [])
+        if rid is None or rid >= len(led): theme.info(self, "اختار حركة من الكشف الأول."); return
+        r = led[rid]
+        if not r.get("vin"): theme.info(self, "الإيصال بيتطبع لحركة وارد (إيراد) بس."); return
+        print_cash_receipt(self, dict(number=r.get("ref", ""), date=r.get("date", ""), party=r.get("desc", ""),
+                                      amount=r.get("vin", 0), desc=r.get("desc", "")))
 
     def move(self, direction):
         if CashMoveDialog(self.user, direction, self).exec():
@@ -248,7 +257,9 @@ class _MoneyView(QWidget):
         self.k = cw.Kpis(3); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث…", self.reload); b.addWidget(self.q, 1)
         self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
-        b2 = QHBoxLayout(); b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
+        b2 = QHBoxLayout()
+        b2.addWidget(theme.btn("🖨 إيصال احترافي (أصل + صورة)", "", self.print_receipt))
+        b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
         b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, self.TITLE, ""))); v.addLayout(b2)
         self.t = cw.table([c[0] for c in self.COLS], [c[2] for c in self.COLS], multi=False); v.addWidget(self.t, 1); self.reload()
@@ -266,6 +277,12 @@ class _MoneyView(QWidget):
         tot = sum(r.get("amount", 0) for r in self.rows)
         self.k.set([("الإجمالي", f"{tot:,.2f}", self.COLOR), ("عدد الحركات", len(self.rows), theme.PRIMARY), ("", "", theme.MUTED)])
         self.sum.setText(f"{len(self.rows)} حركة — {tot:,.2f} ج.م")
+
+    def print_receipt(self):
+        rid = cw.current_id(self.t)
+        if rid is None or rid >= len(self.rows):
+            theme.info(self, "اختار حركة من الجدول الأول عشان تطبع إيصالها."); return
+        print_cash_receipt(self, self.rows[rid])
 
 
 class CashInPage(_MoneyView):
@@ -386,11 +403,84 @@ class PlaceholderPage(QWidget):
     def refresh(self): pass
 
 
-class CustomerWithdrawalsPage(PlaceholderPage):
+class CustomerWithdrawalsPage(QWidget):
+    """حساب مسحوبات العملاء: الفواتير الآجلة للعملاء (الكراتين/الأمتار/الضريبة/الصافي) مع إجماليات وتصدير."""
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        v.addWidget(cw.banner("حساب مسحوبات العملاء", "الفواتير الآجلة اللي العملاء سحبوها — بالكراتين والأمتار والضريبة والصافي شامل الضريبة",
+                              [theme.btn("تحديث", "", self.reload)], "#0F766E"))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم الفاتورة / اسم العميل / الرقم الضريبي…", self.reload); b.addWidget(self.q, 1)
+        self.dr = cw.DateRange(30, all_dates=True, on_change=self.reload); b.addWidget(self.dr)
+        self.scope = QComboBox(); self.scope.addItem("الآجل فقط", True); self.scope.addItem("كل الفواتير", False)
+        self.scope.currentIndexChanged.connect(self.reload); b.addWidget(self.scope); v.addLayout(b)
+        b2 = QHBoxLayout(); b2.addStretch(); self.sum = theme.hint("")
+        b2.addWidget(self.sum)
+        b2.addWidget(theme.btn("تصدير Excel (الفواتير)", "excel", lambda: tt.export_view(self, self.t, "مسحوبات العملاء")))
+        b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "حساب مسحوبات العملاء", self.dr.text()))); v.addLayout(b2)
+        self.t = cw.table(["رقم الفاتورة", "التاريخ", "اسم العميل", "الكراتين", "الأمتار م²", "الإجمالي قبل الضريبة", "الضريبة 14%",
+                           "الصافي شامل الضريبة", "الدفع"], (120, 100, 240, 90, 100, 150, 120, 160), multi=False)
+        v.addWidget(self.t, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        d1, d2 = self.dr.range()
+        rows, kpi = fin.customer_withdrawals(d1, d2, self.q.text().strip(), self.scope.currentData())
+        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("customer", "r"), ("boxes", "n"), ("meters", "n"),
+                               ("before_tax", "m"), ("vat", "m"), ("net", "m"), ("payment", "")])
+        self.k.set([("إجمالي الفواتير الآجلة", f"{kpi['count']:,}", theme.PRIMARY),
+                    ("الصافي شامل الضريبة", f"{kpi['net']:,.2f}", GREEN),
+                    ("الإجمالي قبل الضريبة", f"{kpi['before_tax']:,.2f}", "#0369A1"),
+                    ("إجمالي الأمتار م²", f"{kpi['meters']:,.2f}", PURPLE)])
+        self.sum.setText(f"{kpi['count']:,} فاتورة — صافي {kpi['net']:,.2f} ج.م")
+
+
+class _OldCustomerWithdrawalsPage(PlaceholderPage):
     TITLE = "حساب مسحوبات العملاء"
 
 
-class PurchasesJournalPage(PlaceholderPage):
+class PurchasesJournalPage(QWidget):
+    """يوميات المشتريات والموردين: فواتير الشراء (مدين) ومدفوعات الموردين (دائن) مرتّبة بالتاريخ مع رصيد جارٍ."""
+    def __init__(self, user):
+        super().__init__(); self.user = user; v = cw.page_layout(self)
+        v.addWidget(cw.banner("يوميات المشتريات والموردين", "كل فواتير الشراء ومدفوعات الموردين في الفترة — مدين/دائن ورصيد جارٍ",
+                              [theme.btn("تحديث", "", self.reload)], "#B45309"))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم الفاتورة / المورد / المرجع…", self.reload); b.addWidget(self.q, 1)
+        self.dr = cw.DateRange(30, all_dates=True, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
+        b2 = QHBoxLayout(); b2.addStretch(); self.sum = theme.hint("")
+        b2.addWidget(self.sum)
+        b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "يومية المشتريات والموردين")))
+        b2.addWidget(theme.btn("طباعة", "", lambda: tt.print_view(self, self.t, "يومية المشتريات والموردين", self.dr.text()))); v.addLayout(b2)
+        self.t = cw.table(["التاريخ", "المستند", "المورد", "البيان", "مدين (شراء)", "دائن (دفع)", "الرصيد الجاري"],
+                          (110, 90, 220, 300, 130, 130), multi=False)
+        v.addWidget(self.t, 1); self.reload()
+
+    def refresh(self): self.reload()
+
+    def reload(self, *_):
+        from .. import suppliers as sup
+        d1, d2 = self.dr.range()
+        if not d1: d1 = dt.date.today() - dt.timedelta(days=30)
+        if not d2: d2 = dt.date.today()
+        rows = sup.journal(d1, d2)
+        qx = self.q.text().strip()
+        if qx:
+            rows = [r for r in rows if qx in str(r.get("ref", "")) or qx in str(r.get("supplier", "")) or qx in str(r.get("desc", ""))]
+        bal = 0.0; out = []
+        for i, r in enumerate(rows):
+            bal += (r["debit"] or 0) - (r["credit"] or 0)
+            out.append(dict(id=i, date=r["date"], ref=r["ref"], supplier=r["supplier"], desc=r["desc"],
+                            debit=r["debit"] or "", credit=r["credit"] or "", bal=round(bal, 2)))
+        cw.fill(self.t, out, [("date", "d"), ("ref", "b"), ("supplier", "r"), ("desc", "r"), ("debit", "m"), ("credit", "m"), ("bal", "m")])
+        tdeb = sum(r["debit"] or 0 for r in rows); tcred = sum(r["credit"] or 0 for r in rows)
+        self.k.set([("عدد الحركات", f"{len(rows):,}", theme.PRIMARY), ("إجمالي المشتريات (مدين)", f"{tdeb:,.2f}", RED),
+                    ("إجمالي المدفوعات (دائن)", f"{tcred:,.2f}", GREEN), ("الصافي", f"{tdeb - tcred:,.2f}", "#B45309")])
+        self.sum.setText(f"{len(rows):,} حركة — مدين {tdeb:,.2f} / دائن {tcred:,.2f}")
+
+
+class _OldPurchasesJournalPage(PlaceholderPage):
     TITLE = "يوميات المشتريات والموردين"
 
 
@@ -426,3 +516,40 @@ class CustomerStatementPage(QWidget):
         data = [dict(a=r[0], b=r[1], c=r[2], d=r[3], e=r[4], f=r[5], _i=i) for i, r in enumerate(rows)]
         cw.fill(self.t, data, [("a", ""), ("b", ""), ("c", "r"), ("d", "m"), ("e", "m"), ("f", "m")], id_key="_i")
         self.lbl.setText(f"الرصيد النهائي: {tot[5]}")
+
+
+# ===================================================================== إيصال نقدي احترافي (أصل + صورة)
+def _receipt_half(data, label, comp, amount, words):
+    return (
+        '<div class="rc">'
+        f'<div class="hd"><div class="co">{comp}</div><div class="ti">إيصال استلام نقدية</div><div class="lbl">{label}</div></div>'
+        f'<div class="rw"><span>رقم الإيصال:</span><b>{data.get("number","")}</b>'
+        f'<span style="margin-right:30px">التاريخ:</span><b>{data.get("date","")}</b></div>'
+        f'<div class="rw"><span>استلمنا من السيد /</span><b>{data.get("party","") or "………………"}</b></div>'
+        f'<div class="rw amt"><span>مبلغًا وقدره:</span><b>{amount:,.2f} ج.م</b></div>'
+        f'<div class="rw"><span>فقط لا غير:</span><b>{words}</b></div>'
+        f'<div class="rw"><span>وذلك عن:</span><b>{data.get("desc","") or data.get("source","") or "………………"}</b></div>'
+        '<div class="sg"><div>المستلم</div><div>المحاسب</div><div>أمين الخزينة</div></div>'
+        '</div>')
+
+
+def print_cash_receipt(parent, data):
+    """طباعة إيصال نقدي احترافي: نسختان في صفحة واحدة — أصل + صورة بنفس البيانات."""
+    from .. import services as sv
+    from ..tafqeet import tafqeet
+    comp = sv.get_setting("company_name_ar", "") or "الشركة"
+    amount = float(data.get("amount") or 0)
+    try: words = tafqeet(amount, "EGP")
+    except Exception: words = ""
+    style = (
+        "<style>"
+        ".rc{border:2px solid #0F766E;border-radius:12px;padding:16px 22px;margin:0 0 16px;font-family:Arial}"
+        ".hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0F766E;padding-bottom:8px;margin-bottom:12px}"
+        ".co{font-size:17pt;font-weight:bold;color:#0F766E}.ti{font-size:13pt;font-weight:bold}"
+        ".lbl{background:#0F766E;color:#fff;padding:4px 14px;border-radius:7px;font-weight:bold}"
+        ".rw{margin:10px 0;font-size:11.5pt}.rw span{color:#555;margin-left:8px}.rw b{margin-left:26px}"
+        ".amt b{font-size:15pt;color:#0F766E}"
+        ".sg{display:flex;justify-content:space-between;margin-top:30px;font-weight:bold;color:#333}"
+        "</style>")
+    body = style + _receipt_half(data, "أصل", comp, amount, words) + _receipt_half(data, "صورة", comp, amount, words)
+    tt.print_html(parent, f"إيصال {data.get('number','')}", body, landscape=False)
