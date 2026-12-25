@@ -1,5 +1,5 @@
 """أدوات مشتركة لكل الأقسام: تصدير الجدول اللي ظاهر لـ Excel، وطباعته (معاينة قبل الطباعة + حفظ PDF)."""
-import datetime as dt, html
+import os, datetime as dt, html
 from PySide6.QtCore import Qt, QRectF, QSizeF
 from PySide6.QtGui import QTextDocument, QPageLayout, QPageSize, QPixmap, QPainter
 from PySide6.QtWidgets import QFileDialog
@@ -271,16 +271,28 @@ def print_html(parent, title, body_html, landscape=True):
     pr = QPrinter(QPrinter.HighResolution); pr.setPageSize(QPageSize(QPageSize.A4))
     pr.setPageOrientation(QPageLayout.Landscape if landscape else QPageLayout.Portrait); pr.setDocName(title)
     dlg = QPrintPreviewDialog(pr, parent); dlg.setWindowTitle(f"طباعة — {title}"); dlg.resize(1100, 800)
+    dlg.setLayoutDirection(Qt.LeftToRight)
     dlg.paintRequested.connect(lambda p: _print_doc_wm(p, body_html))
-    # زرار PDF في شريط أدوات المعاينة
+    # زرار PDF واضح تحت الحوار (مش بس في شريط الأدوات — عشان يبان ويشتغل عند الكل)
+    def _save_pdf():
+        try:
+            save_pdf_and_open(parent, title, body_html, landscape)
+        except Exception as e:
+            theme.warn(parent, f"تعذّر حفظ الـ PDF:\n{e}")
     try:
         from PySide6.QtWidgets import QToolBar
         tb = dlg.findChild(QToolBar)
         if tb:
             tb.addSeparator()
-            act = tb.addAction("📄 حفظ PDF وفتحه")
-            act.setToolTip("يحفظ المستند PDF ويفتحه في عارض PDF منفصل")
-            act.triggered.connect(lambda: save_pdf_and_open(parent, title, body_html, landscape))
+            act = tb.addAction("📄 حفظ PDF وفتحه"); act.setToolTip("يحفظ المستند PDF ويفتحه في عارض PDF منفصل")
+            act.triggered.connect(_save_pdf)
+    except Exception:
+        pass
+    try:
+        lay = dlg.layout()
+        if lay is not None:
+            btn = theme.btn("📄 حفظ PDF وفتحه", "primary", _save_pdf); btn.setMinimumHeight(40)
+            lay.addWidget(btn)
     except Exception:
         pass
     dlg.exec()

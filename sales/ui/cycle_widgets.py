@@ -61,12 +61,40 @@ def table(headers, widths=(), multi=True):
     t.setSelectionMode(QAbstractItemView.ExtendedSelection if multi else QAbstractItemView.SingleSelection)
     t.horizontalHeader().setStretchLastSection(True)
     for i, w in enumerate(widths): t.setColumnWidth(i, w)
-    t._orig_headers = {i: h for i, h in enumerate(headers)}     # للعلامة 🔽 على المفلتر
+    t._orig_headers = {i: h for i, h in enumerate(headers)}     # الأسماء الأصلية (من غير علامات)
+    t._all_checked = False
     # فلتر زي الإكسل: كليك على عنوان العمود يفتح قايمة تشيك بوكس بحث
+    # والعمود 0 (اللي عليه التشيك بوكس) كليك على رأسه = تحديد/إلغاء الكل
     hh = t.horizontalHeader()
-    hh.setToolTip("اضغط على عنوان العمود للتصفية (زي الإكسل)")
-    hh.sectionClicked.connect(lambda col, tt=t: _header_filter_menu(tt, col))
+    hh.setToolTip("اضغط رأس العمود للتصفية (زي الإكسل) — ورأس أول عمود لتحديد الكل")
+    hh.sectionClicked.connect(lambda col, tt=t: _header_click(tt, col))
+    _decorate_headers(t)
     return t
+
+
+def _decorate_headers(t):
+    """علامة تصفية ▾ ظاهرة على كل عمود، و🔽 على المفلتر، و☑/☐ على عمود التحديد (0)."""
+    orig = getattr(t, "_orig_headers", {}); f = getattr(t, "_colfilters", {})
+    act = getattr(t, "_act_col", -1)
+    for col in range(t.columnCount()):
+        hi = t.horizontalHeaderItem(col)
+        if not hi: continue
+        base = orig.get(col, hi.text())
+        if col == act or base == "":
+            hi.setText(base)                       # عمود الإجراءات: من غير علامة
+        elif col == 0:
+            hi.setText(("☑ " if getattr(t, "_all_checked", False) else "☐ ") + base)
+        elif col in f:
+            hi.setText("🔽 " + base)               # مفلتر
+        else:
+            hi.setText(base + " ▾")                # قابل للتصفية
+
+
+def _header_click(t, col):
+    if col == 0:                                   # رأس عمود التحديد = تحديد/إلغاء الكل
+        t._all_checked = not getattr(t, "_all_checked", False)
+        check_all(t, t._all_checked); _decorate_headers(t); return
+    _header_filter_menu(t, col)
 
 
 class _FilterDialog(QDialog):
@@ -141,7 +169,7 @@ def _header_filter_menu(t, col):
         it = t.item(r, col); v = it.text() if it else ""
         if v not in seen: seen.add(v); vals.append(v)
     if len(vals) <= 1: return
-    colname = t.horizontalHeaderItem(col).text().replace("🔽 ", "") if t.horizontalHeaderItem(col) else ""
+    colname = getattr(t, "_orig_headers", {}).get(col) or (t.horizontalHeaderItem(col).text() if t.horizontalHeaderItem(col) else "")
     cur = getattr(t, "_colfilters", {}).get(col)
     dlg = _FilterDialog(t, colname, vals, cur)
     if dlg.exec():
@@ -164,12 +192,7 @@ def _apply_col_filters(t):
             it = t.item(r, col)
             if (it.text() if it else "") not in allowed: show = False; break
         t.setRowHidden(r, not show)
-    # علامة القمع (🔽) على رأس الأعمدة المفلترة
-    orig = getattr(t, "_orig_headers", None)
-    if orig:
-        for col in range(t.columnCount()):
-            hi = t.horizontalHeaderItem(col)
-            if hi: hi.setText(("🔽 " if col in f else "") + orig.get(col, hi.text().replace("🔽 ", "")))
+    _decorate_headers(t)       # يحدّث علامات 🔽 / ▾ / ☑
 
 
 def cell(text, align=Qt.AlignCenter, bold=False, color=None, bg=None):
@@ -213,6 +236,8 @@ def fill(t, rows, cols, id_key="id"):
             it0.setData(Qt.UserRole, row.get(id_key))
             it0.setFlags(it0.flags() | Qt.ItemIsUserCheckable)     # تشيك بوكs قبل الكود لتعليم الصفوف
             it0.setCheckState(Qt.Unchecked)
+    t._all_checked = False
+    _decorate_headers(t)
 
 
 def selected_ids(t):
@@ -330,7 +355,7 @@ def add_actions(t, rows, make, id_key="id"):
         if old is not None and old - 1 < t.columnCount(): hh.setSectionResizeMode(old - 1, QHeaderView.Interactive)
         hh.setStretchLastSection(False); t.setColumnWidth(col, 124)
         if col > 0: hh.setSectionResizeMode(col - 1, QHeaderView.Stretch)
-        t._act_col = col
+        t._act_col = col; _decorate_headers(t)         # عمود الإجراءات من غير علامة تصفية
     if rows: t.setColumnWidth(col, max(124, 38 * len([a for a in make(rows[0]) if a[1] is not None]) + 16))
     t._open_fns = {}
     for r, row in enumerate(rows):

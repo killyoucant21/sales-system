@@ -103,19 +103,47 @@ QProgressBar::chunk {{ background: {PRIMARY}; border-radius: 4px; }}
 """
 
 
+# ستايل inline لكل نوع زرار — بنحطّه مباشرة على الزرار عشان يظهر لونه
+# في كل مكان حتى لو الـ QSS العام مش واصل للعنصر (مشكلة جهاز المستخدم)
+_BTN_BASE = "border-radius:10px; padding:8px 16px; font-weight:600;"
+BTN_STYLES = {
+    "primary": f"QPushButton{{background:{PRIMARY};color:white;border:none;{_BTN_BASE}}}"
+               f"QPushButton:hover{{background:{PRIMARY_L};}}"
+               f"QPushButton:disabled{{background:#C9B8BE;color:#F3EDEF;}}",
+    "green":   f"QPushButton{{background:{GREEN};color:white;border:none;{_BTN_BASE}}}"
+               f"QPushButton:hover{{background:#047857;}}"
+               f"QPushButton:disabled{{background:#A7D8C6;color:#EAFBF4;}}",
+    "excel":   f"QPushButton{{background:#F0FDF4;color:#166534;border:1px solid #BBF7D0;{_BTN_BASE}}}"
+               f"QPushButton:hover{{background:#DCFCE7;}}",
+    "danger":  f"QPushButton{{background:#FEF2F2;color:{RED};border:1px solid #FECACA;{_BTN_BASE}}}"
+               f"QPushButton:hover{{background:#FEE2E2;}}",
+    "gold":    f"QPushButton{{background:{GOLD};color:#3A2A00;border:none;{_BTN_BASE}}}"
+               f"QPushButton:hover{{background:#B8860B;}}",
+    "link":    f"QPushButton{{background:transparent;border:none;color:{PRIMARY};padding:2px 6px;font-weight:600;}}"
+               f"QPushButton:hover{{color:{PRIMARY_L};text-decoration:underline;}}",
+}
+
+
 def btn(text, kind="", slot=None):
     b = QPushButton(text)
-    if kind: b.setObjectName(kind)
+    if kind:
+        b.setObjectName(kind)
+        if kind in BTN_STYLES:
+            b.setStyleSheet(BTN_STYLES[kind])   # لون inline — يظهر في كل مكان
     if slot: b.clicked.connect(slot)
     return b
 
 
 def title(text):
-    l = QLabel(text); l.setObjectName("title"); return l
+    l = QLabel(text); l.setObjectName("title")
+    l.setStyleSheet("font-size:19pt;font-weight:bold;color:#0F172A;background:transparent;")
+    return l
 
 
 def hint(text):
-    l = QLabel(text); l.setObjectName("hint"); l.setWordWrap(True); return l
+    l = QLabel(text); l.setObjectName("hint"); l.setWordWrap(True)
+    l.setStyleSheet(f"color:{MUTED};background:transparent;")   # لون inline — يظهر في كل مكان
+    return l
 
 
 def info(parent, text, ttl="تنبيه"):
@@ -144,7 +172,9 @@ def card(object_name="card"):
 
 
 def h2(text):
-    l = QLabel(text); l.setObjectName("h2"); return l
+    l = QLabel(text); l.setObjectName("h2")
+    l.setStyleSheet("font-size:13pt;font-weight:bold;color:#0F172A;background:transparent;")
+    return l
 
 
 # حالات الضرائب: ✓ مقبولة (أخضر) — ✈ جاري المراجعة (أزرق) — ✗ مرفوضة (أحمر) — ⏳ لم تُرسل (رمادي) / في طابور الإرسال (برتقالي)

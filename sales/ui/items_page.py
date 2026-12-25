@@ -47,6 +47,7 @@ class ItemsModel(QAbstractTableModel):
     def __init__(self, rows):
         super().__init__(); self.rows = rows
         self.checked = set()                          # أرقام الأصناف المعلَّمة بالتشيك بوكس
+        self._all_checked = False; self._filtered = set()
         from .. import custom_fields as cf
         self.cf_defs = cf.get_defs("item")
 
@@ -55,7 +56,10 @@ class ItemsModel(QAbstractTableModel):
 
     def headerData(self, i, o, role=Qt.DisplayRole):
         if o == Qt.Horizontal and role == Qt.DisplayRole:
-            return COLS[i][1] if i < len(COLS) else self.cf_defs[i - len(COLS)]
+            base = COLS[i][1] if i < len(COLS) else self.cf_defs[i - len(COLS)]
+            if i == 0: return ("☑ " if self._all_checked else "☐ ") + base   # تحديد الكل
+            if i in self._filtered: return "🔽 " + base                       # مفلتر
+            return base + " ▾"                                                # قابل للتصفية
 
     def flags(self, idx):
         fl = super().flags(idx)
@@ -108,6 +112,11 @@ class ColFilterProxy(QSortFilterProxyModel):
         if allowed is None: self.col_allow.pop(col, None)
         else: self.col_allow[col] = allowed
         self.invalidateFilter()
+        m = self.sourceModel()                         # علامة 🔽 على رأس العمود المفلتر
+        if m is not None:
+            if allowed is None: m._filtered.discard(col)
+            else: m._filtered.add(col)
+            m.headerDataChanged.emit(Qt.Horizontal, col, col)
     def filterAcceptsRow(self, row, parent):
         if not super().filterAcceptsRow(row, parent): return False      # يحترم البحث النصي
         if self.col_allow:
@@ -124,10 +133,27 @@ def make_table(model, proxy_cls=ColFilterProxy):
     t.setSelectionMode(QAbstractItemView.SingleSelection); t.setEditTriggers(QAbstractItemView.NoEditTriggers)
     t.setSortingEnabled(False); t.verticalHeader().setVisible(False); t.verticalHeader().setDefaultSectionSize(26)
     t.horizontalHeader().setStretchLastSection(True)
-    # فلتر زي الإكسل: كليك على عنوان العمود
-    hh = t.horizontalHeader(); hh.setToolTip("اضغط على عنوان العمود للتصفية (زي الإكسل)")
-    hh.sectionClicked.connect(lambda col: _view_filter(t, proxy, col))
+    # فلتر زي الإكسل: كليك على عنوان العمود — ورأس العمود 0 = تحديد/إلغاء الكل
+    hh = t.horizontalHeader(); hh.setToolTip("اضغط رأس العمود للتصفية (زي الإكسل) — ورأس أول عمود لتحديد الكل")
+    hh.sectionClicked.connect(lambda col: _view_header_click(t, proxy, col))
     return t, proxy
+
+
+def _view_header_click(t, proxy, col):
+    m = proxy.sourceModel()
+    if col == 0:                                        # تحديد/إلغاء كل الصفوف الظاهرة
+        m._all_checked = not getattr(m, "_all_checked", False)
+        if m._all_checked:
+            ids = set()
+            for r in range(proxy.rowCount()):
+                src = proxy.mapToSource(proxy.index(r, 0)).row()
+                ids.add(m.rows[src][0])
+            m.checked = ids
+        else:
+            m.checked = set()
+        m.layoutChanged.emit(); m.headerDataChanged.emit(Qt.Horizontal, 0, 0)
+        return
+    _view_filter(t, proxy, col)
 
 
 def _view_filter(t, proxy, col):
@@ -200,7 +226,7 @@ class ItemsPage(QWidget):
         v = QVBoxLayout(self)
         from . import cycle_widgets as cw
         self.count = QLabel(""); self.count.setStyleSheet("color:#CCFBF1;font-weight:bold;background:transparent")
-        v.addWidget(cw.banner(self.TITLE, self.SUB, [self.count])); v.addSpacing(4)
+        v.addWidget(cw.banner(self.TITLE, self.SUB, [self.count, theme.btn("↻ تحديث", "", lambda: self.reload())])); v.addSpacing(4)
         from .cycle_widgets import Kpis
         self.kpis = Kpis(6); v.addWidget(self.kpis)
         bar = QHBoxLayout()
@@ -232,17 +258,28 @@ class ItemsPage(QWidget):
         self.only.toggled.connect(self.reload); self.no_gs1.toggled.connect(self.reload)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.doubleClicked.connect(lambda *_: self.edit())
+        self._loaded = False; self._loading = False
         self.reload()
 
+    def refresh(self, *_):
+        """بينده من التنقّل — بيحمّل مرة واحدة بس (عشان مايعيدش تحميل آلاف الأصناف كل مرة = هنج)."""
+        if not self._loaded: self.reload()
+
     def reload(self, *_):
-        rows = load_items(self.only.isChecked())
-        if self.no_gs1.isChecked(): rows = [r for r in rows if gs1_missing(r[10])]   # r[10] = GS1 (فاضي أو قصير = ناقص)
-        self.model.beginResetModel(); self.model.rows = rows; self.model.endResetModel()
-        self.count.setText(f"{len(self.model.rows):,} صنف")
-        from .. import cycle as cy
-        st = cy.item_stats()
-        self.kpis.set([("إجمالي الأصناف", st["total"], "#0F172A"), ("أصناف نشطة", st["active"], theme.GREEN), ("أصناف موقوفة", st["disabled"], theme.RED),
-                       ("أرضيات", st["floors"], "#1D4ED8"), ("حوائط", st["walls"], "#7C3AED"), ("ديكور", st["decor"], theme.AMBER)])
+        if self._loading: return                          # منع إعادة الدخول (كليك مرتين بسرعة)
+        self._loading = True
+        try:
+            rows = load_items(self.only.isChecked())
+            if self.no_gs1.isChecked(): rows = [r for r in rows if gs1_missing(r[10])]   # r[10] = GS1 (فاضي أو قصير = ناقص)
+            self.model.beginResetModel(); self.model.rows = rows; self.model.endResetModel()
+            self.count.setText(f"{len(self.model.rows):,} صنف")
+            from .. import cycle as cy
+            st = cy.item_stats()
+            self.kpis.set([("إجمالي الأصناف", st["total"], "#0F172A"), ("أصناف نشطة", st["active"], theme.GREEN), ("أصناف موقوفة", st["disabled"], theme.RED),
+                           ("أرضيات", st["floors"], "#1D4ED8"), ("حوائط", st["walls"], "#7C3AED"), ("ديكور", st["decor"], theme.AMBER)])
+            self._loaded = True
+        finally:
+            self._loading = False
 
     def _sel(self):
         i = self.table.currentIndex()
