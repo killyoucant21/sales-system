@@ -61,8 +61,8 @@ table.tbl tr.total td{background:#1E293B;color:#fff;font-weight:bold}
 .login-box .logo{width:60px;height:60px;border-radius:14px;background:linear-gradient(135deg,#C62A3E,#7A1026);margin:0 auto 14px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px;font-weight:bold}
 .login-box h1{text-align:center;font-size:20px;margin:0 0 4px}
 .login-box p{text-align:center;color:var(--muted);font-size:13px;margin:0 0 22px}
-.login-box label{display:block;font-size:13px;font-weight:bold;margin:12px 0 5px}
-.login-box input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:9px;font-size:14px;font-family:inherit}
+.login-box label{display:block;font-size:13px;font-weight:bold;margin:12px 0 5px;text-align:center}
+.login-box input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:9px;font-size:14px;font-family:inherit;text-align:center}
 .login-box .btn{width:100%;margin-top:20px;padding:12px}
 .err{background:#FEE2E2;color:var(--red);border-radius:8px;padding:9px 12px;font-size:13px;margin-top:14px;text-align:center}
 
@@ -89,3 +89,15 @@ table.tbl tr.total td{background:#1E293B;color:#fff;font-weight:bold}
 }
 .site-footer b{color:#7A1026}
 .site-footer .sep{color:#c9a3ab}
+
+/* ===== طباعة الصفحة: نطبع الجدول بس من غير القايمة والأزرار ===== */
+@media print {
+  .side, .topbar, .toolbar, .site-footer, .btn, .filter, form.toolbar { display:none !important; }
+  .main, .content { margin:0 !important; padding:0 !important; width:100% !important; }
+  .content::before { display:none !important; }
+  table { width:100% !important; border-collapse:collapse !important; font-size:12px; }
+  table, th, td { border:1px solid #999 !important; }
+  th { background:#0B1B2B !important; color:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .kpis, .kpi { page-break-inside:avoid; }
+  a[href]:after { content:""; }
+}

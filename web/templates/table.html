@@ -29,6 +29,7 @@
 {% if new_url or print_url or (headers and active and rows is defined) %}<div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap">
   {% if new_url %}<a class="btn green" href="{{ new_url }}" style="font-size:15px;padding:9px 20px">{{ new_label or '➕ جديد' }}</a>{% endif %}
   {% if print_url %}<a class="btn" href="{{ print_url }}" style="font-size:15px;padding:9px 20px;background:#7A1026">{{ print_label or '🖨 طباعة' }}</a>{% endif %}
+  {% if headers and rows is defined %}<button type="button" class="btn" onclick="window.print()" style="font-size:15px;padding:9px 20px;background:#7A1026">🖨 طباعة الصفحة</button>{% endif %}
   {% if headers and active %}<a class="btn" href="{{ url_for('export_page', key=active) }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}" style="font-size:15px;padding:9px 20px;background:#15803d">⬇ تصدير Excel</a>{% endif %}
   {% if active %}<a class="btn" href="{{ url_for('blank_template', key=active) }}" style="font-size:15px;padding:9px 20px;background:#0E7490">⬇ نموذج فاضي</a>{% endif %}
   {% if cf_entity_for_key %}<a class="btn" href="{{ url_for('cf_add_form', entity=cf_entity_for_key) }}" style="font-size:15px;padding:9px 20px;background:#7C3AED">➕ عمود</a>{% endif %}
