@@ -11,8 +11,14 @@ class ConnectionDialog(QDialog):
         super().__init__(parent); self.setWindowTitle("الاتصال بقاعدة البيانات"); self.setMinimumWidth(580)
         cfg = dbconfig.load(); v = QVBoxLayout(self)
         v.addWidget(theme.title("الاتصال بقاعدة البيانات"))
+        role = dbconfig.install_role()
         if first_run:
             v.addWidget(theme.hint("أول تشغيل: اختار البرنامج يحفظ بياناته فين. تقدر تغيّر ده بعدين من الإعدادات."))
+            if role == "server":
+                v.addWidget(theme.hint("🖥️ الجهاز ده اتسطّب كـ«سيرفر رئيسي (أدمن)» — المفروض يبقى عليه SQL Server، "
+                                       "وهو ده اللي باقي الأجهزة هتتوصّل بيه. اكتب اسم السيرفر المحلي (مثلاً .\\SQLEXPRESS)."))
+            elif role == "client":
+                v.addWidget(theme.hint("💻 الجهاز ده اتسطّب كـ«جهاز عميل (يوزر)» — اكتب اسم أو IP السيرفر الرئيسي اللي عليه قاعدة البيانات."))
         self.r_local = QRadioButton("قاعدة محلية على الجهاز ده (للتجربة أو لو جهاز واحد بس)")
         self.r_sql = QRadioButton("SQL Server (جهاز واحد أو أكتر، أو سيرفر الشركة)")
         v.addWidget(self.r_local); v.addWidget(self.r_sql)
@@ -43,7 +49,12 @@ class ConnectionDialog(QDialog):
         h.addStretch(); h.addWidget(theme.btn("حفظ", "primary", self.do_save)); h.addWidget(theme.btn("إلغاء", "", self.reject))
         v.addLayout(h)
 
-        (self.r_sql if cfg.get("backend") == "mssql" else self.r_local).setChecked(True)
+        if first_run and role in ("server", "client") and not cfg.get("backend"):
+            self.r_sql.setChecked(True)                       # السيرفر والعميل الاتنين على SQL Server
+            if role == "server" and not self.server.text().strip():
+                self.server.setText(r".\SQLEXPRESS")           # اقتراح افتراضي للسيرفر المحلي
+        else:
+            (self.r_sql if cfg.get("backend") == "mssql" else self.r_local).setChecked(True)
         self.r_sql.toggled.connect(self.sync); self.auth.currentIndexChanged.connect(self.sync); self.sync()
 
     def sync(self, *_):

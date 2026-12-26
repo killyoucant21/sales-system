@@ -55,3 +55,33 @@ Name: "{userstartup}\وسيط التوقيع"; Filename: "{app}\VeneziaSales.exe
 Name: "{group}\دليل التركيب لقسم IT"; Filename: "{app}\IT_Setup_Guide.pdf"
 [Run]
 Filename: "{app}\VeneziaSales.exe"; Description: "تشغيل البرنامج الآن"; Flags: nowait postinstall skipifsilent
+
+[Code]
+{ ===== خطوة اختيار نوع الجهاز: سيرفر رئيسي (أدمن) أو عميل (يوزر) ===== }
+var
+  RolePage: TInputOptionWizardPage;
+
+procedure InitializeWizard;
+begin
+  RolePage := CreateInputOptionPage(wpSelectTasks,
+    'نوع الجهاز', 'هل الجهاز ده السيرفر الرئيسي ولا جهاز عميل؟',
+    'اختار دور الجهاز في الشبكة (تقدر تغيّره من إعدادات البرنامج بعدين):',
+    True, False);
+  RolePage.Add('جهاز رئيسي / سيرفر (أدمن) — عليه قاعدة البيانات SQL Server، وبيعمل أول أدمن');
+  RolePage.Add('جهاز عميل (يوزر) — بيتوصّل بالسيرفر الرئيسي');
+  RolePage.SelectedValueIndex := 1;
+end;
+
+function GetRole(): String;
+begin
+  if RolePage.SelectedValueIndex = 0 then
+    Result := 'server'
+  else
+    Result := 'client';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\install_role.txt'), GetRole(), False);
+end;

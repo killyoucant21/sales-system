@@ -29,6 +29,21 @@ def path():
     return os.path.join(_dir(), "connection.json")
 
 
+def install_role() -> str:
+    """دور الجهاز اللي اتحدد وقت التسطيب: 'server' (سيرفر رئيسي/أدمن) أو 'client' (عميل) أو '' لو مش محدّد.
+    بيتقرا من ملف install_role.txt اللي المثبّت بيكتبه جنب البرنامج."""
+    import sys
+    base = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.dirname(__file__))
+    for p in (os.path.join(base, "install_role.txt"), os.path.join(_dir(), "install_role.txt")):
+        try:
+            with open(p, encoding="utf-8") as f:
+                v = f.read().strip().lower()
+                if v in ("server", "client"): return v
+        except OSError:
+            pass
+    return ""
+
+
 def exists() -> bool:
     return os.path.exists(path())
 
