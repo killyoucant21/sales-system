@@ -501,6 +501,42 @@ class CashMove(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 
 
+class SparePart(Base):
+    """صنف قطع غيار (مخزون منفصل عن السيراميك) — مطابق لموديول SP في البرنامج القديم."""
+    __tablename__ = "spare_parts"
+    extra: Mapped[str] = mapped_column(UnicodeText, default="")
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), default="", index=True)
+    name: Mapped[str] = mapped_column(String(200), default="", index=True)
+    unit: Mapped[str] = mapped_column(String(20), default="قطعة")          # الوحدة: قطعة/متر/كيلو...
+    category: Mapped[str] = mapped_column(String(60), default="")           # تصنيف
+    location: Mapped[str] = mapped_column(String(60), default="")          # مكان التخزين
+    min_stock: Mapped[float] = mapped_column(Float, default=0)             # حد الطلب
+    cost: Mapped[float] = mapped_column(Float, default=0)                  # تكلفة الوحدة
+    opening: Mapped[float] = mapped_column(Float, default=0)               # رصيد افتتاحي
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class SparePartMove(Base):
+    """حركة قطع غيار: وارد (+) / منصرف (−). الرصيد = الافتتاحي + مجموع الحركات."""
+    __tablename__ = "spare_part_moves"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), default="", index=True)
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("spare_parts.id"), index=True)
+    direction: Mapped[str] = mapped_column(String(10), default="وارد")     # وارد / منصرف
+    qty: Mapped[float] = mapped_column(Float, default=0)                   # دايمًا موجب (الاتجاه بيحدد +/−)
+    cost: Mapped[float] = mapped_column(Float, default=0)                  # تكلفة الوحدة وقت الحركة (للوارد)
+    supplier: Mapped[str] = mapped_column(String(160), default="")        # مورد (للوارد)
+    recipient: Mapped[str] = mapped_column(String(160), default="")       # الجهة/العامل المستلم (للمنصرف)
+    ref: Mapped[str] = mapped_column(String(60), default="")
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
 class RoutingLine(Base):
     """سطر توجيه حسابي لمستند مالي (صرف / وارد خزنة / صادر خزنة) — مطابق لموديول FI في البرنامج القديم.
     كل سطر: حساب رئيسي + حساب فرعي/مركز تكلفة + المبلغ + خصم/استقطاع + الصافي. مجموع الصافي = إجمالي المستند."""

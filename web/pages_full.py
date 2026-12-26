@@ -296,6 +296,23 @@ def cash_out(a):
     return page("صادر الصندوق — المصروفات", "المصروفات النقدية الصادرة.", fin.expenses_list(), "#CA8A04", cf_entity="expense")
 
 
+def spare_parts(a):
+    """مخزون قطع الغيار — دليل بالأرصدة (الفورم بيتضاف في app.py)."""
+    from sales import spare_parts as sp
+    q = (a.get("q") or "").strip()
+    rows_src = sp.parts_list(q)
+    headers = ["الكود", "الاسم", "الوحدة", "التصنيف", "المكان", "الرصيد", "حد الطلب", "التكلفة"]
+    rows = [_tbl([r["code"], r["name"], r["unit"], r["category"], r["location"], f"{r['balance']:,.2f}",
+                  f"{r['min_stock']:,.2f}", f"{r['cost']:,.2f}"]) for r in rows_src]
+    low = sum(1 for r in rows_src if r["min_stock"] > 0 and r["balance"] < r["min_stock"])
+    val = sum(r["balance"] * r["cost"] for r in rows_src)
+    return dict(heading="مخزون قطع الغيار", hdr_class="#B45309", subtitle="دليل قطع الغيار بالأرصدة + وارد ومنصرف.",
+                kpis=[(f"{len(rows_src):,}", "عدد الأصناف", "#B45309"), (f"{low}", "تحت حد الطلب", "#DC2626"),
+                      (f"{val:,.0f}", "قيمة المخزون بالتكلفة", "#059669")],
+                part_opts=[f"{r['code']} — {r['name']}" for r in rows_src],
+                headers=headers, rows=rows)
+
+
 def warehouse_transfer(a):
     """تحويل بين المخازن — فورم + آخر التحويلات."""
     from sales.models import StockMove, Item as _It, Warehouse as _Wh
@@ -647,7 +664,7 @@ FULL_NAV = [
         ("export_review", "مراجعة التصدير (المالية)"), ("fx_rate", "سعر صرف العملة (الدولار)"),
         ("export_prices", "قائمة أسعار التصدير")]),
     ("المخازن", "📦", "#D97706", [
-        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("warehouse_transfer", "تحويل بين المخازن"), ("warehouse_stocktake", "جرد المخزن"), ("cost_profit", "تكلفة وربحية الأصناف")]),
+        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("warehouse_transfer", "تحويل بين المخازن"), ("warehouse_stocktake", "جرد المخزن"), ("spare_parts", "مخزون قطع الغيار"), ("cost_profit", "تكلفة وربحية الأصناف")]),
     ("الإدارة المالية والحسابات", "🏦", "#CA8A04", [
         ("fin_cash_in", "وارد الصندوق"), ("fin_cash_out", "صادر الصندوق"), ("fin_cashbox", "يومية حركة الخزينة"),
         ("fin_checks", "وارد الشيكات (أوراق القبض)"), ("fin_bank", "المقبوضات البنكية"),

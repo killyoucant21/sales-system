@@ -908,6 +908,60 @@ def p_warehouse_transfer(a):
     return ctx
 
 
+def p_spare_parts(a):
+    ctx = PF.spare_parts(a)
+    opts = ctx.pop("part_opts", [])
+    ctx["saved"], ctx["note"] = _flash(a, "تم الحفظ بنجاح.")
+    ctx["form"] = dict(title="➕ صنف قطع غيار جديد", action=url_for("spare_part_add"), submit="حفظ الصنف",
+                       fields=[dict(name="code", label="الكود", w=120), dict(name="name", label="الاسم", required=True, w=200),
+                               dict(name="unit", label="الوحدة", type="select", options=["قطعة", "متر", "كيلو", "لتر", "علبة", "طقم"]),
+                               dict(name="category", label="التصنيف", w=120), dict(name="cost", label="التكلفة", type="number", w=100),
+                               dict(name="min_stock", label="حد الطلب", type="number", w=100), dict(name="opening", label="رصيد افتتاحي", type="number", w=110)])
+    ctx["form2"] = dict(title="↕ حركة (وارد / منصرف)", action=url_for("spare_part_move"), submit="تسجيل الحركة", btn="green",
+                        fields=[dict(name="part", label="الصنف", type="select", options=[""] + opts, required=True),
+                                dict(name="direction", label="النوع", type="select", options=["وارد", "منصرف"]),
+                                dict(name="qty", label="الكمية", type="number", required=True, w=100),
+                                dict(name="party", label="المورد/المستلم", w=160), dict(name="reason", label="السبب", w=180)])
+    return ctx
+
+
+@app.route("/p/spare_parts/add", methods=["POST"])
+def spare_part_add():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import spare_parts as sp
+    try:
+        sp.add_part(request.form.get("code", ""), request.form.get("name", ""), request.form.get("unit", "قطعة"),
+                    request.form.get("category", ""), "", float(request.form.get("min_stock") or 0),
+                    float(request.form.get("cost") or 0), float(request.form.get("opening") or 0))
+    except Exception as e:
+        return redirect(url_for("page", key="spare_parts", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="spare_parts", saved="ok"))
+
+
+@app.route("/p/spare_parts/move", methods=["POST"])
+def spare_part_move():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import spare_parts as sp
+    code = (request.form.get("part", "") or "").split(" — ")[0].strip()
+    try:
+        parts = {p["code"]: p["id"] for p in sp.parts_list()}
+        pid = parts.get(code)
+        if not pid:
+            return redirect(url_for("page", key="spare_parts", saved="err", msg="اختار الصنف"))
+        direction = request.form.get("direction", "وارد")
+        sp.add_move(pid, direction, float(request.form.get("qty") or 0),
+                    supplier=request.form.get("party", "") if direction == "وارد" else "",
+                    recipient=request.form.get("party", "") if direction == "منصرف" else "",
+                    reason=request.form.get("reason", ""), user_name=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="spare_parts", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="spare_parts", saved="ok"))
+
+
 def p_warehouse_stocktake(a):
     whs = sv.warehouses()
     wid = a.get("wh")
@@ -1715,6 +1769,7 @@ PAGES["chat"] = p_chat
 PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["warehouse_transfer"] = p_warehouse_transfer
 PAGES["warehouse_stocktake"] = p_warehouse_stocktake
+PAGES["spare_parts"] = p_spare_parts
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement
 PAGES["security_exit"] = p_security_exit
