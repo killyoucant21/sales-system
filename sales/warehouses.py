@@ -40,9 +40,9 @@ def summary(wid, low_level=10):
         low = sum(1 for r in rows if 0 < (r[2] or r[1] or 0) <= low_level)
         out = sum(1 for r in rows if abs(r[1] or 0) < 0.001 and abs(r[2] or 0) < 0.001)
         tin = s.execute(select(func.coalesce(func.sum(StockMove.boxes), 0)).where(
-            StockMove.warehouse_id == wid, StockMove.date == today, StockMove.qty > 0)).scalar()
+            StockMove.warehouse_id == wid, StockMove.date == today, or_(StockMove.qty > 0, StockMove.boxes > 0))).scalar()
         tout = s.execute(select(func.coalesce(func.sum(StockMove.boxes), 0)).where(
-            StockMove.warehouse_id == wid, StockMove.date == today, StockMove.qty < 0)).scalar()
+            StockMove.warehouse_id == wid, StockMove.date == today, or_(StockMove.qty < 0, StockMove.boxes < 0))).scalar()
     return dict(n_items=n_items, total_qty=total_qty, total_boxes=total_boxes, low=low, out=out,
                 today_in=_r2(tin), today_out=_r2(abs(tout or 0)))
 
@@ -53,20 +53,24 @@ def moves(wid, direction=None, d1=None, d2=None, q="", limit=1000):
     with db.session() as s:
         sel = (select(StockMove.id, StockMove.date, StockMove.kind, StockMove.qty, StockMove.boxes,
                       StockMove.notes, StockMove.created_by, StockMove.created_at,
-                      Item.code, Item.name, Item.size)
+                      Item.code, Item.name, Item.size, StockMove.supplier, StockMove.ref_no, StockMove.unit_cost)
                .join(Item, StockMove.item_id == Item.id)
                .where(StockMove.warehouse_id == wid)
                .order_by(StockMove.date.desc(), StockMove.id.desc()).limit(limit))
-        if direction == "in": sel = sel.where(StockMove.qty > 0)
-        elif direction == "out": sel = sel.where(StockMove.qty < 0)
+        if direction == "in": sel = sel.where(or_(StockMove.qty > 0, StockMove.boxes > 0))
+        elif direction == "out": sel = sel.where(or_(StockMove.qty < 0, StockMove.boxes < 0))
         if d1: sel = sel.where(StockMove.date >= d1)
         if d2: sel = sel.where(StockMove.date <= d2)
-        if q: sel = sel.where(or_(Item.code.contains(q), Item.name.contains(q), StockMove.notes.contains(q), StockMove.kind.contains(q)))
+        if q: sel = sel.where(or_(Item.code.contains(q), Item.name.contains(q), StockMove.notes.contains(q),
+                                  StockMove.kind.contains(q), StockMove.supplier.contains(q), StockMove.ref_no.contains(q)))
         out = []
         for r in s.execute(sel):
-            out.append(dict(id=r[0], date=r[1], kind=r[2], qty=_r2(r[3]), boxes=_r2(r[4]), notes=r[5] or "",
+            boxes = _r2(r[4]); cost = _r2(r[13])
+            out.append(dict(id=r[0], date=r[1], kind=r[2], qty=_r2(r[3]), boxes=boxes, notes=r[5] or "",
                             user=r[6] or "", at=r[7], code=r[8], name=r[9], size=r[10] or "",
-                            number=f"{'IN' if (r[3] or 0) >= 0 else 'OUT'}-{r[0]}"))
+                            supplier=r[11] or "", ref_no=r[12] or "", unit_cost=cost,
+                            value=_r2(abs(boxes or r[3] or 0) * cost),
+                            number=(r[12] or f"{'IN' if (r[3] or 0) >= 0 else 'OUT'}-{r[0]}")))
         return out
 
 

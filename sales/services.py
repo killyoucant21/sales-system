@@ -635,13 +635,16 @@ def _post_stock(s, inv, user_name="", reverse=False):
                         kind=kind, invoice_id=inv.id, notes=inv.number, created_by=user_name))
 
 
-def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=None, notes="", user_name=""):
-    """إضافة رصيد يدوي: «رصيد افتتاحي» / «وارد» / «تسوية» (التسوية ممكن تكون بالسالب)"""
+def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=None, notes="", user_name="",
+                   supplier="", ref_no="", unit_cost=0.0):
+    """إضافة رصيد يدوي: «رصيد افتتاحي» / «وارد» / «تسوية» (التسوية ممكن تكون بالسالب).
+    supplier/ref_no/unit_cost = بيانات إذن المخازن اللي بتتورّد من موردين."""
     if not item_id or not warehouse_id: raise ValueError("اختار الصنف والمخزن")
     if not _f(qty) and not _f(boxes): raise ValueError("اكتب الكمية")
     with db.session() as s:
         s.add(StockMove(date=date or dt.date.today(), item_id=item_id, warehouse_id=warehouse_id, qty=_f(qty), boxes=_f(boxes),
-                        kind=kind, notes=notes, created_by=user_name)); s.commit()
+                        kind=kind, notes=notes, created_by=user_name,
+                        supplier=(supplier or "").strip(), ref_no=(ref_no or "").strip(), unit_cost=_f(unit_cost))); s.commit()
 
 
 def warehouses(active_only=True) -> list[dict]:

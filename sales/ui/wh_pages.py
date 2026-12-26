@@ -48,7 +48,14 @@ class MoveDialog(QDialog):
         f.addRow("المتر المربع م² (اختياري)", self.qty)
         self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
         f.addRow("التاريخ", self.date)
-        self.src = QLineEdit(); self.src.setPlaceholderText("خط الإنتاج / المورد / الجهة" if add else "جهة الصرف / خط الإنتاج / المعدة")
+        # المخازن اللي بتتورّد من موردين: مورد + رقم فاتورة + سعر الوحدة (عند الإضافة)
+        self.supplied = add and wspec["kind"] != "finished"
+        self.supplier = QLineEdit(); self.ref = QLineEdit(); self.cost = QDoubleSpinBox(); self.cost.setMaximum(1e12); self.cost.setDecimals(2)
+        if self.supplied:
+            self.supplier.setPlaceholderText("اسم المورد / الجهة الموردة"); f.addRow("المورد", self.supplier)
+            self.ref.setPlaceholderText("رقم فاتورة التوريد / إذن الإضافة"); f.addRow("رقم الفاتورة", self.ref)
+            f.addRow("سعر الوحدة (لحساب القيمة)", self.cost)
+        self.src = QLineEdit(); self.src.setPlaceholderText("خط الإنتاج / الجهة" if add else "جهة الصرف / خط الإنتاج / المعدة")
         f.addRow("الجهة", self.src)
         self.notes = QLineEdit(); self.notes.setPlaceholderText("بيان / ملاحظات"); f.addRow("البيان", self.notes)
         v.addLayout(f)
@@ -74,7 +81,10 @@ class MoveDialog(QDialog):
         if self.src.text().strip(): note = (self.src.text().strip() + (" — " + note if note else ""))
         try:
             sv.add_stock_move(self.item["id"], self.w["id"], sign * qty, sign * boxes, kind=kind,
-                              date=self.date.date().toPython(), notes=note, user_name=self.user.username)
+                              date=self.date.date().toPython(), notes=note, user_name=self.user.username,
+                              supplier=self.supplier.text() if self.supplied else "",
+                              ref_no=self.ref.text() if self.supplied else "",
+                              unit_cost=self.cost.value() if self.supplied else 0.0)
             self.accept()
         except Exception as e:
             self.err.setText(str(e))
@@ -97,8 +107,18 @@ class _MovesTab(QWidget):
         self.dr.d1.dateChanged.connect(self.reload); self.dr.d2.dateChanged.connect(self.reload)
         bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, title)))
         v.addLayout(bar)
-        cols = ["المستند", "التاريخ", "نوع الحركة", "كود الصنف", "بيان الصنف", wspec["unit"], "م²", "البيان", "المستخدم"]
-        self.t = cw.table(cols, (90, 95, 120, 90, 240, 90, 90, 200, 110), multi=False); v.addWidget(self.t, 1)
+        self.supplied = (direction == "in" and wspec["kind"] != "finished")
+        if self.supplied:
+            cols = ["رقم الفاتورة", "التاريخ", "المورد", "كود الصنف", "بيان الصنف", wspec["unit"], "سعر الوحدة", "القيمة", "المستخدم"]
+            widths = (110, 95, 180, 90, 230, 90, 90, 110, 100)
+            self._cols = [("ref_no", "b"), ("date", "d"), ("supplier", "r"), ("code", "b"), ("name", "r"),
+                          ("boxes", "m"), ("unit_cost", "m"), ("value", "m"), ("user", "s")]
+        else:
+            cols = ["المستند", "التاريخ", "نوع الحركة", "كود الصنف", "بيان الصنف", wspec["unit"], "م²", "البيان", "المستخدم"]
+            widths = (90, 95, 120, 90, 240, 90, 90, 200, 110)
+            self._cols = [("number", "b"), ("date", "d"), ("kind", ""), ("code", "b"), ("name", "r"),
+                          ("boxes", "m"), ("qty", "m"), ("notes", "r"), ("user", "s")]
+        self.t = cw.table(cols, widths, multi=False); v.addWidget(self.t, 1)
         self.reload()
 
     def new(self):
@@ -107,12 +127,16 @@ class _MovesTab(QWidget):
     def reload(self, *_):
         d1 = self.dr.d1.date().toPython(); d2 = self.dr.d2.date().toPython()
         rows = wh.moves(self.w["id"], direction=self.direction, d1=d1, d2=d2, q=self.q.text().strip())
-        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("kind", ""), ("code", "b"),
-                               ("name", "r"), ("boxes", "m"), ("qty", "m"), ("notes", "r"), ("user", "s")])
+        cw.fill(self.t, rows, self._cols)
         tin = sum(r["boxes"] for r in rows if r["boxes"] > 0); tout = sum(-r["boxes"] for r in rows if r["boxes"] < 0)
-        self.k.set([("عدد الإذون", len(rows), theme.PRIMARY),
-                    (f"إجمالي الوارد ({self.w['unit']})", float(tin), GREEN),
-                    (f"إجمالي المنصرف ({self.w['unit']})", float(tout), RED)])
+        if self.supplied:
+            self.k.set([("عدد الإذون", len(rows), theme.PRIMARY),
+                        (f"إجمالي الوارد ({self.w['unit']})", float(tin), GREEN),
+                        ("إجمالي القيمة", float(sum(r.get("value", 0) for r in rows)), BLUE)])
+        else:
+            self.k.set([("عدد الإذون", len(rows), theme.PRIMARY),
+                        (f"إجمالي الوارد ({self.w['unit']})", float(tin), GREEN),
+                        (f"إجمالي المنصرف ({self.w['unit']})", float(tout), RED)])
 
 
 # ───────────────────────────────── تبويب أرصدة وجرد المخزن

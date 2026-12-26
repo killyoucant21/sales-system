@@ -168,6 +168,10 @@ class StockMove(Base):
     kind: Mapped[str] = mapped_column(String(20), default="")             # رصيد افتتاحي / وارد / تسوية / مبيعات / مرتجع / إلغاء
     invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"), nullable=True, index=True)
     notes: Mapped[str] = mapped_column(String(300), default="")
+    # بيانات إذن المخازن (للمخازن اللي بتتورّد من موردين: قطع غيار/كرتون/تعبئة/خام/زيوت)
+    supplier: Mapped[str] = mapped_column(String(160), default="")        # المورد / الجهة
+    ref_no: Mapped[str] = mapped_column(String(60), default="")           # رقم الفاتورة / إذن التوريد
+    unit_cost: Mapped[float] = mapped_column(Float, default=0)            # سعر الوحدة (لحساب القيمة)
     created_by: Mapped[str] = mapped_column(String(60), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 
