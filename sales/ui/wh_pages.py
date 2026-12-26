@@ -285,6 +285,28 @@ class _DashboardTab(QWidget):
                          ("دعاية (كرتونة)", float(d["promo"][0]), AMBER), ("إجمالي المنصرف (كرتونة)", float(d["total"][0]), theme.PRIMARY)])
 
 
+# ───────────────────────────────── تبويب تقرير الأقسام (الكميات والقيمة)
+class _GroupReportTab(QWidget):
+    def __init__(self, user, wspec):
+        super().__init__(); self.user = user; self.w = wspec
+        v = QVBoxLayout(self)
+        v.addWidget(cw.banner("تقرير الأقسام — " + wspec["name"], "أرصدة الأصناف مجمّعة حسب المجموعة/الفئة مع القيمة التقديرية",
+                              [theme.btn("🔄 عرض", "primary", self.reload),
+                               theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "تقرير أقسام " + self.w["name"]))], TEAL))
+        self.k = cw.Kpis(3); v.addWidget(self.k)
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث باسم المجموعة"); self.q.textChanged.connect(self.reload); v.addWidget(self.q)
+        self.t = cw.table(["المجموعة / الفئة", "عدد الأصناف", f"إجمالي الرصيد ({wspec['unit']})", "إجمالي م²", "القيمة التقديرية"],
+                          (300, 120, 160, 120, 160), multi=False); v.addWidget(self.t, 1)
+        self.reload()
+
+    def reload(self, *_):
+        rows = wh.group_report(self.w["id"], q=self.q.text().strip())
+        cw.fill(self.t, rows, [("group", "b"), ("items", ""), ("total_boxes", "m"), ("total_qty", "m"), ("value", "m")])
+        self.k.set([("عدد الأقسام", len(rows), BLUE),
+                    (f"إجمالي الرصيد ({self.w['unit']})", float(sum(r['total_boxes'] for r in rows)), GREEN),
+                    ("إجمالي القيمة التقديرية", float(sum(r['value'] for r in rows)), theme.PRIMARY)])
+
+
 # ───────────────────────────────── الهب الموحّد لأي مخزن
 class WarehouseHub(QWidget):
     KIND = "finished"
@@ -302,6 +324,7 @@ class WarehouseHub(QWidget):
         self.tabs.addTab(_BinCardTab(user, self.w), "كارتة الصنف (Bin Card)")
         self.tabs.addTab(_BalancesTab(user, self.w), "أرصدة وجرد المخزن")
         self.tabs.addTab(_MovesTab(user, self.w, None, "سجل الرقابة والتدقيق", "كل حركات الوارد والمنصرف بالتفصيل", AMBER, can_add=False), "سجل الرقابة والتدقيق")
+        self.tabs.addTab(_GroupReportTab(user, self.w), "تقرير الأقسام")
         self.extra_tabs()
 
     def extra_tabs(self):

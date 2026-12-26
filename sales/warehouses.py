@@ -214,3 +214,27 @@ def contractor_list(q=""):
         if q: sel = sel.where(or_(Contractor.name.contains(q), Contractor.national_id.contains(q), Contractor.party.contains(q)))
         return [dict(id=c.id, name=c.name, national_id=c.national_id, phone=c.phone, job=c.job, party=c.party,
                      state="نشط" if c.active else "موقوف") for c in s.scalars(sel)]
+
+
+def group_report(wid, q=""):
+    """تقرير الأقسام: يجمّع أصناف المخزن حسب المجموعة/الفئة مع عدد الأصناف وإجمالي الرصيد والقيمة التقديرية."""
+    with db.session() as s:
+        # آخر سعر وحدة لكل صنف (من حركات الوارد)
+        rows = s.execute(select(Item.id, Item.kind, func.sum(StockMove.qty), func.sum(StockMove.boxes))
+                         .join(Item, StockMove.item_id == Item.id)
+                         .where(StockMove.warehouse_id == wid)
+                         .group_by(Item.id, Item.kind)).all()
+        costs = dict(s.execute(select(StockMove.item_id, func.max(StockMove.unit_cost))
+                               .where(StockMove.warehouse_id == wid, StockMove.unit_cost > 0)
+                               .group_by(StockMove.item_id)).all())
+        groups = {}
+        for iid, grp, qty, boxes in rows:
+            g = (grp or "— بدون مجموعة —")
+            d = groups.setdefault(g, dict(group=g, items=0, total_qty=0.0, total_boxes=0.0, value=0.0))
+            d["items"] += 1; d["total_qty"] += (qty or 0); d["total_boxes"] += (boxes or 0)
+            d["value"] += abs(boxes or qty or 0) * float(costs.get(iid, 0) or 0)
+    out = [dict(group=d["group"], items=d["items"], total_qty=_r2(d["total_qty"]),
+                total_boxes=_r2(d["total_boxes"]), value=_r2(d["value"]))
+           for d in groups.values() if not q or q in d["group"]]
+    out.sort(key=lambda r: -r["value"])
+    return out
