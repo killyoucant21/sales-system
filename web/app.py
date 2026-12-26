@@ -1301,18 +1301,6 @@ def fin_cashin_new():
     return redirect(url_for("page", key="fin_cash_in", saved="ok"))
 
 
-def p_fin_credit_cash(a):
-    ctx = PF.credit_cash(a)
-    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل التحصيل وحفظه.")
-    ctx["form"] = dict(title="➕ تحصيل جديد من عميل", action=url_for("collect_new"), submit="حفظ التحصيل",
-                       fields=[dict(name="customer", label="كود العميل أو اسمه", required=True, w=160),
-                               dict(name="amount", label="المبلغ", type="number", required=True, w=130),
-                               dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
-                               dict(name="ref", label="رقم الشيك/المرجع", w=140), dict(name="bank", label="البنك", w=130)])
-    ctx["form"]["hint"] = "التحصيل بيقلّل مديونية العميل، والنقدي بيدخل الخزنة. الإيصال الاحترافي بيتطبع من كشف حساب العميل."
-    return ctx
-
-
 def p_fin_statement(a):
     ctx = PF.customer_statement(a)
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل التحصيل من العميل وحفظه.")
@@ -1815,7 +1803,6 @@ PAGES["spare_parts"] = p_spare_parts
 PAGES["bank_deposits"] = p_bank_deposits
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement
-PAGES["fin_credit_cash"] = p_fin_credit_cash
 PAGES["security_exit"] = p_security_exit
 PAGES["sup_register"] = p_sup_register
 PAGES["sup_accounts"] = p_sup_accounts

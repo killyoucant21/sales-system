@@ -526,7 +526,7 @@ class NewCollectionDialog(QDialog):
 
 
 class CashInPage(_MoneyView):
-    TITLE = "وارد الصندوق"; SUB = "المقبوضات النقدي: تحصيل العملاء النقدي + إضافات الكاش"; COLOR = GREEN; IMPORTER = "import_collections"; CAN_ADD = True
+    TITLE = "وارد الصندوق"; SUB = "المقبوضات النقدي: تحصيل العملاء النقدي + إضافات الكاش"; COLOR = GREEN; IMPORTER = "import_collections"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("البيان", "party", 320, "r"),
             ("النوع", "source", 120, ""), ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
@@ -547,7 +547,7 @@ class BankReceiptsPage(_MoneyView):
 
 
 class CreditCashPage(_MoneyView):
-    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"; IMPORTER = "import_collections"; CAN_ADD = True
+    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"; IMPORTER = "import_collections"
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).credit_cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 340, "r"),
             ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
