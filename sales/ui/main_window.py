@@ -19,7 +19,8 @@ from .manager_page import ManagerPage
 from .chat_page import ChatPage
 from .profile_page import ProfilePage
 from .purchases_pages import (SuppliersRegisterPage, SuppliersAccountsPage, RawPurchasesPage, SparePurchasesPage,
-                              OilPurchasesPage, PackPurchasesPage, MonthlyPurchasesPage, Form41Page)
+                              OilPurchasesPage, PackPurchasesPage, MaintenancePurchasesPage, WritingPurchasesPage,
+                              MonthlyPurchasesPage, Form41Page)
 from .admin_pages import WarehousesPage, UsersPage, SettingsPage, AuditPage, CustomFieldsPage
 from .hr_pages import (EmployeeDirectoryPage, CardRegistrationPage, AttendanceKioskPage, EmployeeEffectsPage,
                        EffectsRegisterPage, EffectsStatsPage, EffectsInquiryPage, DelaysPage, CheckoutPage,
@@ -312,6 +313,7 @@ NAV = [
                                        ("سجل الموردين الموحّد", "users2"), ("دليل وحسابات الموردين", "report"),
                                        ("مشتريات المواد الخام", "box"), ("مشتريات قطع الغيار", "settings"),
                                        ("مشتريات الزيوت والمحروقات", "truck"), ("مشتريات التعبئة والتغليف", "box"),
+                                       ("مشتريات الصيانة والإصلاح", "settings"), ("مشتريات الكتابة والطباعة", "box"),
                                        ("اليومية الشهرية للمشتريات", "report"), ("إقرار الخصم (نموذج 41)", "tax")])]),
     ("الشؤون الإدارية", [("دليل شؤون الموظفين", "users2"), ("لوحة التنبيهات", "report"), ("تحليل التسكين (داش بورد)", "report"), ("تسجيل كروت الموظفين", "barcode"), ("محطة الحضور (الكارت)", "tag"),
                         ("من بالداخل الآن", "users2"), ("مراسلات الموظفين (QR)", "send"), ("التقرير الشامل", "report"),
@@ -404,6 +406,7 @@ class MainWindow(QMainWindow):
                    "سجل الموردين الموحّد": c("reports", "settings"), "دليل وحسابات الموردين": c("reports", "settings"),
                    "مشتريات المواد الخام": c("reports", "settings"), "مشتريات قطع الغيار": c("reports", "settings"),
                    "مشتريات الزيوت والمحروقات": c("reports", "settings"), "مشتريات التعبئة والتغليف": c("reports", "settings"),
+                   "مشتريات الصيانة والإصلاح": c("reports", "settings"), "مشتريات الكتابة والطباعة": c("reports", "settings"),
                    "اليومية الشهرية للمشتريات": c("reports", "settings"), "إقرار الخصم (نموذج 41)": c("reports", "settings"),
                    "تصاريح مبيعات نقدي": c("cash_sales"), "إنشاء تصريح نقدي": c("cash_sales"),
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
@@ -436,6 +439,7 @@ class MainWindow(QMainWindow):
                    "سجل الموردين الموحّد": SuppliersRegisterPage, "دليل وحسابات الموردين": SuppliersAccountsPage,
                    "مشتريات المواد الخام": RawPurchasesPage, "مشتريات قطع الغيار": SparePurchasesPage,
                    "مشتريات الزيوت والمحروقات": OilPurchasesPage, "مشتريات التعبئة والتغليف": PackPurchasesPage,
+                   "مشتريات الصيانة والإصلاح": MaintenancePurchasesPage, "مشتريات الكتابة والطباعة": WritingPurchasesPage,
                    "اليومية الشهرية للمشتريات": MonthlyPurchasesPage, "إقرار الخصم (نموذج 41)": Form41Page,
                    "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
@@ -687,7 +691,7 @@ class MainWindow(QMainWindow):
         "دليل أصناف التصدير": "item_export",
         "سجل الموردين الموحّد": "supplier", "دليل وحسابات الموردين": "supplier",
         "مشتريات المواد الخام": "purchase", "مشتريات قطع الغيار": "purchase", "مشتريات الزيوت والمحروقات": "purchase",
-        "مشتريات التعبئة والتغليف": "purchase", "اليومية الشهرية للمشتريات": "purchase",
+        "مشتريات التعبئة والتغليف": "purchase", "مشتريات الصيانة والإصلاح": "purchase", "مشتريات الكتابة والطباعة": "purchase", "اليومية الشهرية للمشتريات": "purchase",
         "صادر الصندوق": "expense", "وارد الصندوق": "cashmove", "يومية حركة الخزينة": "cashmove",
         "وارد الشيكات (أوراق القبض)": "payment", "المقبوضات البنكية": "payment", "كشف حساب العملاء": "payment",
         "وارد الصندوق - عملاء آجل": "payment",

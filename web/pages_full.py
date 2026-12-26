@@ -413,6 +413,14 @@ def purch_pack(a):
     return _purchases("مشتريات التعبئة والتغليف", "pack")
 
 
+def purch_maintenance(a):
+    return _purchases("مشتريات الصيانة والإصلاح", "maintenance")
+
+
+def purch_writing(a):
+    return _purchases("مشتريات الكتابة والطباعة", "writing")
+
+
 def purch_monthly(a):
     return page("اليومية الشهرية للمشتريات", "إجمالي المشتريات شهرياً.",
                 sup.purchases_list() if hasattr(sup, "purchases_list") else [], "#CA8A04")
@@ -674,6 +682,7 @@ FULL_NAV = [
             ("sup_register", "سجل الموردين الموحّد"), ("sup_accounts", "دليل وحسابات الموردين"),
             ("purch_raw", "مشتريات المواد الخام"), ("purch_spare", "مشتريات قطع الغيار"),
             ("purch_oil", "مشتريات الزيوت والمحروقات"), ("purch_pack", "مشتريات التعبئة والتغليف"),
+            ("purch_maintenance", "مشتريات الصيانة والإصلاح"), ("purch_writing", "مشتريات الكتابة والطباعة"),
             ("purch_monthly", "اليومية الشهرية للمشتريات"), ("form41", "إقرار الخصم (نموذج 41)")]),
         ("manager", "لوحة المدير")]),
     ("الشؤون الإدارية", "👥", "#0E7490", [

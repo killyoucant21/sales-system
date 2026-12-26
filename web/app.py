@@ -1469,7 +1469,7 @@ def _suppliers_dl():
 
 
 _PURCH_KIND = {"purch_raw": "خام", "purch_spare": "قطع غيار", "purch_oil": "زيوت ومحروقات",
-               "purch_pack": "تعبئة وتغليف"}
+               "purch_pack": "تعبئة وتغليف", "purch_maintenance": "صيانة وإصلاح", "purch_writing": "كتابة وطباعة"}
 
 
 def _mk_purch_page(list_key, kind):

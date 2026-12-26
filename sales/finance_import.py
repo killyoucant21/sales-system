@@ -105,6 +105,8 @@ def import_purchases_raw(path, apply=True): return _import_purchases(path, apply
 def import_purchases_spare(path, apply=True): return _import_purchases(path, apply, "قطع غيار")
 def import_purchases_oil(path, apply=True): return _import_purchases(path, apply, "زيوت")
 def import_purchases_pack(path, apply=True): return _import_purchases(path, apply, "تعبئة")
+def import_purchases_maintenance(path, apply=True): return _import_purchases(path, apply, "صيانة")
+def import_purchases_writing(path, apply=True): return _import_purchases(path, apply, "كتابة وطباعة")
 
 
 # ===================================================================== المصروفات (صادر الصندوق)

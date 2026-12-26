@@ -10,7 +10,8 @@ from ..tafqeet import tafqeet
 from . import theme, cycle_widgets as cw, table_tools as tt
 
 COLOR = "#1E3A8A"
-KINDS = {"خام": "المواد الخام", "قطع غيار": "قطع الغيار", "زيوت": "الزيوت والمحروقات", "تعبئة": "التعبئة والتغليف"}
+KINDS = {"خام": "المواد الخام", "قطع غيار": "قطع الغيار", "زيوت": "الزيوت والمحروقات", "تعبئة": "التعبئة والتغليف",
+         "صيانة": "الصيانة والإصلاح", "كتابة وطباعة": "الكتابة والطباعة"}
 
 
 def _tafqeet_row(lbl):
@@ -265,7 +266,8 @@ class PurchaseJournalPage(QWidget):
             sup.cancel_purchase(self.rows[r]["id"], reason, self.user.username); self.reload()
 
     _IMPORTERS = {"خام": "import_purchases_raw", "قطع غيار": "import_purchases_spare",
-                  "زيوت": "import_purchases_oil", "تعبئة": "import_purchases_pack"}
+                  "زيوت": "import_purchases_oil", "تعبئة": "import_purchases_pack",
+                  "صيانة": "import_purchases_maintenance", "كتابة وطباعة": "import_purchases_writing"}
 
     def imp(self):
         from . import import_dialog as imp
@@ -291,6 +293,8 @@ class RawPurchasesPage(PurchaseJournalPage): KIND = "خام"
 class SparePurchasesPage(PurchaseJournalPage): KIND = "قطع غيار"
 class OilPurchasesPage(PurchaseJournalPage): KIND = "زيوت"
 class PackPurchasesPage(PurchaseJournalPage): KIND = "تعبئة"
+class MaintenancePurchasesPage(PurchaseJournalPage): KIND = "صيانة"
+class WritingPurchasesPage(PurchaseJournalPage): KIND = "كتابة وطباعة"
 
 
 # ============================================================ اليومية الشهرية
