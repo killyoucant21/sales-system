@@ -507,7 +507,7 @@ class InvoicesPage(QWidget):
         self.sum.setText(f"{len(rows)} فاتورة — إجمالي (من غير الملغي): {total:,.2f} ج.م")
         if getattr(self, "b_issue", None):
             from .. import cycle as cy
-            n = cy.delivery_stats()["approved"]; self.b_issue.setText(f"إصدار فواتير إذون التسليم ({n})"); self.b_issue.setEnabled(n > 0)
+            n = cy.delivery_stats()["approved"]; self.b_issue.setText(f"إصدار فواتير إذون التسليم ({n})"); self.b_issue.setEnabled(True)
 
     def issue_from_deliveries(self):
         from .deliveries_page import issue_invoices

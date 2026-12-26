@@ -304,7 +304,7 @@ NAV = [
                           ("إصدار إذن التسليم والفاتورة نقدي", "invoice"), ("مراجعة وفوترة النقدي", "review")]),
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("دليل أصناف التصدير", "box"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
-    ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock"), ("تحويل بين المخازن", "truck"), ("جرد المخزن", "stock"), ("مخزون قطع الغيار", "settings"), ("تكلفة وربحية الأصناف", "report")]),
+    ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock"), ("إدارة المخازن", "box"), ("تحويل بين المخازن", "truck"), ("جرد المخزن", "stock"), ("مخزون قطع الغيار", "settings"), ("تكلفة وربحية الأصناف", "report")]),
     ("الإدارة المالية والحسابات", [("شجرة التوجيه الحسابي", "report"), ("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
                                    ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("كشف حساب العملاء", "report"),
                                    ("حساب مسحوبات العملاء", "users2"), ("وارد الصندوق - عملاء آجل", "coins"),
@@ -408,7 +408,7 @@ class MainWindow(QMainWindow):
                    "مراجعة وفوترة النقدي": c("cash_sales", "delivery_review", "invoice_issue"),
                    "إصدار إذن التسليم والفاتورة": c("permits", "invoice_issue"), "إصدار إذن التسليم والفاتورة نقدي": c("cash_sales", "invoice_issue"), "الوكلاء تصدير (العملاء)": c("export_sales", "customers"), "دليل أصناف التصدير": c("export_sales", "items"),
                    "إذون مخزن التصدير (CPS)": c("export_sales", "warehouse_issue"), "مراجعة وفوترة التصدير": c("export_sales", "invoice_issue"), "مراجعة التصدير (المالية)": c("delivery_review"), "تصاريح مبيعات التصدير": c("export_sales"),
-                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True, "تكلفة وربحية الأصناف": True, "تحويل بين المخازن": c("warehouse_issue"), "جرد المخزن": c("warehouse_issue"), "مخزون قطع الغيار": True,
+                   "إنشاء تصريح تصدير": c("export_sales"), "سعر صرف العملة (الدولار)": c("export_sales", "exchange_rate"), "قائمة أسعار التصدير": c("export_sales", "exchange_rate"), "صرف وتسليم المبيعات": c("warehouse_issue"), "أرصدة المخزون": True, "تكلفة وربحية الأصناف": True, "إدارة المخازن": True, "تحويل بين المخازن": c("warehouse_issue"), "جرد المخزن": c("warehouse_issue"), "مخزون قطع الغيار": True,
                    "اعتماد خروج الشحنات": c("security_gate"), "بيان دخول الموظفين (حضور)": c("security_gate", "hr", "reports", "settings"), "ضبط ماكينة الحضور والانصراف": c("security_gate", "settings"), "بيان منصرف مكتب أمن البوابة": c("security_gate", "reports", "settings"), "سيارات التصدير بالدول (خروج)": c("security_gate", "reports", "settings"),
                    "دليل شؤون الموظفين": c("hr", "reports", "settings"),
                    "تحليل التسكين (داش بورد)": c("hr", "reports", "settings"), "لوحة التنبيهات": c("hr", "reports", "settings"),
@@ -438,7 +438,7 @@ class MainWindow(QMainWindow):
                    "اليومية الشهرية للمشتريات": MonthlyPurchasesPage, "إقرار الخصم (نموذج 41)": Form41Page,
                    "تصاريح مبيعات نقدي": CashPermitsPage, "مراجعة وفوترة النقدي": CashReviewPage,
                    "إصدار إذن التسليم والفاتورة": SalesIssuePage, "إصدار إذن التسليم والفاتورة نقدي": CashSalesIssuePage,
-                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "دليل أصناف التصدير": ExportItemsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage, "تكلفة وربحية الأصناف": ItemCostProfitPage, "تحويل بين المخازن": WarehouseTransferPage, "جرد المخزن": StocktakePage, "مخزون قطع الغيار": SparePartsPage,
+                   "الوكلاء تصدير (العملاء)": ExportAgentsPage, "دليل أصناف التصدير": ExportItemsPage, "تصاريح مبيعات التصدير": ExportPermitsPage, "سعر صرف العملة (الدولار)": ExchangeRatePage, "قائمة أسعار التصدير": ExportPriceListPage, "إذون مخزن التصدير (CPS)": ExportWarehousePage, "مراجعة وفوترة التصدير": ExportInvoicesPage, "مراجعة التصدير (المالية)": ExportReviewPage, "أرصدة المخزون": StockPage, "تكلفة وربحية الأصناف": ItemCostProfitPage, "إدارة المخازن": WarehousesPage, "تحويل بين المخازن": WarehouseTransferPage, "جرد المخزن": StocktakePage, "مخزون قطع الغيار": SparePartsPage,
                    "اعتماد خروج الشحنات": SecurityPage, "بيان دخول الموظفين (حضور)": GateAttendancePage, "ضبط ماكينة الحضور والانصراف": GateMachinePage, "بيان منصرف مكتب أمن البوابة": SecurityDispatchPage, "سيارات التصدير بالدول (خروج)": ExportCarsPage, "الفواتير الإلكترونية": EtaPage, "التقارير": ReportsPage,
                    "لوحة المدير": ManagerPage, "الرسائل والمحادثات": ChatPage, "الملف الشخصي": ProfilePage, "حسابات الضرائب": EtaAccountsPage, "المستخدمين والصلاحيات": UsersPage, "الحقول الإضافية": CustomFieldsPage, "سجل الحركات": AuditPage, "الإعدادات": SettingsPage,
                    "دليل شؤون الموظفين": EmployeeDirectoryPage, "لوحة التنبيهات": AlertsPage, "سجل الإنذارات والجزاءات": WarningsPage, "الشهادات والمستخرجات": CertificatesPage, "كشوف وبطاقات": SheetsBadgesPage, "تحليل التسكين (داش بورد)": TasqeenDashboardPage,
@@ -677,26 +677,41 @@ class MainWindow(QMainWindow):
             if w and hasattr(w, "new"): w.new()
 
     def _focus_search(self):
-        """F2: بيفتح نافذة اختيار كاملة (بحث + تشيك بوكس + Enter) لسجلات الصفحة المفتوحة."""
+        """F2: بيفتح نافذة اختيار كاملة (بحث + تشيك بوكس + Enter) لسجلات الصفحة المفتوحة،
+        وإلا بيوقّف على أول خانة بحث في الصفحة — بيدوّر في كل عناصر الصفحة (مش بس المستوى الأول)."""
+        from PySide6.QtWidgets import QLineEdit, QTableWidget
         w = self.stack.currentWidget()
+        if w is None: return
         # دليل الأصناف (view بموديل)
         if hasattr(w, "model") and hasattr(w, "proxy") and hasattr(w, "table"):
             try:
                 from .items_page import open_items_picker; open_items_picker(w); return
             except Exception: pass
-        # صفحات cw.table
+        # صفحات cw.table — على المستوى الأول أو جوه أي عنصر فرعي
         t = getattr(w, "t", None)
+        if not (t is not None and hasattr(t, "_orig_headers")):
+            t = next((x for x in w.findChildren(QTableWidget) if hasattr(x, "_orig_headers") and x.isVisible()), None)
         if t is not None and hasattr(t, "_orig_headers") and hasattr(t, "rowCount"):
             try:
                 from .cycle_widgets import open_table_picker; open_table_picker(t); return
             except Exception: pass
-        # غير كده: وقّف على خانة البحث
-        for attr in ("q", "item", "search", "lq"):
+        # غير كده: وقّف على خانة بحث معروفة بالاسم
+        for attr in ("q", "item", "search", "lq", "q2", "search_box"):
             s = getattr(w, attr, None)
-            if s is not None and hasattr(s, "setFocus"):
+            if s is not None and hasattr(s, "setFocus") and s.isVisible():
                 s.setFocus()
                 if hasattr(s, "selectAll"): s.selectAll()
                 return
+        # أو دوّر على أول خانة بحث ظاهرة في كل عناصر الصفحة (placeholder فيه «بحث»)
+        for le in w.findChildren(QLineEdit):
+            if not le.isVisible(): continue
+            ph = (le.placeholderText() or "")
+            if "بحث" in ph or "ابحث" in ph or le.isClearButtonEnabled():
+                le.setFocus(); le.selectAll(); return
+        # آخر حاجة: أول QLineEdit ظاهر خالص
+        for le in w.findChildren(QLineEdit):
+            if le.isVisible() and le.isEnabled():
+                le.setFocus(); le.selectAll(); return
 
     def go(self, name, search=None, alias=None):
         if getattr(self, "_navigating", False): return     # منع إعادة الدخول لو دوست بسرعة (كان بيهنّج)

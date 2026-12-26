@@ -423,7 +423,13 @@ class ReviewPage(QWidget):
 def issue_invoices(parent, user, channel="local"):
     """إذون قديمة اتعتمدت قبل الدورة الجديدة ومن غير فاتورة"""
     n = cy.delivery_stats(channel=channel)["approved"]
-    if not n: theme.info(parent, "مفيش إذون قديمة مستنية فاتورة."); return []
+    if not n:
+        theme.info(parent, "مفيش إذون تسليم معتمدة مستنية فاتورة في الطابور.\n\n"
+                           "الزرار ده بيحوّل «إذون التسليم المعتمدة» لفواتير. لو إنت عامل «فاتورة يدوية» "
+                           "(+ فاتورة جديدة) فهي مكتملة لوحدها ومش محتاجة الخطوة دي.\n\n"
+                           "عشان يظهر إذن هنا: اعمل تصريح بيع ← اعتماد ← إذن مخزن/تسليم، "
+                           "وبعدها يتعمد من «مراجعة إذون التسليم».", "طابور الفواتير فاضي")
+        return []
     if not theme.ask(parent, f"إصدار {n} فاتورة نهائية للإذون القديمة المعتمدة؟"): return []
     ids = [r["id"] for r in cy.deliveries_list(None, None, cy.D_APPROVED, channel=channel)]
     nums = cy.issue_invoices(ids, user.username)
