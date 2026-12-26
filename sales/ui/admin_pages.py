@@ -71,49 +71,107 @@ class WarehousesPage(QWidget):
 # ------------------------------------------------------------------ المستخدمين
 class UserDialog(QDialog):
     def __init__(self, parent=None, uid=None):
-        super().__init__(parent); self.uid = uid; self.setWindowTitle("مستخدم"); self.setMinimumWidth(460); self.resize(480, 680); self.setMaximumHeight(760)
-        from PySide6.QtWidgets import QScrollArea
-        _outer = QVBoxLayout(self); _outer.setContentsMargins(0, 0, 0, 0)
-        _sc = QScrollArea(); _sc.setWidgetResizable(True); _sc.setFrameShape(QScrollArea.NoFrame); _outer.addWidget(_sc)
-        _inner = QWidget(); _sc.setWidget(_inner)
-        f = QFormLayout(_inner)
+        super().__init__(parent); self.uid = uid
+        self.setWindowTitle("بيانات المستخدم والصلاحيات"); self.setLayoutDirection(Qt.RightToLeft)
+        self.setMinimumWidth(900); self.resize(1000, 740)
+        from PySide6.QtWidgets import QScrollArea, QGridLayout, QFrame
+        _outer = QVBoxLayout(self); _outer.setContentsMargins(0, 0, 0, 0); _outer.setSpacing(0)
+
+        # ---------- رأس النافذة
+        head = QFrame(); head.setStyleSheet(f"background:{theme.PRIMARY};")
+        hv = QVBoxLayout(head); hv.setContentsMargins(22, 15, 22, 15); hv.setSpacing(3)
+        ht = QLabel("بيانات المستخدم والصلاحيات"); ht.setStyleSheet("color:white;font-size:16pt;font-weight:bold;background:transparent;")
+        hs = QLabel("اختر القسم فتتظبط صلاحياته تلقائيًا، وتقدر تعدّل أي صلاحية تحت."); hs.setStyleSheet("color:#F3D9DF;font-size:10pt;background:transparent;")
+        hv.addWidget(ht); hv.addWidget(hs); _outer.addWidget(head)
+
+        # ---------- منطقة تمرير
+        _sc = QScrollArea(); _sc.setWidgetResizable(True); _sc.setFrameShape(QScrollArea.NoFrame)
+        _sc.setStyleSheet(f"QScrollArea{{background:{theme.BG};border:none;}}"); _outer.addWidget(_sc, 1)
+        _inner = QWidget(); _inner.setStyleSheet(f"background:{theme.BG};"); _sc.setWidget(_inner)
+        body = QVBoxLayout(_inner); body.setContentsMargins(20, 18, 20, 18); body.setSpacing(16)
+
         self.un = QLineEdit(); self.fn = QLineEdit(); self.pw = QLineEdit(); self.pw.setEchoMode(QLineEdit.Password)
-        f.addRow("اسم المستخدم", self.un); f.addRow("الاسم", self.fn)
-        f.addRow("الباسورد" + (" (سيبه فاضي لو مش هتغيره)" if uid else ""), self.pw)
-        self.admin = QCheckBox("مدير (كل الصلاحيات)"); f.addRow("", self.admin)
-        self.active = QCheckBox("نشط"); self.active.setChecked(True); f.addRow("", self.active)
-        # (صلاحية الفواتير الإلكترونية «محلي/تصدير/شامل» القديمة اتشالت — بقت صلاحيات منفصلة تحت في قسم الضرائب)
-        # القسم / الدور الوظيفي — تختاره فيعلّم صلاحيات القسم أوتوماتيك
-        self.role = QComboBox()
+        self.pw.setPlaceholderText("سيبه فاضي لو مش هتغيّره" if uid else "اكتب باسورد")
+        def _lab(t):
+            x = QLabel(t); x.setStyleSheet(f"color:{theme.MUTED};font-weight:bold;background:transparent;"); return x
+
+        # ====== كارت: بيانات المستخدم
+        c1, c1l = theme.card(); c1l.addWidget(theme.h2("بيانات المستخدم"))
+        g1 = QGridLayout(); g1.setHorizontalSpacing(16); g1.setVerticalSpacing(6)
+        g1.addWidget(_lab("اسم المستخدم"), 0, 0); g1.addWidget(self.un, 1, 0)
+        g1.addWidget(_lab("الاسم الكامل"), 0, 1); g1.addWidget(self.fn, 1, 1)
+        g1.addWidget(_lab("الباسورد"), 0, 2); g1.addWidget(self.pw, 1, 2)
+        for i in range(3): g1.setColumnStretch(i, 1)
+        c1l.addLayout(g1)
+        g2 = QGridLayout(); g2.setHorizontalSpacing(16); g2.setVerticalSpacing(6)
+        self.role = QComboBox(); self.role.setMinimumHeight(34)
         for name in ROLE_BUNDLES: self.role.addItem(name)
         self.role.currentTextChanged.connect(self._apply_role)
-        f.addRow("القسم / الدور الوظيفي", self.role)
-        f.addRow("", theme.hint("اختر القسم فيتعلّم صلاحياته تلقائيًا، وتقدر تعدّل أي صلاحية تحت."))
-        # الصلاحيات مرتّبة في مجموعات حسب القسم
-        self.cb = {}
-        for grp_name, keys in PERM_GROUPS:
-            g = QGroupBox("صلاحيات: " + grp_name); gv = QVBoxLayout(g)
-            for k in keys:
-                if k in PERMS:
-                    self.cb[k] = QCheckBox(PERMS[k]); gv.addWidget(self.cb[k])
-            f.addRow(g)
-        # أي صلاحية جديدة اتضافت لـ PERMS ومش في أي قسم → بتظهر أوتوماتيك هنا (عشان أي تابة/قسم جديد تنزل في الصلاحيات)
+        g2.addWidget(_lab("القسم / الدور الوظيفي"), 0, 0); g2.addWidget(self.role, 1, 0)
+        self.admin = QCheckBox("مدير — كل الصلاحيات"); self.active = QCheckBox("الحساب نشط"); self.active.setChecked(True)
+        ch = QHBoxLayout(); ch.addWidget(self.admin); ch.addSpacing(20); ch.addWidget(self.active); ch.addStretch()
+        g2.addWidget(_lab("نوع الحساب"), 0, 1); g2.addLayout(ch, 1, 1)
+        g2.setColumnStretch(0, 2); g2.setColumnStretch(1, 3)
+        c1l.addLayout(g2); body.addWidget(c1)
+
+        # ====== كارت: الصلاحيات في شبكة كروت
+        c2, c2l = theme.card()
+        hh = QHBoxLayout(); hh.addWidget(theme.h2("الصلاحيات حسب القسم")); hh.addStretch()
+        hh.addWidget(theme.hint("كل قسم في كارت لوحده — زرّ «الكل» بيعلّم القسم كله.")); c2l.addLayout(hh)
+        grid = QGridLayout(); grid.setHorizontalSpacing(14); grid.setVerticalSpacing(14)
+        self.cb = {}; self._grp_all = []
+        GRP_COLORS = {"المبيعات": "#7A1026", "المالية والحسابات": "#047857", "المخازن والتسليم": "#1D4ED8",
+                      "الأمن والبوابة": "#B45309", "الفواتير الإلكترونية والضرائب": "#6D28D9", "إدارة النظام": "#334155"}
         grouped = {k for _, ks in PERM_GROUPS for k in ks}
         extra = [k for k in PERMS if k not in grouped]
-        if extra:
-            g = QGroupBox("صلاحيات: أخرى"); gv = QVBoxLayout(g)
-            for k in extra:
-                self.cb[k] = QCheckBox(PERMS[k]); gv.addWidget(self.cb[k])
-            f.addRow(g)
-        self.admin.toggled.connect(lambda c: [w.setEnabled(not c) for w in self.cb.values()])
-        self.admin.toggled.connect(lambda c: self.role.setEnabled(not c))
-        sg = QGroupBox("صلاحية المراجعة في ورديات معيّنة بس (لو مش معلّم حاجة = أي وقت)"); sv_ = QVBoxLayout(sg); self.shift_cb = {}
+        groups = list(PERM_GROUPS) + ([("صلاحيات أخرى", extra)] if extra else [])
+        NCOL = 3
+        for idx, (grp_name, keys) in enumerate(groups):
+            color = GRP_COLORS.get(grp_name, "#6B6684")
+            box = QFrame(); box.setStyleSheet(f"QFrame{{background:white;border:1px solid {theme.BORDER};border-radius:12px;}}")
+            bv = QVBoxLayout(box); bv.setContentsMargins(0, 0, 0, 10); bv.setSpacing(0)
+            hd = QFrame(); hd.setStyleSheet(f"background:{color};border-top-left-radius:12px;border-top-right-radius:12px;")
+            hdl = QHBoxLayout(hd); hdl.setContentsMargins(12, 7, 12, 7)
+            gl = QLabel(grp_name); gl.setStyleSheet("color:white;font-weight:bold;font-size:11pt;background:transparent;border:none;")
+            allcb = QCheckBox("الكل"); allcb.setStyleSheet("color:white;font-weight:bold;background:transparent;border:none;")
+            hdl.addWidget(gl); hdl.addStretch(); hdl.addWidget(allcb); bv.addWidget(hd)
+            inner = QVBoxLayout(); inner.setContentsMargins(12, 9, 12, 2); inner.setSpacing(6); keyset = []
+            for k in keys:
+                if k in PERMS:
+                    self.cb[k] = QCheckBox(PERMS[k]); self.cb[k].setStyleSheet("background:transparent;border:none;")
+                    self.cb[k].setWordWrap(True) if hasattr(self.cb[k], "setWordWrap") else None
+                    inner.addWidget(self.cb[k]); keyset.append(k)
+            bv.addLayout(inner); bv.addStretch(1)
+            def _mk(ks_):
+                def _t(c):
+                    for kk in ks_: self.cb[kk].setChecked(c)
+                return _t
+            allcb.toggled.connect(_mk(keyset)); self._grp_all.append(allcb)
+            grid.addWidget(box, idx // NCOL, idx % NCOL)
+        for cc in range(NCOL): grid.setColumnStretch(cc, 1)
+        c2l.addLayout(grid); body.addWidget(c2)
+
+        # ====== كارت: مراجعة في ورديات
+        c3, c3l = theme.card(); c3l.addWidget(theme.h2("صلاحية المراجعة في ورديات معيّنة"))
+        c3l.addWidget(theme.hint("لو مش معلّم أي وردية = يراجع في أي وقت. مثال: موظف الوردية التانية — علّم «التانية» بس."))
+        self.shift_cb = {}; sh = QHBoxLayout()
         for n in (1, 2, 3):
-            self.shift_cb[n] = QCheckBox(sv.shift_label(n)); sv_.addWidget(self.shift_cb[n])
-        sv_.addWidget(QLabel("مثال: موظف الوردية التانية — علّم «التانية» بس."))
-        f.addRow(sg)
-        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); f.addRow(self.err)
-        f.addRow(theme.btn("حفظ", "primary", self.save), theme.btn("إلغاء", "", self.reject))
+            self.shift_cb[n] = QCheckBox(sv.shift_label(n)); sh.addWidget(self.shift_cb[n])
+        sh.addStretch(); c3l.addLayout(sh); body.addWidget(c3); body.addStretch()
+
+        def _admin_toggle(c):
+            self.role.setEnabled(not c)
+            for w in self.cb.values(): w.setEnabled(not c)
+            for a in self._grp_all: a.setEnabled(not c)
+        self.admin.toggled.connect(_admin_toggle)
+
+        # ---------- فوتر
+        foot = QFrame(); foot.setStyleSheet(f"background:white;border-top:1px solid {theme.BORDER};")
+        fv = QVBoxLayout(foot); fv.setContentsMargins(20, 12, 20, 12); fv.setSpacing(8)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED};font-weight:bold;background:transparent;"); fv.addWidget(self.err)
+        fb = QHBoxLayout(); fb.addStretch(); fb.addWidget(theme.btn("إلغاء", "", self.reject)); fb.addWidget(theme.btn("حفظ المستخدم", "primary", self.save))
+        fv.addLayout(fb); _outer.addWidget(foot)
+
         if uid:
             with db.session() as s:
                 u = s.get(User, uid); self.un.setText(u.username); self.un.setReadOnly(True); self.fn.setText(u.full_name)

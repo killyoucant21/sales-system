@@ -461,7 +461,7 @@ class InvoicesPage(QWidget):
         if self.KIND == "sale" and sv.can(user, "invoice_issue"):
             self.b_issue = theme.btn("إصدار فواتير إذون التسليم", "primary", self.issue_from_deliveries); bar2.addWidget(self.b_issue)
         self.can_manual = sv.can(user, "manual_invoice")      # فاتورة يدوية = صلاحية خاصة (مش أي حد)
-        if self.can_edit and self.can_manual: bar2.addWidget(theme.btn("+ فاتورة جديدة", "" if self.b_issue else "primary", self.new))
+        if self.can_edit and self.can_manual: bar2.addWidget(theme.btn("فاتورة مبيعات كاملة بدون دورة مستندية", "" if self.b_issue else "primary", self.new))
         bar2.addWidget(theme.btn("فتح", "", self.open)); bar2.addWidget(theme.btn("طباعة الفاتورة / PDF", "", self.printit))
         if self.can_edit: bar2.addWidget(theme.btn("إرسال للضرائب", "green", self.send_eta))
         if self.can_cancel: bar2.addWidget(theme.btn("إلغاء الفاتورة", "danger", self.cancel))
