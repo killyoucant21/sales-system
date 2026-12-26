@@ -125,3 +125,40 @@ def fill_grid(table, entity, model, ids, base_cols, has_actions=False):
             d = vals_by_id.get(rid, {})
             for j, lbl in enumerate(defs):
                 table.setItem(r, base_cols + j, QTableWidgetItem(str(d.get(f"{entity}:{lbl}", d.get(lbl, "")))))
+
+
+# ===================================================================== إضافة عمود سريع من أي شاشة
+ENTITY_LABELS = cf.ENTITIES
+
+
+def quick_add_column(entity, parent=None):
+    """نافذة سريعة لإضافة حقل إضافي (عمود) للشاشة الحالية. بترجّع True لو اتضاف."""
+    from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit, QComboBox, QLabel)
+    from . import theme
+    d = QDialog(parent); d.setWindowTitle("➕ عمود / حقل إضافي"); d.setLayoutDirection(Qt.RightToLeft); d.setMinimumWidth(440)
+    v = QVBoxLayout(d); v.addWidget(theme.h2("إضافة عمود إضافي"))
+    v.addWidget(theme.hint(f"الحقل ده هيتضاف لشاشة: {ENTITY_LABELS.get(entity, entity)}"))
+    f = QFormLayout()
+    name = QLineEdit(); name.setPlaceholderText("اسم العمود (مثلاً: ملاحظة، رقم العقد…)"); f.addRow("اسم العمود", name)
+    typ = QComboBox(); typ.addItem("نص حر", "text"); typ.addItem("قائمة اختيار", "list"); f.addRow("النوع", typ)
+    choices = QLineEdit(); choices.setPlaceholderText("اختيارات القائمة مفصولة بفاصلة (لو النوع قائمة)"); f.addRow("الاختيارات", choices)
+    choices.setEnabled(False); typ.currentIndexChanged.connect(lambda i: choices.setEnabled(typ.currentData() == "list"))
+    v.addLayout(f)
+    err = QLabel(""); err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(err)
+    # عرض الأعمدة الحالية
+    cur = [dd["label"] for dd in cf.field_defs(entity)]
+    if cur: v.addWidget(theme.hint("الأعمدة الحالية: " + "، ".join(cur)))
+    h = QHBoxLayout(); h.addStretch()
+    res = {"ok": False}
+    def save():
+        lbl = name.text().strip()
+        if not lbl: err.setText("اكتب اسم العمود"); return
+        ch = [c.strip() for c in choices.text().split(",") if c.strip()] if typ.currentData() == "list" else None
+        try:
+            cf.add_field(entity, lbl, typ.currentData(), ch)
+        except Exception as e:
+            err.setText(str(e)[:80]); return
+        res["ok"] = True; d.accept()
+    h.addWidget(theme.btn("حفظ العمود", "primary", save)); h.addWidget(theme.btn("إلغاء", "", d.reject)); v.addLayout(h)
+    d.exec()
+    return res["ok"]

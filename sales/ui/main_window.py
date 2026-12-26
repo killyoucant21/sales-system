@@ -364,6 +364,7 @@ class MainWindow(QMainWindow):
         self.topbar = TopBar(); cv.addWidget(self.topbar)
         self.stack = WatermarkStack(); cv.addWidget(self.stack, 1)
         QShortcut(QKeySequence("F2"), self, self._focus_search)     # F2 = بحث سريع في أي صفحة
+        QShortcut(QKeySequence("F3"), self, self._add_column)        # F3 = إضافة عمود/حقل إضافي للصفحة الحالية
         h.addWidget(content, 1)
 
         brand = QVBoxLayout(); brand.setSpacing(2)
@@ -675,6 +676,45 @@ class MainWindow(QMainWindow):
         if page:
             self.go(page); w = self.pages.get(page)
             if w and hasattr(w, "new"): w.new()
+
+    # خريطة الصفحة → كيان الحقول الإضافية (عشان زرار «➕ عمود» يشتغل من أي شاشة)
+    PAGE_CF_ENTITY = {
+        "الوكلاء محلي (العملاء)": "customer", "الوكلاء تصدير (العملاء)": "customer",
+        "فواتير المبيعات المحلية": "permit", "تصاريح مبيعات آجل": "permit", "تصاريح مبيعات نقدي": "permit",
+        "تصاريح مبيعات التصدير": "permit", "المرتجعات": "permit",
+        "مؤثرات الموظفين": "effect", "تسجيل المؤثرات والجزاءات": "effect", "استعلام المؤثرات": "effect",
+        "دليل أصناف المبيعات": "item", "دليل أصناف المبيعات (GS1)": "item", "تعديل أسعار الأصناف": "item_price",
+        "دليل أصناف التصدير": "item_export",
+        "سجل الموردين الموحّد": "supplier", "دليل وحسابات الموردين": "supplier",
+        "مشتريات المواد الخام": "purchase", "مشتريات قطع الغيار": "purchase", "مشتريات الزيوت والمحروقات": "purchase",
+        "مشتريات التعبئة والتغليف": "purchase", "اليومية الشهرية للمشتريات": "purchase",
+        "صادر الصندوق": "expense", "وارد الصندوق": "cashmove", "يومية حركة الخزينة": "cashmove",
+        "وارد الشيكات (أوراق القبض)": "payment", "المقبوضات البنكية": "payment", "كشف حساب العملاء": "payment",
+        "وارد الصندوق - عملاء آجل": "payment",
+        "دليل شؤون الموظفين": "employee", "سجل الإنذارات والجزاءات": "warning", "الشهادات والمستخرجات": "certificate",
+        "عهد تكنولوجيا المعلومات": "custody", "العيادة والخدمات الطبية": "clinic", "مراسلات الموظفين (QR)": "letter",
+        "إذن خروج وعودة": "exit",
+    }
+
+    def _add_column(self):
+        """F3: إضافة عمود/حقل إضافي للشاشة الحالية (أي شاشة ليها كيان حقول إضافية)."""
+        from . import theme
+        cur = None
+        for name, w in self.pages.items():
+            if w is self.stack.currentWidget(): cur = name; break
+        entity = self.PAGE_CF_ENTITY.get(cur)
+        if not entity:
+            theme.info(self, "الشاشة دي مالهاش حقول إضافية. افتح شاشة فيها بيانات (عملاء/أصناف/موظفين/مالية…) واضغط F3، أو استخدم «الحقول الإضافية» في الإدارة.")
+            return
+        from . import cf_widgets as _cfw
+        if _cfw.quick_add_column(entity, self):
+            w = self.stack.currentWidget()
+            for m in ("reload", "refresh"):
+                fn = getattr(w, m, None)
+                if callable(fn):
+                    try: fn()
+                    except Exception: pass
+                    break
 
     def _focus_search(self):
         """F2: بيفتح نافذة اختيار كاملة (بحث + تشيك بوكس + Enter) لسجلات الصفحة المفتوحة،
