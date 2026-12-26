@@ -118,15 +118,24 @@ class UserDialog(QDialog):
         c2, c2l = theme.card()
         hh = QHBoxLayout(); hh.addWidget(theme.h2("الصلاحيات حسب القسم")); hh.addStretch()
         hh.addWidget(theme.hint("كل قسم في كارت لوحده — زرّ «الكل» بيعلّم القسم كله.")); c2l.addLayout(hh)
-        grid = QGridLayout(); grid.setHorizontalSpacing(14); grid.setVerticalSpacing(14)
         self.cb = {}; self._grp_all = []
-        GRP_COLORS = {"المبيعات": "#7A1026", "المالية والحسابات": "#047857", "المخازن والتسليم": "#1D4ED8",
-                      "الأمن والبوابة": "#B45309", "الفواتير الإلكترونية والضرائب": "#6D28D9", "إدارة النظام": "#334155"}
+        # باليتة متناسقة مع العنابي بتاع البرنامج — ألوان عميقة هادية
+        GRP_COLORS = {"المبيعات": "#7A1026", "المالية والحسابات": "#0F766E", "المخازن والتسليم": "#1E40AF",
+                      "الأمن والبوابة": "#92400E", "الفواتير الإلكترونية والضرائب": "#5B21B6", "إدارة النظام": "#334155"}
         grouped = {k for _, ks in PERM_GROUPS for k in ks}
         extra = [k for k in PERMS if k not in grouped]
-        groups = list(PERM_GROUPS) + ([("صلاحيات أخرى", extra)] if extra else [])
-        NCOL = 3
-        for idx, (grp_name, keys) in enumerate(groups):
+        gmap = {name: [k for k in keys if k in PERMS] for name, keys in PERM_GROUPS}
+        if extra: gmap["صلاحيات أخرى"] = extra
+        # ترتيب الأعمدة متوازن عشان الكروت تملا الشاشة من غير فراغات
+        COLS = [["المبيعات"],
+                ["المالية والحسابات", "الأمن والبوابة"],
+                ["الفواتير الإلكترونية والضرائب", "المخازن والتسليم", "إدارة النظام"]]
+        placed = {n for col in COLS for n in col}
+        for n in list(gmap):                                  # أي قسم جديد → أقصر عمود
+            if n not in placed:
+                COLS[min(range(3), key=lambda i: sum(len(gmap.get(x, [])) for x in COLS[i]))].append(n)
+
+        def _make_card(grp_name, keys):
             color = GRP_COLORS.get(grp_name, "#6B6684")
             box = QFrame(); box.setStyleSheet(f"QFrame{{background:white;border:1px solid {theme.BORDER};border-radius:12px;}}")
             bv = QVBoxLayout(box); bv.setContentsMargins(0, 0, 0, 10); bv.setSpacing(0)
@@ -135,21 +144,23 @@ class UserDialog(QDialog):
             gl = QLabel(grp_name); gl.setStyleSheet("color:white;font-weight:bold;font-size:11pt;background:transparent;border:none;")
             allcb = QCheckBox("الكل"); allcb.setStyleSheet("color:white;font-weight:bold;background:transparent;border:none;")
             hdl.addWidget(gl); hdl.addStretch(); hdl.addWidget(allcb); bv.addWidget(hd)
-            inner = QVBoxLayout(); inner.setContentsMargins(12, 9, 12, 2); inner.setSpacing(6); keyset = []
+            inner = QVBoxLayout(); inner.setContentsMargins(12, 9, 12, 2); inner.setSpacing(6)
             for k in keys:
-                if k in PERMS:
-                    self.cb[k] = QCheckBox(PERMS[k]); self.cb[k].setStyleSheet("background:transparent;border:none;")
-                    self.cb[k].setWordWrap(True) if hasattr(self.cb[k], "setWordWrap") else None
-                    inner.addWidget(self.cb[k]); keyset.append(k)
-            bv.addLayout(inner); bv.addStretch(1)
-            def _mk(ks_):
-                def _t(c):
-                    for kk in ks_: self.cb[kk].setChecked(c)
-                return _t
-            allcb.toggled.connect(_mk(keyset)); self._grp_all.append(allcb)
-            grid.addWidget(box, idx // NCOL, idx % NCOL)
-        for cc in range(NCOL): grid.setColumnStretch(cc, 1)
-        c2l.addLayout(grid); body.addWidget(c2)
+                self.cb[k] = QCheckBox(PERMS[k]); self.cb[k].setStyleSheet("background:transparent;border:none;")
+                inner.addWidget(self.cb[k])
+            bv.addLayout(inner)
+            def _t(c, ks_=keys):
+                for kk in ks_: self.cb[kk].setChecked(c)
+            allcb.toggled.connect(_t); self._grp_all.append(allcb)
+            return box
+
+        cols_row = QHBoxLayout(); cols_row.setSpacing(14)
+        for col in COLS:
+            cv = QVBoxLayout(); cv.setSpacing(14)
+            for grp_name in col:
+                if grp_name in gmap: cv.addWidget(_make_card(grp_name, gmap[grp_name]))
+            cv.addStretch(1); cols_row.addLayout(cv, 1)
+        c2l.addLayout(cols_row); body.addWidget(c2)
 
         # ====== كارت: مراجعة في ورديات
         c3, c3l = theme.card(); c3l.addWidget(theme.h2("صلاحية المراجعة في ورديات معيّنة"))
