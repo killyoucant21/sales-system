@@ -8,9 +8,7 @@ from .models import Supplier, Purchase, PurchaseLine, SupplierPayment, Item, Sto
 
 
 def _next(s, model, prefix, key):
-    c = s.get(Setting, key) or Setting(key=key, value="1"); n = int(c.value or 1)
-    while s.scalar(select(func.count(model.id)).where(model.number == f"{prefix}-{n}")): n += 1
-    c.value = str(n + 1); s.merge(c); return f"{prefix}-{n}"
+    return db.next_number(s, key, prefix, model, model.number)
 
 
 # --------------------------------------------------------- الموردين

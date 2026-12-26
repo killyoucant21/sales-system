@@ -10,9 +10,7 @@ METHODS = ["نقدي", "شيك", "تحويل بنكي", "إيداع بنكي"]
 
 
 def _next(s):
-    c = s.get(Setting, "rc_next") or Setting(key="rc_next", value="1"); n = int(c.value or 1)
-    while s.scalar(select(func.count(Payment.id)).where(Payment.number == f"RC-{n}")): n += 1
-    c.value = str(n + 1); s.merge(c); return f"RC-{n}"
+    return db.next_number(s, "rc_next", "RC", Payment, Payment.number)
 
 
 def add_payment(customer_id, amount, user_name="", date=None, method="نقدي", ref="", bank="", due_date=None, notes="", number=None):

@@ -114,6 +114,28 @@ def session() -> Session:
     return Session(_engine, expire_on_commit=False)
 
 
+def next_number(s, key, prefix, model, number_col, sep="-", start=1):
+    """عدّاد ترقيم آمن للتزامن: بيقفل صف العدّاد (SELECT ... FOR UPDATE على SQL Server) طول الحركة،
+    فلو مستخدمين كتير بيعملوا فواتير/أذون/سندات في نفس اللحظة بياخدوا أرقام ورا بعض من غير تكرار ولا خطأ.
+    على SQLite (مستخدم واحد محلي) الكتابة متسلسلة أصلاً فمفيش تعارض.
+    number_col = العمود اللي فيه الرقم (مثلاً model.number)، sep = الفاصل بين البادئة والرقم."""
+    row = None
+    if is_mssql():
+        try:
+            row = s.execute(select(Setting).where(Setting.key == key).with_for_update()).scalar_one_or_none()
+        except Exception:
+            row = s.get(Setting, key)
+    else:
+        row = s.get(Setting, key)
+    if row is None:
+        row = Setting(key=key, value=str(start)); s.add(row); s.flush()
+    n = int(row.value or start)
+    while s.scalar(select(model.id).where(number_col == f"{prefix}{sep}{n}")):
+        n += 1
+    row.value = str(n + 1)
+    return f"{prefix}{sep}{n}"
+
+
 def backup(dest_dir=None):
     """نسخة احتياطية من ملف القاعدة. بترجّع مسار النسخة."""
     if is_mssql():

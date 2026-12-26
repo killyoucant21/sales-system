@@ -11,8 +11,7 @@ def _r2(x): return round(float(x or 0), 2)
 
 
 def _next_num(s):
-    c = s.get(Setting, "sp_move_next") or Setting(key="sp_move_next", value="1")
-    n = int(c.value or 1); c.value = str(n + 1); s.add(c); return f"SP-{n}"
+    return db.next_number(s, "sp_move_next", "SP", SparePartMove, SparePartMove.number)
 
 
 def add_part(code, name, unit="قطعة", category="", location="", min_stock=0, cost=0, opening=0, notes="", part_id=None):

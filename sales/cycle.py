@@ -25,15 +25,8 @@ SALE_TYPES = ["بيع عادي", "دعاية وإعلان", "عينات"]
 
 
 def _counter(s, key, prefix, model, start=1):
-    o = s.get(Setting, key)
-    if o is None:
-        o = Setting(key=key, value=str(start)); s.add(o); s.flush()
-    n = int(o.value or start)
     col = model.cp_number if key == "cp_next" else model.number
-    while s.scalar(select(model.id).where(col == f"{prefix}{n}")):
-        n += 1
-    o.value = str(n + 1)
-    return f"{prefix}{n}"
+    return db.next_number(s, key, prefix, model, col, sep="", start=start)
 
 
 def _pref(s, key, default):
