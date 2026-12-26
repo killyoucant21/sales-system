@@ -148,22 +148,22 @@ class _BalancesTab(QWidget):
                               [theme.btn("➕ رصيد أول المدة", "green", self.opening),
                                theme.btn("📥 استيراد رصيد أول المدة", "", self.import_opening),
                                theme.btn("⬇ نموذج Excel", "", self.template),
-                               theme.btn("📋 تسجيل جرد فعلي", "primary", self.stocktake),
-                               theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "أرصدة " + self.w["name"]))], TEAL))
+                               theme.btn("📋 تسجيل جرد فعلي", "primary", self.stocktake)], TEAL))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         bar = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالكود أو الاسم"); self.q.textChanged.connect(self.reload); bar.addWidget(self.q, 1)
         self.st = QComboBox(); self.st.addItems(["كل الحالات", "متوفر", "منخفض", "نافد"]); self.st.currentTextChanged.connect(self.reload); bar.addWidget(self.st)
         v.addLayout(bar)
         self.t = cw.table(["كود الصنف", "اسم الصنف", "المقاس", "المجموعة", self.w["unit"], "م²", "الحالة"],
-                          (100, 260, 110, 150, 100, 100, 90), multi=False); v.addWidget(self.t, 1)
+                          (100, 260, 110, 150, 100, 100, 90), multi=True); v.addWidget(self.t, 1)
+        v.addLayout(cw.view_tools(self, self.t, "أرصدة " + self.w["name"], self.q.clear))
         self.reload()
 
     def reload(self, *_):
         st = self.st.currentText(); st = "" if st == "كل الحالات" else st
         rows = wh.balances(self.w["id"], q=self.q.text().strip(), status=st)
         cw.fill(self.t, rows, [("code", "b"), ("name", "r"), ("size", ""), ("group", ""),
-                               ("boxes", "m"), ("qty", "m"), ("state", "s")])
+                               ("boxes", "m"), ("qty", "m"), ("state", "s")], id_key="code")
         self.k.set([("إجمالي الأصناف", len(rows), BLUE),
                     (f"إجمالي الكميات ({self.w['unit']})", float(sum(r["boxes"] for r in rows)), GREEN),
                     ("أصناف منخفضة", sum(1 for r in rows if r["state"] == "منخفض"), AMBER),
@@ -374,17 +374,17 @@ class _GroupReportTab(QWidget):
         super().__init__(); self.user = user; self.w = wspec
         v = QVBoxLayout(self)
         v.addWidget(cw.banner("تقرير الأقسام — " + wspec["name"], "أرصدة الأصناف مجمّعة حسب المجموعة/الفئة مع القيمة التقديرية",
-                              [theme.btn("🔄 عرض", "primary", self.reload),
-                               theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "تقرير أقسام " + self.w["name"]))], TEAL))
+                              [theme.btn("🔄 عرض", "primary", self.reload)], TEAL))
         self.k = cw.Kpis(3); v.addWidget(self.k)
         self.q = QLineEdit(); self.q.setPlaceholderText("بحث باسم المجموعة"); self.q.textChanged.connect(self.reload); v.addWidget(self.q)
         self.t = cw.table(["المجموعة / الفئة", "عدد الأصناف", f"إجمالي الرصيد ({wspec['unit']})", "إجمالي م²", "القيمة التقديرية"],
-                          (300, 120, 160, 120, 160), multi=False); v.addWidget(self.t, 1)
+                          (300, 120, 160, 120, 160), multi=True); v.addWidget(self.t, 1)
+        v.addLayout(cw.view_tools(self, self.t, "تقرير أقسام " + self.w["name"], self.q.clear))
         self.reload()
 
     def reload(self, *_):
         rows = wh.group_report(self.w["id"], q=self.q.text().strip())
-        cw.fill(self.t, rows, [("group", "b"), ("items", ""), ("total_boxes", "m"), ("total_qty", "m"), ("value", "m")])
+        cw.fill(self.t, rows, [("group", "b"), ("items", ""), ("total_boxes", "m"), ("total_qty", "m"), ("value", "m")], id_key="group")
         self.k.set([("عدد الأقسام", len(rows), BLUE),
                     (f"إجمالي الرصيد ({self.w['unit']})", float(sum(r['total_boxes'] for r in rows)), GREEN),
                     ("إجمالي القيمة التقديرية", float(sum(r['value'] for r in rows)), theme.PRIMARY)])
