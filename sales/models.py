@@ -501,6 +501,24 @@ class CashMove(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 
 
+class BankMove(Base):
+    """حركة بنك: إيداع (خزنة ← بنك) أو سحب (بنك ← خزنة). رصيد البنك = مجموع الإيداعات − السحوبات + التحصيلات البنكية.
+    كل إيداع بيتربط بحركة خزنة منصرف (cash_move_number) عشان الخزنة تقلّ والبنك يزيد."""
+    __tablename__ = "bank_moves"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(30), default="", index=True)
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    bank: Mapped[str] = mapped_column(String(120), default="", index=True)
+    direction: Mapped[str] = mapped_column(String(10), default="إيداع")           # إيداع / سحب
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    account_no: Mapped[str] = mapped_column(String(60), default="")               # رقم الحساب البنكي
+    ref: Mapped[str] = mapped_column(String(60), default="")                       # رقم الإشعار / المرجع
+    cash_move_number: Mapped[str] = mapped_column(String(30), default="")          # حركة الخزنة المرتبطة
+    notes: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
 class SparePart(Base):
     """صنف قطع غيار (مخزون منفصل عن السيراميك) — مطابق لموديول SP في البرنامج القديم."""
     __tablename__ = "spare_parts"

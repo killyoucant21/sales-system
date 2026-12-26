@@ -14,7 +14,7 @@ from .invoices_page import InvoicesPage, InvoiceEditor
 from .collections_page import CollectionsPage
 from .finance_pages import (ChecksPage, ExpensesPage, CashboxPage, CashInPage, CashOutPage, BankReceiptsPage,
                             CreditCashPage, CustomerStatementPage, CustomerWithdrawalsPage, PurchasesJournalPage, AccountTreePage,
-                            ItemCostProfitPage)
+                            ItemCostProfitPage, BankDepositsPage)
 from .manager_page import ManagerPage
 from .chat_page import ChatPage
 from .profile_page import ProfilePage
@@ -307,7 +307,7 @@ NAV = [
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
     ("المخازن", [("صرف وتسليم المبيعات", "truck", "إذون تسليم مبيعات محلي"), ("أرصدة المخزون", "stock"), ("إدارة المخازن", "box"), ("تحويل بين المخازن", "truck"), ("جرد المخزن", "stock"), ("مخزون قطع الغيار", "settings"), ("تكلفة وربحية الأصناف", "report")]),
     ("الإدارة المالية والحسابات", [("شجرة التوجيه الحسابي", "report"), ("وارد الصندوق", "coins"), ("صادر الصندوق", "coins"), ("يومية حركة الخزينة", "wallet"),
-                                   ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("كشف حساب العملاء", "report"),
+                                   ("وارد الشيكات (أوراق القبض)", "wallet"), ("المقبوضات البنكية", "cash"), ("الإيداعات البنكية (خزنة ← بنك)", "cash"), ("كشف حساب العملاء", "report"),
                                    ("حساب مسحوبات العملاء", "users2"), ("وارد الصندوق - عملاء آجل", "coins"),
                                    ("::sub", "يومية المشتريات والموردين", "report", [
                                        ("سجل الموردين الموحّد", "users2"), ("دليل وحسابات الموردين", "report"),
@@ -401,6 +401,7 @@ class MainWindow(QMainWindow):
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok, "التحصيل من العملاء": c("collections", "collections_cancel", "reports"),
                    "شجرة التوجيه الحسابي": c("cashbox", "expenses", "settings"), "وارد الصندوق": c("collections", "collections_cancel", "reports"), "صادر الصندوق": c("expenses", "reports"), "يومية حركة الخزينة": c("cashbox", "reports"),
                    "وارد الشيكات (أوراق القبض)": c("checks", "collections", "reports"), "المقبوضات البنكية": c("collections", "reports"),
+                   "الإيداعات البنكية (خزنة ← بنك)": c("finance", "collections", "reports"),
                    "كشف حساب العملاء": c("collections", "reports", "inv_view"), "حساب مسحوبات العملاء": c("collections", "reports"),
                    "وارد الصندوق - عملاء آجل": c("cashbox", "collections", "reports"),
                    "سجل الموردين الموحّد": c("reports", "settings"), "دليل وحسابات الموردين": c("reports", "settings"),
@@ -434,7 +435,7 @@ class MainWindow(QMainWindow):
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
                    "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CollectionsPage, "صادر الصندوق": ExpensesPage, "يومية حركة الخزينة": CashboxPage, "شجرة التوجيه الحسابي": AccountTreePage,
-                   "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "كشف حساب العملاء": CustomerStatementPage,
+                   "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "الإيداعات البنكية (خزنة ← بنك)": BankDepositsPage, "كشف حساب العملاء": CustomerStatementPage,
                    "حساب مسحوبات العملاء": CustomerWithdrawalsPage, "وارد الصندوق - عملاء آجل": CreditCashPage,
                    "سجل الموردين الموحّد": SuppliersRegisterPage, "دليل وحسابات الموردين": SuppliersAccountsPage,
                    "مشتريات المواد الخام": RawPurchasesPage, "مشتريات قطع الغيار": SparePurchasesPage,

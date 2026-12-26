@@ -1,10 +1,10 @@
 """الشيكات المستحقة + الخزنة + المصروفات."""
 from __future__ import annotations
 import datetime as dt
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, case
 from sqlalchemy.orm import selectinload
 from . import db
-from .models import Payment, Expense, CashMove, Customer, Setting, AccountNode, Invoice, InvoiceLine, RoutingLine
+from .models import Payment, Expense, CashMove, Customer, Setting, AccountNode, Invoice, InvoiceLine, RoutingLine, BankMove
 
 EXPENSE_CATS = ["كهرباء ومياه", "إيجار", "نقل وشحن", "صيانة", "مرتبات", "مصاريف إدارية", "عمولات", "ضرائب ورسوم",
                 "دعاية وتسويق", "مشتريات نثرية", "بنزين وانتقالات", "أخرى"]
@@ -81,6 +81,55 @@ def _audit(action, target="", detail="", user=""):
 
 
 def _r2(x): return round(float(x or 0), 2)
+
+
+# ===================================================================== الإيداعات البنكية (خزنة ← بنك)
+def add_bank_deposit(bank, amount, user_name="", date=None, account_no="", ref="", notes="", direction="إيداع"):
+    """إيداع: بياخد كاش من الخزنة (منصرف) ويزوّد رصيد البنك. سحب: العكس (بنك ← خزنة = وارد للخزنة).
+    بيربط حركة البنك بحركة الخزنة عشان الاتنين يتظبطوا مع بعض."""
+    amount = _r2(amount)
+    if amount <= 0: raise ValueError("اكتب المبلغ")
+    if not (bank or "").strip(): raise ValueError("اكتب اسم البنك")
+    if direction not in ("إيداع", "سحب"): raise ValueError("النوع")
+    bank = bank.strip()
+    # حركة الخزنة المقابلة: إيداع = منصرف من الخزنة، سحب = وارد للخزنة
+    cash_dir = "منصرف" if direction == "إيداع" else "وارد"
+    reason = f"{direction} بنكي — {bank}"
+    cm_num = add_cash(cash_dir, amount, reason, user_name=user_name, date=date, ref=ref, account=f"بنك {bank}")
+    with db.session() as s:
+        num = _next(s, BankMove, "BK", "bk_next")
+        s.add(BankMove(number=num, date=date or dt.date.today(), bank=bank, direction=direction, amount=amount,
+                       account_no=(account_no or "").strip(), ref=(ref or "").strip(), cash_move_number=cm_num,
+                       notes=(notes or "").strip(), created_by=user_name))
+        s.commit()
+    _audit(f"{direction} بنكي", num, f"{bank} — {amount:,.2f}", user_name)
+    return num
+
+
+def bank_moves_list(d1=None, d2=None, bank="", q=""):
+    with db.session() as s:
+        st = select(BankMove).order_by(BankMove.id.desc())
+        if d1: st = st.where(BankMove.date >= d1)
+        if d2: st = st.where(BankMove.date <= d2)
+        if bank: st = st.where(BankMove.bank == bank)
+        if q: st = st.where(BankMove.bank.contains(q) | BankMove.ref.contains(q) | BankMove.number.contains(q))
+        return [dict(id=m.id, number=m.number, date=str(m.date), bank=m.bank, direction=m.direction, amount=_r2(m.amount),
+                     account_no=m.account_no, ref=m.ref, cash=m.cash_move_number, notes=m.notes, by=m.created_by)
+                for m in s.scalars(st.limit(3000))]
+
+
+def bank_balances():
+    """رصيد كل بنك = مجموع الإيداعات − السحوبات."""
+    with db.session() as s:
+        rows = s.execute(select(BankMove.bank,
+                                func.coalesce(func.sum(case((BankMove.direction == "إيداع", BankMove.amount), else_=-BankMove.amount)), 0))
+                         .group_by(BankMove.bank)).all()
+        return [dict(bank=b, balance=_r2(bal)) for b, bal in rows if b]
+
+
+def bank_names():
+    with db.session() as s:
+        return [b for (b,) in s.execute(select(BankMove.bank).distinct()).all() if b]
 
 
 def save_routing(doc_type, doc_id, lines):

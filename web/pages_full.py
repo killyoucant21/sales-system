@@ -331,6 +331,21 @@ def warehouse_transfer(a):
                 headers=["التاريخ", "الصنف", "المخزن", "الاتجاه", "م²", "كراتين", "بواسطة"], rows=rows)
 
 
+def bank_deposits(a):
+    """الإيداعات البنكية (خزنة ← بنك) — قائمة + أرصدة (الفورم بيتضاف في app.py)."""
+    rows_src = fin.bank_moves_list(q=(a.get("q") or "").strip())
+    headers = ["رقم", "التاريخ", "البنك", "النوع", "المبلغ", "رقم الحساب", "المرجع", "بواسطة"]
+    rows = [_tbl([r["number"], r["date"], r["bank"], r["direction"], f"{r['amount']:,.2f}",
+                  r["account_no"], r["ref"], r["by"]]) for r in rows_src]
+    bals = fin.bank_balances(); total = sum(b["balance"] for b in bals)
+    kpis = [(f"{total:,.0f}", "إجمالي رصيد البنوك", "#1D4ED8")]
+    for bb in bals[:3]:
+        kpis.append((f"{bb['balance']:,.0f}", bb["bank"], "#059669" if bb["balance"] >= 0 else "#DC2626"))
+    return dict(heading="الإيداعات البنكية", hdr_class="#1D4ED8", bank_names=fin.bank_names(),
+                subtitle="تحويل النقدية بين الخزنة والبنك (إيداع = خزنة ← بنك، سحب = العكس) + متابعة رصيد كل بنك.",
+                kpis=kpis, headers=headers, rows=rows)
+
+
 def cost_profit(a):
     """تكلفة وربحية الأصناف — للعرض فقط."""
     q = (a.get("q") or "").strip()
@@ -676,6 +691,7 @@ FULL_NAV = [
     ("الإدارة المالية والحسابات", "🏦", "#CA8A04", [
         ("fin_cash_in", "وارد الصندوق"), ("fin_cash_out", "صادر الصندوق"), ("fin_cashbox", "يومية حركة الخزينة"),
         ("fin_checks", "وارد الشيكات (أوراق القبض)"), ("fin_bank", "المقبوضات البنكية"),
+        ("bank_deposits", "الإيداعات البنكية (خزنة ← بنك)"),
         ("fin_statement", "كشف حساب العملاء"), ("fin_withdrawals", "حساب مسحوبات العملاء"),
         ("fin_credit_cash", "وارد الصندوق - عملاء آجل"),
         ("::sub", "يومية المشتريات والموردين", [

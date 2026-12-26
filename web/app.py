@@ -894,6 +894,36 @@ def p_stock(args):
                 headers=["#", "كود الصنف", "الصنف", "المقاس", "الفرز", "الرصيد (م²)", "الكراتين"], rows=rows)
 
 
+def p_bank_deposits(a):
+    ctx = PF.bank_deposits(a)
+    banks = ctx.pop("bank_names", [])
+    ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل الحركة البنكية.")
+    ctx["form"] = dict(title="➕ حركة بنكية", action=url_for("bank_deposit_do"), submit="حفظ الحركة",
+                       fields=[dict(name="direction", label="النوع", type="select", options=["إيداع", "سحب"], required=True),
+                               dict(name="bank", label="البنك", w=160, required=True),
+                               dict(name="amount", label="المبلغ", type="number", w=120, required=True),
+                               dict(name="account_no", label="رقم الحساب", w=120),
+                               dict(name="ref", label="رقم الإشعار/مرجع", w=130), dict(name="notes", label="ملاحظات", w=160)])
+    ctx["form"]["hint"] = "الإيداع بيقلّل الخزنة النقدي ويزوّد رصيد البنك. السحب العكس."
+    return ctx
+
+
+@app.route("/p/bank_deposits/do", methods=["POST"])
+def bank_deposit_do():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales import finance as fin
+    try:
+        fin.add_bank_deposit(request.form.get("bank", ""), float(request.form.get("amount") or 0),
+                             user_name=_uname(u), account_no=request.form.get("account_no", ""),
+                             ref=request.form.get("ref", ""), notes=request.form.get("notes", ""),
+                             direction=request.form.get("direction", "إيداع"))
+    except Exception as e:
+        return redirect(url_for("page", key="bank_deposits", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="bank_deposits", saved="ok"))
+
+
 def p_warehouse_transfer(a):
     ctx = PF.warehouse_transfer(a)
     names = ctx.pop("wh_names", [])
@@ -1770,6 +1800,7 @@ PAGES["fin_cash_out"] = p_fin_cash_out
 PAGES["warehouse_transfer"] = p_warehouse_transfer
 PAGES["warehouse_stocktake"] = p_warehouse_stocktake
 PAGES["spare_parts"] = p_spare_parts
+PAGES["bank_deposits"] = p_bank_deposits
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement
 PAGES["security_exit"] = p_security_exit

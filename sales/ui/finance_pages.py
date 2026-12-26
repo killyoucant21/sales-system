@@ -830,3 +830,73 @@ class ItemCostProfitPage(QWidget):
         avg_margin = (tot_profit / tot_sale * 100) if tot_sale else 0
         self.k.set([("عدد الأصناف", f"{len(rows):,}", PURPLE), ("قيمة المخزون بالتكلفة", f"{tot_cost:,.0f}", RED),
                     ("قيمته بالبيع", f"{tot_sale:,.0f}", GREEN), ("الربح المتوقع / الهامش", f"{tot_profit:,.0f} ({avg_margin:.0f}%)", "#2563EB")])
+
+
+# ===================================================================== الإيداعات البنكية (خزنة ← بنك)
+class BankDepositDialog(QDialog):
+    def __init__(self, user, direction="إيداع", parent=None):
+        super().__init__(parent); self.user = user; self.direction = direction
+        self.setWindowTitle(f"{direction} بنكي"); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(440)
+        v = QVBoxLayout(self); v.addWidget(theme.h2(f"{direction} بنكي — " + ("خزنة ← بنك" if direction == "إيداع" else "بنك ← خزنة")))
+        f = QFormLayout()
+        self.bank = QComboBox(); self.bank.setEditable(True)
+        for b in fin.bank_names(): self.bank.addItem(b)
+        self.bank.setCurrentText(""); f.addRow("البنك", self.bank)
+        self.amount = _spin(); f.addRow("المبلغ", self.amount)
+        self.acc = QLineEdit(); f.addRow("رقم الحساب البنكي", self.acc)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.ref = QLineEdit(); f.addRow("رقم الإشعار / مرجع", self.ref)
+        self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
+        v.addLayout(f)
+        v.addWidget(theme.hint("الإيداع بيقلّل الخزنة النقدي ويزوّد رصيد البنك. السحب العكس."))
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED}"); v.addWidget(self.err)
+        h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("حفظ", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
+
+    def save(self):
+        try:
+            self.number = fin.add_bank_deposit(self.bank.currentText(), self.amount.value(), self.user.username,
+                                               self.date.date().toPython(), self.acc.text(), self.ref.text(),
+                                               self.notes.text(), direction=self.direction)
+        except ValueError as e:
+            self.err.setText(str(e)); return
+        self.accept()
+
+
+class BankDepositsPage(QWidget):
+    """الإيداعات البنكية: تحويل كاش من الخزنة للبنك (إيداع) أو العكس (سحب)، مع متابعة رصيد كل بنك."""
+    def __init__(self, user):
+        super().__init__(); self.user = user; self.can = sv.has_perm(user, "finance") or getattr(user, "is_admin", False)
+        v = cw.page_layout(self)
+        acts = []
+        if self.can:
+            acts = [theme.btn("⬆ إيداع (خزنة ← بنك)", "green", lambda: self.move("إيداع")),
+                    theme.btn("⬇ سحب (بنك ← خزنة)", "gold", lambda: self.move("سحب"))]
+        v.addWidget(cw.banner("الإيداعات البنكية", "تحويل النقدية بين الخزنة والبنك + متابعة رصيد كل بنك.", acts, "#1D4ED8"))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث بالبنك / المرجع…", self.reload); b.addWidget(self.q, 1)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "الإيداعات البنكية"))); v.addLayout(b)
+        self.t = cw.table(["رقم", "التاريخ", "البنك", "النوع", "المبلغ", "رقم الحساب", "المرجع", "حركة الخزنة", "بواسطة"],
+                          (90, 100, 160, 70, 110, 110, 110, 110, 100), multi=False)
+        v.addWidget(self.t, 1)
+
+    def refresh(self): pass
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not getattr(self, "_loaded", False): self._loaded = True; self.reload()
+
+    def move(self, direction):
+        if BankDepositDialog(self.user, direction, self).exec(): self.reload()
+
+    def reload(self, *_):
+        rows = fin.bank_moves_list(q=self.q.text() if hasattr(self, "q") else "")
+        data = [dict(num=r["number"], date=r["date"], bank=r["bank"], dirn=r["direction"], amount=r["amount"],
+                     acc=r["account_no"], ref=r["ref"], cash=r["cash"], by=r["by"], _i=i) for i, r in enumerate(rows)]
+        cw.fill(self.t, data, [("num", ""), ("date", ""), ("bank", "r"), ("dirn", ""), ("amount", "m"),
+                               ("acc", ""), ("ref", ""), ("cash", ""), ("by", "")], id_key="_i")
+        bals = fin.bank_balances(); total = sum(b["balance"] for b in bals)
+        kpis = [("إجمالي رصيد البنوك", f"{total:,.0f}", "#1D4ED8")]
+        for bb in bals[:3]:
+            kpis.append((bb["bank"], f"{bb['balance']:,.0f}", GREEN if bb["balance"] >= 0 else RED))
+        while len(kpis) < 4: kpis.append(("—", "0", "#94A3B8"))
+        self.k.set(kpis[:4])
