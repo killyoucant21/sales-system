@@ -130,3 +130,87 @@ def finished_today_sales():
         tot = s.execute(select(func.coalesce(func.sum(-StockMove.boxes), 0), func.coalesce(func.sum(-StockMove.qty), 0)).where(
             StockMove.warehouse_id == w["id"], StockMove.date == today, StockMove.qty < 0)).first()
     return dict(local=local, export=export, promo=promo, total=(_r2(tot[0]), _r2(tot[1])))
+
+
+# ───────────────────────────────── مميزات مخزن قطع الغيار: عهد / معدات / موردين / مقاولون
+from .models import Equipment, SpareSupplier, Contractor, Custody
+
+
+def custody_add(recipient, item_desc, count=1, recipient_type="موظف بالشركة", role="", serial="", notes="", date=None, user_name=""):
+    if not (recipient or "").strip(): raise ValueError("اكتب اسم المستلم")
+    if not (item_desc or "").strip(): raise ValueError("اكتب الصنف/المعدة")
+    with db.session() as s:
+        num = db.next_number(s, "custody_no", "CUST-EX", Custody, Custody.number, sep="-", start=100000)
+        c = Custody(number=num, date=date or dt.date.today(), recipient=recipient.strip(), recipient_type=recipient_type,
+                    role=(role or "").strip(), item_desc=item_desc.strip(), count=int(count or 1), serial=(serial or "").strip(),
+                    notes=(notes or "").strip(), status="سارية", created_by=user_name)
+        s.add(c); s.commit(); return num
+
+
+def custody_list(q="", status=""):
+    with db.session() as s:
+        sel = select(Custody).order_by(Custody.date.desc(), Custody.id.desc())
+        if status: sel = sel.where(Custody.status == status)
+        if q: sel = sel.where(or_(Custody.number.contains(q), Custody.recipient.contains(q), Custody.item_desc.contains(q), Custody.serial.contains(q)))
+        return [dict(id=c.id, number=c.number, date=c.date, recipient=c.recipient, recipient_type=c.recipient_type,
+                     role=c.role, item_desc=c.item_desc, count=c.count, status=c.status, serial=c.serial,
+                     notes=c.notes, user=c.created_by) for c in s.scalars(sel)]
+
+
+def custody_set_status(cid, status):
+    with db.session() as s:
+        c = s.get(Custody, cid)
+        if c: c.status = status; s.commit()
+
+
+def custody_stats():
+    with db.session() as s:
+        total = s.scalar(select(func.count(Custody.id))) or 0
+        active = s.scalar(select(func.count(Custody.id)).where(Custody.status == "سارية")) or 0
+        lost = s.scalar(select(func.count(Custody.id)).where(Custody.status == "مفقودة")) or 0
+    return dict(total=total, active=active, lost=lost)
+
+
+def equip_add(name, code="", etype="", factory="", user_name=""):
+    if not (name or "").strip(): raise ValueError("اكتب اسم المعدة")
+    with db.session() as s:
+        s.add(Equipment(name=name.strip(), code=(code or "").strip(), etype=(etype or "").strip(),
+                        factory=(factory or "").strip(), created_by=user_name)); s.commit()
+
+
+def equip_list(q=""):
+    with db.session() as s:
+        sel = select(Equipment).order_by(Equipment.id.desc())
+        if q: sel = sel.where(or_(Equipment.name.contains(q), Equipment.code.contains(q), Equipment.factory.contains(q)))
+        return [dict(id=e.id, code=e.code, name=e.name, etype=e.etype, factory=e.factory,
+                     state="مفعّل" if e.active else "موقوف") for e in s.scalars(sel)]
+
+
+def spare_supplier_add(name, code="", phone="", note="", user_name=""):
+    if not (name or "").strip(): raise ValueError("اكتب اسم المورد")
+    with db.session() as s:
+        s.add(SpareSupplier(name=name.strip(), code=(code or "").strip(), phone=(phone or "").strip(),
+                            note=(note or "").strip(), created_by=user_name)); s.commit()
+
+
+def spare_supplier_list(q=""):
+    with db.session() as s:
+        sel = select(SpareSupplier).order_by(SpareSupplier.id.desc())
+        if q: sel = sel.where(or_(SpareSupplier.name.contains(q), SpareSupplier.code.contains(q)))
+        return [dict(id=x.id, code=x.code, name=x.name, phone=x.phone, note=x.note,
+                     state="مفعّل" if x.active else "موقوف") for x in s.scalars(sel)]
+
+
+def contractor_add(name, national_id="", phone="", job="", party="", user_name=""):
+    if not (name or "").strip(): raise ValueError("اكتب اسم الشخص")
+    with db.session() as s:
+        s.add(Contractor(name=name.strip(), national_id=(national_id or "").strip(), phone=(phone or "").strip(),
+                         job=(job or "").strip(), party=(party or "").strip(), created_by=user_name)); s.commit()
+
+
+def contractor_list(q=""):
+    with db.session() as s:
+        sel = select(Contractor).order_by(Contractor.id.desc())
+        if q: sel = sel.where(or_(Contractor.name.contains(q), Contractor.national_id.contains(q), Contractor.party.contains(q)))
+        return [dict(id=c.id, name=c.name, national_id=c.national_id, phone=c.phone, job=c.job, party=c.party,
+                     state="نشط" if c.active else "موقوف") for c in s.scalars(sel)]

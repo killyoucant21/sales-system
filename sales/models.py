@@ -938,3 +938,62 @@ class EmployeeDocument(Base):
     file_path: Mapped[str] = mapped_column(String(300))     # مسار الملف
     note: Mapped[str] = mapped_column(String(200), default="")
     uploaded_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+# ====================================================================== مخزن قطع الغيار: معدات + عهد + موردين + مقاولون
+class Equipment(Base):
+    """المعدات والكبّات (قطع الغيار): سجل المعدات والأجهزة بالمصنع."""
+    __tablename__ = "equipment"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), default="")       # كود المعدة M-999 / 170-49
+    name: Mapped[str] = mapped_column(String(160))                  # اسم المعدة
+    etype: Mapped[str] = mapped_column(String(80), default="")      # النوع
+    factory: Mapped[str] = mapped_column(String(80), default="")    # المصنع / الخط
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class SpareSupplier(Base):
+    """موردو قطع الغيار."""
+    __tablename__ = "spare_suppliers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), default="")
+    name: Mapped[str] = mapped_column(String(160))
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    note: Mapped[str] = mapped_column(String(200), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class Contractor(Base):
+    """دليل غير المعيّنين والمقاولين (عمالة مؤقتة/فنيين خارجيين/مقاولين)."""
+    __tablename__ = "contractors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    national_id: Mapped[str] = mapped_column(String(40), default="")
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    job: Mapped[str] = mapped_column(String(120), default="")       # المهنة / التخصص
+    party: Mapped[str] = mapped_column(String(160), default="")     # المقاول / الجهة التابع لها
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
+
+
+class Custody(Base):
+    """أذون صرف العهد الشخصية (قطع الغيار/المعدات): صرف معدة أو أداة كعهدة لشخص."""
+    __tablename__ = "custodies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(40), default="", index=True)  # CUST-EX-...
+    date: Mapped[dt.date] = mapped_column(Date, default=dt.date.today, index=True)
+    recipient: Mapped[str] = mapped_column(String(160))             # المستلم (طرف العهدة)
+    recipient_type: Mapped[str] = mapped_column(String(60), default="موظف بالشركة")  # موظف/مقاول/عامل/خارجي
+    role: Mapped[str] = mapped_column(String(80), default="")       # الوظيفة (رئيس قسم/عامل/سائق…)
+    item_desc: Mapped[str] = mapped_column(String(200))            # الصنف/المعدة
+    count: Mapped[int] = mapped_column(Integer, default=1)          # عدد المعدات
+    status: Mapped[str] = mapped_column(String(30), default="سارية")  # سارية / مرتجعة / مفقودة
+    serial: Mapped[str] = mapped_column(String(80), default="")     # السيريال
+    notes: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)

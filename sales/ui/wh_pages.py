@@ -302,10 +302,131 @@ class WarehouseHub(QWidget):
         self.tabs.addTab(_BinCardTab(user, self.w), "كارتة الصنف (Bin Card)")
         self.tabs.addTab(_BalancesTab(user, self.w), "أرصدة وجرد المخزن")
         self.tabs.addTab(_MovesTab(user, self.w, None, "سجل الرقابة والتدقيق", "كل حركات الوارد والمنصرف بالتفصيل", AMBER, can_add=False), "سجل الرقابة والتدقيق")
+        self.extra_tabs()
+
+    def extra_tabs(self):
+        """تبويبات خاصة بمخزن معيّن (تتضاف في الكلاس الفرعي)."""
+        pass
+
+
+# ───────────────────────────────── تبويب أذون صرف العهد الشخصية (قطع الغيار)
+class _CustodyDialog(QDialog):
+    def __init__(self, user, parent=None):
+        super().__init__(parent); self.user = user; self.setLayoutDirection(Qt.RightToLeft)
+        self.setWindowTitle("إنشاء إذن صرف عهدة"); self.setMinimumWidth(500)
+        v = QVBoxLayout(self); f = QFormLayout()
+        self.recipient = QLineEdit(); self.recipient.setPlaceholderText("اسم المستلم (طرف العهدة)"); f.addRow("المستلم", self.recipient)
+        self.rtype = QComboBox(); self.rtype.addItems(["موظف بالشركة", "مقاول", "عامل", "عمالة خارجية", "خارجي"]); f.addRow("نوع المستلم", self.rtype)
+        self.role = QLineEdit(); self.role.setPlaceholderText("الوظيفة (رئيس قسم / عامل / سائق…)"); f.addRow("الوظيفة", self.role)
+        self.item = QLineEdit(); self.item.setPlaceholderText("الصنف / المعدة"); f.addRow("الصنف/المعدة", self.item)
+        self.count = QDoubleSpinBox(); self.count.setMaximum(1e6); self.count.setDecimals(0); self.count.setValue(1); f.addRow("عدد المعدات", self.count)
+        self.serial = QLineEdit(); self.serial.setPlaceholderText("السيريال (اختياري)"); f.addRow("السيريال", self.serial)
+        self.notes = QLineEdit(); self.notes.setPlaceholderText("ملاحظات"); f.addRow("ملاحظات", self.notes)
+        v.addLayout(f); self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED};font-weight:bold"); v.addWidget(self.err)
+        bar = QHBoxLayout(); bar.addStretch(); bar.addWidget(theme.btn("إلغاء", "", self.reject)); bar.addWidget(theme.btn("💾 صرف العهدة", "primary", self.save)); v.addLayout(bar)
+
+    def save(self):
+        try:
+            wh.custody_add(self.recipient.text(), self.item.text(), count=int(self.count.value()),
+                           recipient_type=self.rtype.currentText(), role=self.role.text(), serial=self.serial.text(),
+                           notes=self.notes.text(), user_name=self.user.username); self.accept()
+        except Exception as e: self.err.setText(str(e))
+
+
+class _CustodyTab(QWidget):
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self)
+        v.addWidget(cw.banner("منظومة أذون صرف العهد الشخصية", "إصدار وتوثيق أذون صرف المعدات والأدوات للموظفين والمقاولين",
+                              [theme.btn("➕ إنشاء إذن صرف عهدة", "primary", self.new)], TEAL))
+        self.k = cw.Kpis(3); v.addWidget(self.k)
+        bar = QHBoxLayout()
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث: رقم الإذن / المستلم / الصنف / السيريال"); self.q.textChanged.connect(self.reload); bar.addWidget(self.q, 1)
+        self.st = QComboBox(); self.st.addItems(["كل الحالات", "سارية", "مرتجعة", "مفقودة"]); self.st.currentTextChanged.connect(self.reload); bar.addWidget(self.st)
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "أذون العهد"))); v.addLayout(bar)
+        self.t = cw.table(["رقم إذن العهدة", "تاريخ الصرف", "المستلم", "نوع المستلم", "الوظيفة", "الصنف/المعدة", "العدد", "السيريال", "الحالة", "إجراءات"],
+                          (140, 100, 160, 110, 110, 200, 70, 100, 90, 160), multi=False); v.addWidget(self.t, 1)
+        self.reload()
+
+    def new(self):
+        if _CustodyDialog(self.user, self).exec(): self.reload()
+
+    def reload(self, *_):
+        st = self.st.currentText(); st = "" if st == "كل الحالات" else st
+        rows = wh.custody_list(q=self.q.text().strip(), status=st)
+        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("recipient", "r"), ("recipient_type", ""),
+                               ("role", ""), ("item_desc", "r"), ("count", ""), ("serial", ""), ("status", "s")])
+        cw.add_actions(self.t, rows, lambda r: ([(("truck", "#059669", "تعليم العهدة كمرتجعة"), lambda cid=r["id"]: self._set(cid, "مرتجعة"))] if r["status"] == "سارية" else []))
+        sstat = wh.custody_stats()
+        self.k.set([("إجمالي أذون الصرف", sstat["total"], BLUE), ("عهد سارية", sstat["active"], GREEN), ("عهد مفقودة", sstat["lost"], RED)])
+
+    def _set(self, cid, status):
+        wh.custody_set_status(cid, status); self.reload()
+
+
+# ───────────────────────────────── سجلات بسيطة (معدات / موردي قطع غيار / مقاولون)
+class _RegistryDialog(QDialog):
+    def __init__(self, user, kind, parent=None):
+        super().__init__(parent); self.user = user; self.kind = kind; self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(460)
+        titles = {"equip": "إضافة معدة", "spare_sup": "إضافة مورد قطع غيار", "contractor": "إضافة شخص / فني"}
+        self.setWindowTitle(titles.get(kind, "إضافة")); v = QVBoxLayout(self); f = QFormLayout(); self.fields = {}
+        specs = {"equip": [("name", "اسم المعدة"), ("code", "كود المعدة"), ("etype", "النوع"), ("factory", "المصنع/الخط")],
+                 "spare_sup": [("name", "اسم المورد"), ("code", "الكود"), ("phone", "التليفون"), ("note", "ملاحظات")],
+                 "contractor": [("name", "اسم الشخص"), ("national_id", "الرقم القومي"), ("phone", "التليفون"), ("job", "المهنة/التخصص"), ("party", "المقاول/الجهة")]}
+        for key, lbl in specs[kind]:
+            e = QLineEdit(); self.fields[key] = e; f.addRow(lbl, e)
+        v.addLayout(f); self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED};font-weight:bold"); v.addWidget(self.err)
+        bar = QHBoxLayout(); bar.addStretch(); bar.addWidget(theme.btn("إلغاء", "", self.reject)); bar.addWidget(theme.btn("💾 حفظ", "primary", self.save)); v.addLayout(bar)
+
+    def save(self):
+        g = {k: e.text() for k, e in self.fields.items()}
+        try:
+            if self.kind == "equip": wh.equip_add(g.get("name"), g.get("code"), g.get("etype"), g.get("factory"), self.user.username)
+            elif self.kind == "spare_sup": wh.spare_supplier_add(g.get("name"), g.get("code"), g.get("phone"), g.get("note"), self.user.username)
+            else: wh.contractor_add(g.get("name"), g.get("national_id"), g.get("phone"), g.get("job"), g.get("party"), self.user.username)
+            self.accept()
+        except Exception as e: self.err.setText(str(e))
+
+
+class _RegistryTab(QWidget):
+    SPECS = {
+        "equip": ("قائمة المعدات والكبّات", "سجل المعدات والأجهزة بالمصنع", "➕ إضافة معدة جديدة",
+                  ["كود", "اسم المعدة", "النوع", "المصنع", "الحالة"], (110, 260, 120, 140, 90),
+                  [("code", "b"), ("name", "r"), ("etype", ""), ("factory", ""), ("state", "s")], "equip_list"),
+        "spare_sup": ("قائمة موردي قطع الغيار", "الموردون المسجّلون لقطع الغيار", "➕ إضافة مورد جديد",
+                      ["الكود", "اسم المورد", "التليفون", "ملاحظات", "الحالة"], (100, 280, 130, 180, 90),
+                      [("code", "b"), ("name", "r"), ("phone", ""), ("note", "r"), ("state", "s")], "spare_supplier_list"),
+        "contractor": ("دليل غير المعيّنين والمقاولين", "العمالة المؤقتة والفنيون الخارجيون والمقاولون", "➕ إضافة شخص / فني",
+                       ["الاسم", "الرقم القومي", "التليفون", "المهنة", "المقاول/الجهة", "الحالة"], (200, 130, 120, 140, 180, 80),
+                       [("name", "b"), ("national_id", ""), ("phone", ""), ("job", ""), ("party", "r"), ("state", "s")], "contractor_list"),
+    }
+    def __init__(self, user, kind):
+        super().__init__(); self.user = user; self.kind = kind
+        title, sub, addlbl, heads, widths, self._cols, self._getter = self.SPECS[kind]
+        v = QVBoxLayout(self)
+        v.addWidget(cw.banner(title, sub, [theme.btn(addlbl, "primary", self.new),
+                                           theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, title))], BLUE))
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث"); self.q.textChanged.connect(self.reload); v.addWidget(self.q)
+        self.t = cw.table(heads, widths, multi=False); v.addWidget(self.t, 1); self.reload()
+
+    def new(self):
+        if _RegistryDialog(self.user, self.kind, self).exec(): self.reload()
+
+    def reload(self, *_):
+        rows = getattr(wh, self._getter)(q=self.q.text().strip())
+        cw.fill(self.t, rows, self._cols)
 
 
 class FinishedWarehousePage(WarehouseHub): KIND = "finished"
-class SpareWarehousePage(WarehouseHub): KIND = "spare"
+
+
+class SpareWarehousePage(WarehouseHub):
+    KIND = "spare"
+    def extra_tabs(self):
+        self.tabs.addTab(_CustodyTab(self.user), "أذون صرف العهد الشخصية")
+        self.tabs.addTab(_RegistryTab(self.user, "equip"), "المعدات والكبّات")
+        self.tabs.addTab(_RegistryTab(self.user, "spare_sup"), "موردي قطع الغيار")
+        self.tabs.addTab(_RegistryTab(self.user, "contractor"), "دليل غير المعيّنين والمقاولين")
 class CartonWarehousePage(WarehouseHub): KIND = "carton"
 class PackagingWarehousePage(WarehouseHub): KIND = "packaging"
 class RawWarehousePage(WarehouseHub): KIND = "raw"
