@@ -793,3 +793,40 @@ def print_disbursement_voucher(parent, data, lines=None):
         "</style>")
     body = style + _voucher_half(data, "أصل", comp, amount, words, lines) + _voucher_half(data, "صورة", comp, amount, words, lines)
     tt.print_html(parent, f"سند صرف {data.get('number','')}", body, landscape=False)
+
+
+# ===================================================================== تكلفة وربحية الأصناف
+class ItemCostProfitPage(QWidget):
+    """تكلفة وربحية الأصناف — للعرض فقط: التكلفة/م، السعر/م، هامش الربح، والرصيد وقيمته بالتكلفة والبيع."""
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = cw.page_layout(self)
+        v.addWidget(cw.banner("تكلفة وربحية الأصناف", "لكل صنف: التكلفة والسعر وهامش الربح، والرصيد الحالي وقيمته بالتكلفة والبيع والربح المتوقع.",
+                              [theme.btn("تحديث", "", self.reload)], PURPLE))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث بالكود / الاسم…", self.reload); b.addWidget(self.q, 1)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "تكلفة وربحية الأصناف"))); v.addLayout(b)
+        self.t = cw.table(["الكود", "الاسم", "المقاس", "الفرز", "التكلفة/م", "السعر/م", "ربح/م", "الهامش %",
+                           "الرصيد (م²)", "قيمة بالتكلفة", "قيمة بالبيع", "الربح المتوقع"],
+                          (110, 240, 80, 70, 90, 90, 80, 75, 95, 110, 110, 110), multi=False)
+        v.addWidget(self.t, 1)
+
+    def refresh(self): pass
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not getattr(self, "_loaded", False): self._loaded = True; self.reload()
+
+    def reload(self, *_):
+        rows = sv.item_cost_profit(self.q.text() if hasattr(self, "q") else "")
+        data = [dict(code=r["code"], name=r["name"], size=r["size"], sorting=r["sorting"],
+                     cost=r["cost"], price=r["price"], profit=r["profit"], margin=r["margin"], qty=r["qty"],
+                     sc=r["stock_cost"], ss=r["stock_sale"], sp=r["stock_profit"], _i=i) for i, r in enumerate(rows)]
+        cw.fill(self.t, data, [("code", ""), ("name", "r"), ("size", ""), ("sorting", ""), ("cost", "m"),
+                               ("price", "m"), ("profit", "m"), ("margin", "m"), ("qty", "m"), ("sc", "m"),
+                               ("ss", "m"), ("sp", "m")], id_key="_i")
+        tot_cost = sum(r["stock_cost"] for r in rows); tot_sale = sum(r["stock_sale"] for r in rows)
+        tot_profit = sum(r["stock_profit"] for r in rows)
+        avg_margin = (tot_profit / tot_sale * 100) if tot_sale else 0
+        self.k.set([("عدد الأصناف", f"{len(rows):,}", PURPLE), ("قيمة المخزون بالتكلفة", f"{tot_cost:,.0f}", RED),
+                    ("قيمته بالبيع", f"{tot_sale:,.0f}", GREEN), ("الربح المتوقع / الهامش", f"{tot_profit:,.0f} ({avg_margin:.0f}%)", "#2563EB")])

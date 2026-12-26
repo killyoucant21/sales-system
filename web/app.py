@@ -1046,6 +1046,7 @@ PAGES = {
     "export_permits": p_export_permits,
     "deliveries": p_deliveries,
     "stock": p_stock,
+    "cost_profit": PF.cost_profit,
     "dashboard": p_dashboard,
     "eta": p_eta,
     "admin_users": p_admin_users,

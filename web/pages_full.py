@@ -296,6 +296,24 @@ def cash_out(a):
     return page("صادر الصندوق — المصروفات", "المصروفات النقدية الصادرة.", fin.expenses_list(), "#CA8A04", cf_entity="expense")
 
 
+def cost_profit(a):
+    """تكلفة وربحية الأصناف — للعرض فقط."""
+    q = (a.get("q") or "").strip()
+    rows_src = sv.item_cost_profit(q)
+    headers = ["الكود", "الاسم", "المقاس", "الفرز", "التكلفة/م", "السعر/م", "ربح/م", "الهامش %",
+               "الرصيد (م²)", "قيمة بالتكلفة", "قيمة بالبيع", "الربح المتوقع"]
+    rows = [_tbl([r["code"], r["name"], r["size"], r["sorting"], f"{r['cost']:,.2f}", f"{r['price']:,.2f}",
+                  f"{r['profit']:,.2f}", f"{r['margin']:,.1f}", f"{r['qty']:,.2f}", f"{r['stock_cost']:,.2f}",
+                  f"{r['stock_sale']:,.2f}", f"{r['stock_profit']:,.2f}"]) for r in rows_src]
+    tc = sum(r["stock_cost"] for r in rows_src); ts = sum(r["stock_sale"] for r in rows_src)
+    tp = sum(r["stock_profit"] for r in rows_src); mg = (tp / ts * 100) if ts else 0
+    return dict(heading="تكلفة وربحية الأصناف", hdr_class="#D97706",
+                subtitle="لكل صنف: التكلفة والسعر وهامش الربح، والرصيد الحالي وقيمته بالتكلفة والبيع.",
+                kpis=[(f"{len(rows_src):,}", "عدد الأصناف", "#7C3AED"), (f"{tc:,.0f}", "قيمة المخزون بالتكلفة", "#DC2626"),
+                      (f"{ts:,.0f}", "قيمته بالبيع", "#059669"), (f"{tp:,.0f} ({mg:.0f}%)", "الربح المتوقع/الهامش", "#2563EB")],
+                headers=headers, rows=rows)
+
+
 def cashbox(a):
     led = fin.cash_ledger(D1, TODAY())
     return page("يومية حركة الخزينة", "حركة الخزينة اليومية (وارد/صادر/رصيد).", led, "#CA8A04",
@@ -611,7 +629,7 @@ FULL_NAV = [
         ("export_review", "مراجعة التصدير (المالية)"), ("fx_rate", "سعر صرف العملة (الدولار)"),
         ("export_prices", "قائمة أسعار التصدير")]),
     ("المخازن", "📦", "#D97706", [
-        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون")]),
+        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("cost_profit", "تكلفة وربحية الأصناف")]),
     ("الإدارة المالية والحسابات", "🏦", "#CA8A04", [
         ("fin_cash_in", "وارد الصندوق"), ("fin_cash_out", "صادر الصندوق"), ("fin_cashbox", "يومية حركة الخزينة"),
         ("fin_checks", "وارد الشيكات (أوراق القبض)"), ("fin_bank", "المقبوضات البنكية"),

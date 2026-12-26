@@ -659,6 +659,26 @@ def stock_balances(warehouse_id=None, q="", only_nonzero=True):
     return [r[:6] + (r2(r[6]), r2(r[7])) for r in rows]
 
 
+def item_cost_profit(q="") -> list[dict]:
+    """تكلفة وربحية الأصناف: لكل صنف التكلفة/م والسعر/م وهامش الربح، والرصيد الحالي وقيمته بالتكلفة والبيع.
+    تقرير للعرض فقط — من بيانات الأصناف والأرصدة الموجودة."""
+    with db.session() as s:
+        bal = (select(StockMove.item_id, func.coalesce(func.sum(StockMove.qty), 0).label("q"))
+               .group_by(StockMove.item_id).subquery())
+        sel = (select(Item.code, Item.name, Item.size, Item.sorting, Item.cost, Item.price, func.coalesce(bal.c.q, 0))
+               .outerjoin(bal, bal.c.item_id == Item.id).where(Item.active == True).order_by(Item.code))  # noqa
+        if q: sel = sel.where(Item.code.contains(q) | Item.name.contains(q))
+        rows = s.execute(sel).all()
+    out = []
+    for code, name, size, sorting, cost, price, qty in rows:
+        cost = r2(cost); price = r2(price); qty = r2(qty)
+        profit = r2(price - cost); margin = r2(profit / price * 100) if price else 0
+        out.append(dict(code=code, name=name, size=size or "", sorting=sorting or "",
+                        cost=cost, price=price, profit=profit, margin=margin, qty=qty,
+                        stock_cost=r2(qty * cost), stock_sale=r2(qty * price), stock_profit=r2(qty * profit)))
+    return out
+
+
 def low_stock() -> list[dict]:
     """الأصناف اللي ليها «حد طلب» ورصيدها (كل المخازن) أقل منه"""
     with db.session() as s:
