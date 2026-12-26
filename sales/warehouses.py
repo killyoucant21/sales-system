@@ -289,3 +289,35 @@ def import_opening(wid):
             if apply: s.commit()
         return dict(new=new, updated=0, errors=errors, preview=preview)
     return importer
+
+
+def import_moves(wid):
+    """استيراد حركات مخزنية (وارد/منصرف) للمخزن: كود الصنف / نوع الحركة / الكمية / م² / التاريخ / البيان.
+    نوع الحركة لو فيه «صرف/منصرف/خصم» → منصرف (−)، غير كده وارد (+)."""
+    from .services import _rows, _t, _f, _date
+    def importer(path, apply=True):
+        new = 0; errors = []; preview = []
+        with db.session() as s:
+            for n, row in enumerate(_rows(path, ("كود الصنف",)), start=2):
+                code = _t(_pick(row, "كود الصنف", "الكود", "كود"))
+                if not code:
+                    if any(_t(v) for v in row.values()): errors.append(f"سطر {n}: كود الصنف فاضي")
+                    continue
+                iid = s.scalar(select(Item.id).where(Item.code == code))
+                if not iid:
+                    errors.append(f"سطر {n}: الصنف «{code}» مش موجود في دليل الأصناف"); continue
+                kind = _t(_pick(row, "نوع الحركة", "الحركة")) or "إضافة"
+                sign = -1 if any(w in kind for w in ("صرف", "منصرف", "خصم", "إخراج")) else 1
+                boxes = (_f(_pick(row, "الكمية", "العدد", "الكراتين")) or 0) * sign
+                qty = (_f(_pick(row, "المتر", "م2", "م²", "المتر المربع")) or 0) * sign
+                d = _date(_pick(row, "التاريخ")) or dt.date.today()
+                note = _t(_pick(row, "البيان", "ملاحظة", "الجهة")) or ""
+                if not boxes and not qty:
+                    errors.append(f"سطر {n}: مفيش كمية"); continue
+                preview.append(dict(code=code, kind=kind, boxes=boxes, qty=qty, date=str(d)))
+                if apply:
+                    s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,
+                                    kind=kind, notes=note or "استيراد حركة")); new += 1
+            if apply: s.commit()
+        return dict(new=new, updated=0, errors=errors, preview=preview)
+    return importer

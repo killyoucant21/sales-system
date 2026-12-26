@@ -255,7 +255,11 @@ class _BinCardTab(QWidget):
     def __init__(self, user, wspec):
         super().__init__(); self.user = user; self.w = wspec; self.item = None
         v = QVBoxLayout(self)
-        v.addWidget(cw.banner("كارتة الصنف المخزنية (Bin Card)", "تتبّع الوارد والمنصرف والرصيد التراكمي لأي صنف", [], PURPLE))
+        v.addWidget(cw.banner("كارتة الصنف المخزنية (Bin Card)", "تتبّع الوارد والمنصرف والرصيد التراكمي لأي صنف",
+                              [theme.btn("📥 استيراد حركات", "green", self.import_moves),
+                               theme.btn("⬇ نموذج", "", self.template),
+                               theme.btn("⬇ تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "كارتة " + self.w["name"])),
+                               theme.btn("🖨 طباعة", "", lambda: tt.print_view(self, self.t, "كارتة الصنف — " + self.w["name"], self.lbl.text()))], PURPLE))
         bar = QHBoxLayout()
         self.lbl = QLineEdit(); self.lbl.setReadOnly(True); self.lbl.setPlaceholderText("اختر الصنف لعرض كارتته")
         bar.addWidget(self.lbl, 1); bar.addWidget(theme.btn("🔍 اختيار الصنف (F2)", "", self.choose))
@@ -282,6 +286,20 @@ class _BinCardTab(QWidget):
     def choose(self):
         it = _pick_item(self)
         if it: self.item = it; self.lbl.setText(f"{it['code']} — {it['name']}"); self.reload()
+
+    def import_moves(self):
+        from . import import_dialog as imp
+        if imp.run(self, self.user, "استيراد حركات — " + self.w["name"], wh.import_moves(self.w["id"])): self.reload()
+
+    def template(self):
+        from . import import_dialog as imp
+        imp.save_template(self, "حركات مخزنية — " + self.w["name"],
+                          ["كود الصنف", "نوع الحركة", "الكمية", "م²", "التاريخ", "البيان"],
+                          [["C6060", "إضافة", 40, 60.0, f"{dt.date.today().year}-01-05", "وارد إنتاج"],
+                           ["C6060", "صرف", 10, 15.0, f"{dt.date.today().year}-01-09", "منصرف للعميل"]],
+                          notes=["نوع الحركة: لو فيها «صرف/منصرف/خصم» بتتحسب منصرف (−)، غير كده وارد (+).",
+                                 "الكمية = العدد/الكراتين حسب وحدة المخزن. م² اختياري (للإنتاج التام).",
+                                 "كود الصنف لازم يكون موجود في دليل الأصناف."])
 
     def reload(self, *_):
         if not self.item: return
@@ -519,3 +537,37 @@ class CartonWarehousePage(WarehouseHub): KIND = "carton"
 class PackagingWarehousePage(WarehouseHub): KIND = "packaging"
 class RawWarehousePage(WarehouseHub): KIND = "raw"
 class OilsWarehousePage(WarehouseHub): KIND = "oils"
+
+
+# ───────────────────────────────── صفحة كل المخازن (تابات كبيرة جنب بعض فوق)
+class AllWarehousesPage(QWidget):
+    """المخازن الستة كتابات كبيرة جنب بعض؛ تدوس على اسم المخزن فوق تفتح تاباته تحته.
+    تحميل كسول: كل مخزن يتبني أول ما تفتح تابه (أسرع في الفتح)."""
+    SPECS = [(FinishedWarehousePage, "مخزن الإنتاج التام"), (SpareWarehousePage, "مخزن قطع الغيار"),
+             (CartonWarehousePage, "مخزن الكرتون"), (PackagingWarehousePage, "مخزن مهمات التعبئة والتغليف"),
+             (RawWarehousePage, "مخزن المواد الخام"), (OilsWarehousePage, "مخزن الزيوت والشحومات")]
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.setContentsMargins(6, 6, 6, 6); v.setSpacing(0)
+        self.tabs = QTabWidget(); self.tabs.setLayoutDirection(Qt.RightToLeft)
+        self.tabs.setStyleSheet(
+            "QTabBar::tab{padding:12px 26px;margin-left:6px;border-radius:10px 10px 0 0;font-size:11pt;font-weight:bold;"
+            "background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;border-bottom:none;}"
+            "QTabBar::tab:selected{background:#7A1026;color:white;border-color:#7A1026;}"
+            "QTabBar::tab:hover:!selected{background:#E2E8F0;}"
+            "QTabWidget::pane{border:1px solid #CBD5E1;border-radius:8px;top:-1px;background:white;}")
+        self._built = [False] * len(self.SPECS)
+        for _cls, name in self.SPECS:
+            holder = QWidget(); hv = QVBoxLayout(holder); hv.setContentsMargins(0, 0, 0, 0)
+            self.tabs.addTab(holder, name)
+        v.addWidget(self.tabs)
+        self.tabs.currentChanged.connect(self._build)
+        self._build(0)
+
+    def _build(self, idx):
+        if idx < 0 or self._built[idx]: return
+        cls = self.SPECS[idx][0]
+        holder = self.tabs.widget(idx)
+        holder.layout().addWidget(cls(self.user))
+        self._built[idx] = True
