@@ -13,7 +13,7 @@ def test_collections_balance_statement(tmp_path):
     sv.add_stock_move(it.id, 1, 5000, 3000)
     pid = cy.save_permit(dict(customer_id=c.id), [dict(code=it.code, boxes=10)], "خ", submit=True); cy.approve_permits([pid], "ح", override=True)
     _, rem = cy.permit_remaining(pid); d = cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, "أ")
-    cy.sales_issue([d], "خ"); cy.gate_exit([d], "أ"); cy.review_approve([d], "م")
+    cy.sales_issue([d], "خ"); cy.gate_exit([d], "أ"); cy.review_approve([d], "م"); cy.issue_invoices([d], "م")
     before = sv.customer_balance(c.id)["balance"]; assert before > 0
     with pytest.raises(ValueError): col.add_payment(c.id, 0, "mh")
     with pytest.raises(ValueError): col.add_payment(c.id, 100, "mh", method="شيك")      # من غير رقم شيك

@@ -300,13 +300,13 @@ class SecurityPage(QWidget):
 class ReviewPage(QWidget):
     """المراجعة في المالية (خطوة 9): مطابقة إذن التسليم والفاتورة بعد خروج العربية — اعتماد / رجوع للمبيعات / إلغاء الفاتورة / إشعار"""
     CHANNEL = "local"; TITLE = "مراجعة إذون تسليم المبيعات آجل"
-    VIEWS = [("بانتظار المراجعة", "out"), ("مرتجع للمبيعات للتعديل", "fix"), ("تمت المراجعة ✓", "done"), ("الكل", "all")]
+    VIEWS = [("بانتظار المراجعة", "out"), ("مرتجع للمبيعات للتعديل", "fix"), ("معتمد — مستني الفاتورة النهائية", "approved"), ("اتفوترت ✓", "done"), ("الكل", "all")]
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_review = sv.has_perm(user, "delivery_review"); self.can_inv = sv.can(user, "invoice_issue")
         v = cw.page_layout(self)
-        self.b_issue = theme.btn("إصدار فواتير الإذون القديمة", "", self.issue) if self.can_inv else None
-        v.addWidget(cw.banner(self.TITLE, "بعد خروج العربية من الأمن: طابق إذن التسليم والفاتورة على الورق — اعتمد (الفاتورة تبقى نهائية وجاهزة للضرائب) أو رجّعها للمبيعات تتعدّل",
+        self.b_issue = theme.btn("📄 إصدار الفاتورة النهائية للمعتمد", "primary", self.issue) if self.can_inv else None
+        v.addWidget(cw.banner(self.TITLE, "بعد خروج العربية من الأمن: طابق إذن التسليم والفاتورة على الورق — اعتمد (الإذن يتعتمد للفوترة، والفاتورة النهائية خطوة بعدها في «فواتير المبيعات المحلية») أو رجّعها للمبيعات تتعدّل",
                               [self.b_issue, theme.btn("تحديث", "", self.reload)], color="#312E81"))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث برقم إذن التسليم / المخزن / التصريح / العميل / الفاتورة…", self.reload); b.addWidget(self.q, 1)
@@ -339,22 +339,22 @@ class ReviewPage(QWidget):
         theme.warn(self, sv.shift_block_msg(self.user)); return False
 
     def _statuses(self):
-        return {"out": [cy.D_OUT], "fix": [cy.D_FIX], "done": [cy.D_INVOICED],
+        return {"out": [cy.D_OUT], "fix": [cy.D_FIX], "approved": [cy.D_APPROVED], "done": [cy.D_INVOICED],
                 "all": [cy.D_WAIT, cy.D_OUT, cy.D_FIX, cy.D_APPROVED, cy.D_INVOICED]}[self.st.currentData()]
 
     def reload(self, *_):
         d1, d2 = self.dr.range()
         rows = cy.deliveries_list(d1, d2, "", self.q.text(), statuses=self._statuses(), channel=self.CHANNEL)
         for r in rows:
-            r["shown"] = {cy.D_OUT: "بانتظار المراجعة", cy.D_INVOICED: "تمت المراجعة ✓"}.get(r["status"], r["status"])
+            r["shown"] = {cy.D_OUT: "بانتظار المراجعة", cy.D_APPROVED: "معتمد — مستني الفاتورة النهائية", cy.D_INVOICED: "اتفوترت ✓"}.get(r["status"], r["status"])
         cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("cp_number", ""), ("permit", ""), ("customer", "r"), ("invoice", "b"), ("boxes", "n"),
                                ("meters", "n"), ("total", "m"), ("shown", "s"), ("exit_at", "t"), ("reviewed_by", ""), ("review_notes", "r")])
         cw.add_actions(self.t, rows, lambda r: [("view", cw.on_row(self.t, r["id"], self.inspect)), ("print", lambda: print_delivery(self, r["id"]))])
         st = cy.delivery_stats(d1, d2, channel=self.CHANNEL)
         self.k.set([("بانتظار المراجعة", st["out"], theme.AMBER), ("مرتجع للمبيعات للتعديل", st["fix"], theme.RED),
-                    ("تمت المراجعة ✓", st["invoiced"], theme.GREEN), ("في الطريق (بانتظار الخروج)", st["wait"], "#1D4ED8")])
+                    ("معتمد — مستني الفاتورة", st["approved"], "#0D9488"), ("اتفوترت ✓", st["invoiced"], theme.GREEN)])
         old = cy.delivery_stats(channel=self.CHANNEL)["approved"]
-        if self.b_issue: self.b_issue.setVisible(old > 0); self.b_issue.setText(f"إصدار فواتير الإذون القديمة ({old})")
+        if self.b_issue: self.b_issue.setVisible(old > 0); self.b_issue.setText(f"📄 إصدار الفاتورة النهائية للمعتمد ({old})")
         self.sum.setText(f"عدد الإذون المعروضة: {len(rows)} — {sum(r['total'] for r in rows):,.2f} ج.م")
 
     def _row(self):
@@ -372,8 +372,8 @@ class ReviewPage(QWidget):
     def _approve(self, ids):
         if not self._guard(): return
         if not ids: theme.info(self, "اختار إذن أو أكتر"); return
-        if not theme.ask(self, f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالفواتير بتبقى نهائية وتظهر في «الفواتير الإلكترونية» عشان تتبعت للضرائب."): return
-        n = cy.review_approve(ids, self.user.username); theme.info(self, f"اتعتمد {n} إذن ✓", "تم"); self.reload()
+        if not theme.ask(self, f"اعتماد {len(ids)} إذن (الورق مطابق)؟\nالإذن بيتعتمد للفوترة، وبعدها تطلّع الفاتورة النهائية من «فواتير المبيعات المحلية» (خطوة الفاتورة النهائية)."): return
+        n = cy.review_approve(ids, self.user.username); theme.info(self, f"اتعتمد {n} إذن للفوترة ✓ — روح «فواتير المبيعات المحلية» تطلّع الفاتورة النهائية.", "تم"); self.reload()
 
     def approve(self): self._approve(cw.selected_ids(self.t))
 
@@ -424,13 +424,13 @@ def issue_invoices(parent, user, channel="local"):
     """إذون قديمة اتعتمدت قبل الدورة الجديدة ومن غير فاتورة"""
     n = cy.delivery_stats(channel=channel)["approved"]
     if not n:
-        theme.info(parent, "مفيش إذون تسليم معتمدة مستنية فاتورة في الطابور.\n\n"
-                           "الزرار ده بيحوّل «إذون التسليم المعتمدة» لفواتير. لو إنت عامل «فاتورة يدوية» "
-                           "(+ فاتورة جديدة) فهي مكتملة لوحدها ومش محتاجة الخطوة دي.\n\n"
-                           "عشان يظهر إذن هنا: اعمل تصريح بيع ← اعتماد ← إذن مخزن/تسليم، "
-                           "وبعدها يتعمد من «مراجعة إذون التسليم».", "طابور الفواتير فاضي")
+        theme.info(parent, "مفيش إذون معتمدة من المراجعة مستنية الفاتورة النهائية.\n\n"
+                           "ده آخر خطوة في الدورة: بعد ما المراجعة تعتمد الإذن، من هنا تطلع الفاتورة النهائية "
+                           "وتبقى جاهزة للضرائب.\n\n"
+                           "عشان يظهر إذن هنا: تصريح بيع ← اعتماد ← إذن تسليم (مبيعات) ← صرف المخزن ← "
+                           "البوابة ← مراجعة (اعتماد).", "مفيش إذون مستنية الفاتورة النهائية")
         return []
-    if not theme.ask(parent, f"إصدار {n} فاتورة نهائية للإذون القديمة المعتمدة؟"): return []
+    if not theme.ask(parent, f"إصدار الفاتورة النهائية لـ{n} إذن معتمد من المراجعة؟\nالفواتير بتبقى نهائية وجاهزة للإرسال للضرائب."): return []
     ids = [r["id"] for r in cy.deliveries_list(None, None, cy.D_APPROVED, channel=channel)]
     nums = cy.issue_invoices(ids, user.username)
     theme.info(parent, f"اتعملت {len(nums)} فاتورة: {'، '.join(nums[:15])}{' …' if len(nums) > 15 else ''}", "تم")

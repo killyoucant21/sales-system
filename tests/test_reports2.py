@@ -24,7 +24,7 @@ def test_reports_and_credit(tmp_path):
     with pytest.raises(ValueError): cy.approve_permits([pid], "حسام")
     assert cy.approve_permits([pid], "حسام", override=True) == 1
     _, rem = cy.permit_remaining(pid)
-    d = cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, "أمين"); cy.sales_issue([d], "خ"); cy.gate_exit([d], "أمن"); cy.review_approve([d], "م")
+    d = cy.create_delivery(pid, {l["id"]: l["rem_boxes"] for l in rem}, "أمين"); cy.sales_issue([d], "خ"); cy.gate_exit([d], "أمن"); cy.review_approve([d], "م"); cy.issue_invoices([d], "م")
     today = dt.date.today()
     for name in sv.REPORTS[:4] + [sv.REPORTS[5]]:
         head, rows, tot = sv.report(name, today.replace(day=1), today)

@@ -429,14 +429,14 @@ def _finish(s, d, user_name=""):
 
 # ---------------------------------------------------------------- المراجعة
 def review_approve(ids, user_name="", notes=""):
+    """المراجعة بتعتمد الإذن بس (معتمد للفوترة) — الفاتورة النهائية بقت خطوة منفصلة بعد المراجعة."""
     n = 0
     with db.session() as s:
         for d in s.scalars(select(Delivery).where(Delivery.id.in_(ids))):
             if d.status == D_OUT:
                 d.reviewed_by = user_name; d.reviewed_at = dt.datetime.now()
                 if notes: d.review_notes = notes
-                if d.invoice_id: _finish(s, d, user_name)
-                else: d.status = D_APPROVED          # إذن قديم من غير فاتورة: يتفوتر بالطريقة القديمة
+                d.status = D_APPROVED          # معتمد للفوترة — مستني الفاتورة النهائية (خطوة 7)
                 n += 1
         s.commit()
     return n
@@ -511,13 +511,20 @@ def _make_invoice(s, d, user_name, status="نهائية"):
 
 # ---------------------------------------------------------------- إصدار الفواتير (الطريقة القديمة — للإذون المعتمدة من غير فاتورة)
 def issue_invoices(ids=None, user_name=""):
-    """إذون قديمة اتراجعت من غير فاتورة (D_APPROVED): فاتورة نهائية لكل إذن — بترجّع أرقام الفواتير"""
+    """الخطوة الأخيرة (7): إصدار الفاتورة النهائية للإذون المعتمدة من المراجعة (D_APPROVED).
+    لو عليها فاتورة مسودة أصلًا → تبقى نهائية وجاهزة للضرائب؛ لو من غير فاتورة (إذن قديم) → فاتورة جديدة نهائية.
+    بترجّع أرقام الفواتير."""
     out = []
     with db.session() as s:
         st = select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit)).where(Delivery.status == D_APPROVED)
         if ids is not None: st = st.where(Delivery.id.in_(ids))
         for d in s.scalars(st.order_by(Delivery.id)):
-            out.append(_make_invoice(s, d, user_name, "نهائية")); d.status = D_INVOICED
+            if d.invoice_id:
+                _finish(s, d, user_name)                 # الفاتورة المسودة تبقى نهائية بتاريخ اليوم
+                inv = s.get(Invoice, d.invoice_id)
+                out.append(inv.number if inv else "")
+            else:
+                out.append(_make_invoice(s, d, user_name, "نهائية")); d.status = D_INVOICED
         s.commit()
     return out
 

@@ -49,6 +49,8 @@ def test_full_cycle(env):
     assert cy.review_return([did], "الكمية مش مطابقة", "rev") == 1 and cy.get_delivery(did).status == cy.D_FIX
     cy.sales_issue([did], "sales"); assert cy.get_delivery(did).status == cy.D_OUT     # اتعدّلت ورجعت للمراجعة
     assert cy.review_approve([did], "rev") == 1
+    d = cy.get_delivery(did); assert d.status == cy.D_APPROVED and d.invoice.status == "مسودة"   # المراجعة بتعتمد بس
+    cy.issue_invoices([did], "inv")        # الفاتورة النهائية خطوة منفصلة بعد المراجعة
     d = cy.get_delivery(did); assert d.status == cy.D_INVOICED and d.invoice.number == "A-1" and d.invoice.status == "نهائية"
     assert sv.item_balance(a) == pytest.approx(854)          # مفيش خصم تاني
     assert sv.customer_balance(cid)["balance"] == d.total
@@ -88,6 +90,8 @@ def test_cash_cycle(env):
     cy.sales_issue([did], "cash"); cy.gate_exit([did], "gate")
     assert cy.delivery_stats(channel="cash")["out"] == 1 and cy.delivery_stats(channel="local")["out"] == 0
     cy.review_approve([did], "rev")
+    assert cy.get_delivery(did).status == cy.D_APPROVED       # المراجعة بتعتمد بس
+    cy.issue_invoices([did], "inv")
     assert cy.get_delivery(did).status == cy.D_INVOICED
     with pytest.raises(ValueError): cy.instant_approve(pid, "x")
 

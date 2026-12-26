@@ -54,8 +54,9 @@ def test_cycle_screens(boss):
     sec.t.setCurrentCell(0, 0); monkeypatch_ask = lambda *a, **k: True
     theme.ask = monkeypatch_ask; sec.do_exit(); assert cy.get_delivery(d.did).status == cy.D_OUT
     rv = w.pages["مراجعة إذون تسليم المبيعات آجل"]; rv.reload(); assert rv.t.rowCount() == 1
-    rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_INVOICED
-    assert cy.get_delivery(d.did).invoice.status == "نهائية"
+    rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_APPROVED   # المراجعة بتعتمد بس
+    cy.issue_invoices([d.did], "inv")                        # الفاتورة النهائية خطوة منفصلة
+    assert cy.get_delivery(d.did).status == cy.D_INVOICED and cy.get_delivery(d.did).invoice.status == "نهائية"
     inq = w.pages["استعلام منصرف الأصناف بإذون"]; inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
     pr = w.pages["تعديل أسعار الأصناف"]; pr.show_items(); assert pr.t.rowCount() == 1
     from sales.ui.extra_pages import SmartPriceDialog
