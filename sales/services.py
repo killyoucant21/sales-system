@@ -55,7 +55,7 @@ def login(username, password):
 
 
 SHIFTS = {1: ("الوردية الأولى", "07:30", "15:00"), 2: ("الوردية التانية", "15:00", "22:30"), 3: ("الوردية التالتة", "22:30", "07:30")}
-SHIFT_LIMITED = ("delivery_review", "permit_approve")        # الصلاحيات اللي ينفع تتقفل على ورديات (المراجعة + الاعتماد)
+SHIFT_LIMITED = ()        # مفيش تقييد بالوردية — الصلاحية بس هي اللي بتتحكم (أي وقت)
 
 
 def current_shift(now=None) -> int:
@@ -84,9 +84,9 @@ def has_perm(user, perm) -> bool:
     return bool(user and (user.is_admin or perm in (user.perms or "").split(",")))
 
 
-def shift_block_msg(user, what="العملية") -> str:
+def shift_block_msg(user, what="المراجعة") -> str:
     sh = [int(x) for x in (getattr(user, "review_shifts", "") or "").split(",") if x.strip().isdigit()]
-    return ("صلاحيتك (المراجعة/الاعتماد) في " + " و".join(shift_label(n) for n in sh) + " بس — دلوقتي " + shift_label(current_shift())) if sh else f"مالكش صلاحية {what}"
+    return (f"صلاحية {what} عندك في " + " و".join(shift_label(n) for n in sh) + " بس — دلوقتي " + shift_label(current_shift())) if sh else f"مالكش صلاحية {what}"
 
 
 def update_user(uid, full_name=None, perms=None, is_admin=None, active=None, new_password=None, review_shifts=None,

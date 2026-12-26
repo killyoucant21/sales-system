@@ -158,7 +158,8 @@ def test_review_shifts(tmp_path):
     u = sv.login("night", "1234")
     at = lambda h, m: dt.datetime(2026, 12, 20, h, m)
     assert sv.current_shift(at(7, 30)) == 1 and sv.current_shift(at(15, 0)) == 2 and sv.current_shift(at(22, 30)) == 3 and sv.current_shift(at(3, 0)) == 3
-    assert not sv.can(u, "delivery_review", at(10, 0)) and sv.can(u, "delivery_review", at(16, 0)) and not sv.can(u, "delivery_review", at(23, 0))
+    # مفيش تقييد بالوردية بعد كده — الصلاحية بتشتغل في أي وقت حتى لو اتسجّلت ورديات للموظف (للعرض بس)
+    assert sv.can(u, "delivery_review", at(10, 0)) and sv.can(u, "delivery_review", at(16, 0)) and sv.can(u, "delivery_review", at(23, 0))
     assert sv.has_perm(u, "delivery_review")
     sv.update_user(uid, review_shifts=[]); u = sv.login("night", "1234")
     assert sv.can(u, "delivery_review", at(10, 0))
