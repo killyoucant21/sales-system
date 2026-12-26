@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QCo
                                QAbstractItemView, QDialog, QFormLayout, QDoubleSpinBox, QDateEdit, QLabel, QFileDialog, QHeaderView)
 from sqlalchemy import select
 from .. import db, services as sv
-from ..models import Warehouse, Item
+from ..models import Warehouse, Item, StockMove
 from . import theme, table_tools as tt
 from .items_page import ItemPicker
 
@@ -136,3 +136,114 @@ class StockPage(QWidget):
         msg = f"اتسجّل {r['added']:,} سطر كـ «{kind}»."
         if r["errors"]: msg += f"\n\nمشاكل ({len(r['errors'])}):\n" + "\n".join(r["errors"][:15])
         theme.info(self, msg, "استيراد الأرصدة"); self.reload()
+
+
+# ===================================================================== تحويل بين المخازن
+class WarehouseTransferPage(QWidget):
+    """تحويل رصيد صنف من مخزن لمخزن (حركتين مربوطتين: صادر من المصدر + وارد للهدف)."""
+    def __init__(self, user):
+        super().__init__(); self.user = user; self.item_id = None
+        v = QVBoxLayout(self); v.addWidget(theme.h2("تحويل بين المخازن"))
+        v.addWidget(theme.hint("حوّل كمية صنف من مخزن لمخزن تاني. البرنامج بيتأكد إن الرصيد في المخزن المصدر يكفي."))
+        f = QFormLayout()
+        self.from_wh = warehouses_combo(all_label=None); f.addRow("من مخزن", self.from_wh)
+        self.to_wh = warehouses_combo(all_label=None); f.addRow("إلى مخزن", self.to_wh)
+        rowi = QHBoxLayout(); self.item = QLineEdit(); self.item.setReadOnly(True); self.item.setPlaceholderText("اختار الصنف…")
+        rowi.addWidget(self.item, 1); rowi.addWidget(theme.btn("🔍 اختيار صنف", "", self.pick)); f.addRow("الصنف", rowi)
+        self.qty = QDoubleSpinBox(); self.qty.setRange(0, 1e9); self.qty.setDecimals(2); self.qty.setGroupSeparatorShown(True); f.addRow("الكمية (م²)", self.qty)
+        self.boxes = QDoubleSpinBox(); self.boxes.setRange(0, 1e9); self.boxes.setDecimals(2); f.addRow("الكراتين", self.boxes)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
+        v.addLayout(f)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{theme.RED}"); v.addWidget(self.err)
+        b = QHBoxLayout(); b.addWidget(theme.btn("↔ تنفيذ التحويل", "primary", self.do_transfer)); b.addStretch()
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "تحويلات المخازن"))); v.addLayout(b)
+        self.t = QTableWidget(0, 7); self.t.setHorizontalHeaderLabels(["التاريخ", "الصنف", "من/إلى", "الاتجاه", "م²", "كراتين", "بواسطة"])
+        self.t.setEditTriggers(QAbstractItemView.NoEditTriggers); self.t.setLayoutDirection(Qt.RightToLeft)
+        self.t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); v.addWidget(self.t, 1)
+
+    def refresh(self): pass
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not getattr(self, "_loaded", False): self._loaded = True; self.reload()
+
+    def pick(self):
+        d = ItemPicker(self)
+        if d.exec() and d.picked:
+            self.item_id = d.picked
+            with db.session() as s:
+                it = s.get(Item, self.item_id); self.item.setText(f"{it.code} — {it.name} {it.size or ''}"); self._code = it.code
+
+    def do_transfer(self):
+        self.err.setText("")
+        if not self.item_id: self.err.setText("اختار الصنف الأول"); return
+        try:
+            sv.transfer_stock(self._code, self.from_wh.currentData(), self.to_wh.currentData(),
+                              self.qty.value(), self.boxes.value(), self.user.username,
+                              self.date.date().toPython(), self.notes.text().strip())
+        except ValueError as e:
+            self.err.setText(str(e)); return
+        theme.info(self, "تم التحويل بنجاح.", "تحويل بين المخازن")
+        self.qty.setValue(0); self.boxes.setValue(0); self.notes.clear(); self.reload()
+
+    def reload(self, *_):
+        from sqlalchemy import select as _sel
+        with db.session() as s:
+            rows = list(s.scalars(_sel(StockMove).where(StockMove.kind.in_(["تحويل صادر", "تحويل وارد"]))
+                                  .order_by(StockMove.id.desc()).limit(300)))
+            data = []
+            for m in rows:
+                it = s.get(Item, m.item_id); wh = s.get(Warehouse, m.warehouse_id)
+                data.append((str(m.date), f"{it.code if it else ''} — {it.name if it else ''}", wh.name if wh else "",
+                             m.kind, f"{abs(m.qty):,.2f}", f"{abs(m.boxes):,.2f}", m.created_by or ""))
+        self.t.setRowCount(len(data))
+        for r, row in enumerate(data):
+            for c, val in enumerate(row):
+                self.t.setItem(r, c, QTableWidgetItem(str(val)))
+
+
+# ===================================================================== جرد المخزن
+class StocktakePage(QWidget):
+    """جرد المخزن: حمّل أصناف المخزن برصيدها الدفتري، اكتب الفعلي، ورحّل → بيعمل تسوية بالفرق."""
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = QVBoxLayout(self); v.addWidget(theme.h2("جرد المخزن"))
+        v.addWidget(theme.hint("اختار المخزن وحمّل الأصناف، اكتب الكمية الفعلية جنب كل صنف، وبعدين «ترحيل الجرد» — هيعمل تسوية بفرق (الفعلي − الدفتري)."))
+        b = QHBoxLayout(); b.addWidget(QLabel("المخزن")); self.wh = warehouses_combo(all_label=None); b.addWidget(self.wh)
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالكود/الاسم…"); self.q.setMaximumWidth(260); b.addWidget(self.q)
+        b.addWidget(theme.btn("تحميل الأصناف", "primary", self.load)); b.addStretch()
+        b.addWidget(theme.btn("✓ ترحيل الجرد", "green", self.post))
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "جرد المخزن"))); v.addLayout(b)
+        self.t = QTableWidget(0, 6); self.t.setHorizontalHeaderLabels(["الكود", "الاسم", "المقاس", "الفرز", "الرصيد الدفتري (م²)", "الفعلي (م²)"])
+        self.t.setLayoutDirection(Qt.RightToLeft); self.t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        v.addWidget(self.t, 1); self.lbl = theme.hint(""); v.addWidget(self.lbl)
+
+    def refresh(self): pass
+
+    def load(self, *_):
+        wid = self.wh.currentData()
+        if not wid: theme.warn(self, "اختار المخزن"); return
+        rows = sv.stocktake_rows(wid, self.q.text().strip())
+        self._rows = rows; self.t.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            for c, key in enumerate(["code", "name", "size", "sorting"]):
+                it = QTableWidgetItem(str(row.get(key) or "")); it.setFlags(it.flags() & ~Qt.ItemIsEditable); self.t.setItem(r, c, it)
+            sysit = QTableWidgetItem(f"{row['system_qty']:,.2f}"); sysit.setFlags(sysit.flags() & ~Qt.ItemIsEditable); self.t.setItem(r, 4, sysit)
+            cnt = QTableWidgetItem(f"{row['system_qty']:,.2f}"); self.t.setItem(r, 5, cnt)      # الفعلي = الدفتري افتراضيًا
+        self.lbl.setText(f"عدد الأصناف: {len(rows)} — عدّل عمود «الفعلي» لما يختلف عن الدفتري.")
+
+    def post(self):
+        wid = self.wh.currentData()
+        if not wid or not getattr(self, "_rows", None): theme.warn(self, "حمّل الأصناف الأول"); return
+        counts = {}
+        for r, row in enumerate(self._rows):
+            cell = self.t.item(r, 5)
+            try: counted = float((cell.text() if cell else "0").replace(",", ""))
+            except Exception: counted = row["system_qty"]
+            counts[row["item_id"]] = counted
+        if not theme.ask(self, "هيتم ترحيل الجرد وعمل تسويات بالفرق. متأكد؟"): return
+        try: res = sv.post_stocktake(wid, counts, self.user.username, __import__("datetime").date.today())
+        except ValueError as e: theme.warn(self, str(e)); return
+        theme.info(self, f"تم ترحيل الجرد.\nاتسوّى {res['adjusted']} صنف — صافي الفرق {res['total_diff']:,.2f} م².", "جرد المخزن")
+        self.load()

@@ -894,6 +894,69 @@ def p_stock(args):
                 headers=["#", "كود الصنف", "الصنف", "المقاس", "الفرز", "الرصيد (م²)", "الكراتين"], rows=rows)
 
 
+def p_warehouse_transfer(a):
+    ctx = PF.warehouse_transfer(a)
+    names = ctx.pop("wh_names", [])
+    ctx["saved"], ctx["note"] = _flash(a, "تم التحويل بنجاح.")
+    ctx["form"] = dict(title="↔ تحويل جديد", action=url_for("warehouse_transfer_do"), submit="تنفيذ التحويل",
+                       fields=[dict(name="from_wh", label="من مخزن", type="select", options=names, required=True),
+                               dict(name="to_wh", label="إلى مخزن", type="select", options=names, required=True),
+                               dict(name="code", label="كود الصنف", required=True, w=140),
+                               dict(name="qty", label="الكمية (م²)", type="number", required=True, w=120),
+                               dict(name="boxes", label="الكراتين", type="number", w=100),
+                               dict(name="notes", label="ملاحظات", w=180)])
+    return ctx
+
+
+def p_warehouse_stocktake(a):
+    whs = sv.warehouses()
+    wid = a.get("wh")
+    wid = int(wid) if wid and str(wid).isdigit() else (whs[0]["id"] if whs else None)
+    rows = sv.stocktake_rows(wid, (a.get("q") or "").strip()) if wid else []
+    saved, note = _flash(a, "تم ترحيل الجرد بنجاح.")
+    return dict(_template="stocktake.html", heading="جرد المخزن", warehouses=whs, wid=wid,
+                rows=rows, q=(a.get("q") or ""), saved=saved, note=note, active="warehouse_stocktake",
+                open_group="المخازن")
+
+
+@app.route("/p/warehouse_stocktake/apply", methods=["POST"])
+def warehouse_stocktake_apply():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    wid = request.form.get("wh")
+    counts = {}
+    for k, v in request.form.items():
+        if k.startswith("cnt_"):
+            try: counts[int(k[4:])] = float((v or "0").replace(",", ""))
+            except Exception: pass
+    try:
+        res = sv.post_stocktake(int(wid), counts, user_name=_uname(u))
+    except Exception as e:
+        return redirect(url_for("page", key="warehouse_stocktake", wh=wid, saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="warehouse_stocktake", wh=wid, saved="ok",
+                            msg=f"اتسوّى {res['adjusted']} صنف — صافي الفرق {res['total_diff']:,.2f} م²"))
+
+
+@app.route("/p/warehouse_transfer/do", methods=["POST"])
+def warehouse_transfer_do():
+    u = _user()
+    if not u:
+        return redirect(url_for("login"))
+    from sales.models import Warehouse
+    try:
+        with db.session() as s:
+            by_name = {w.name: w.id for w in s.query(Warehouse).all()}
+        fid = by_name.get(request.form.get("from_wh", ""))
+        tid = by_name.get(request.form.get("to_wh", ""))
+        sv.transfer_stock(request.form.get("code", ""), fid, tid,
+                          float(request.form.get("qty") or 0), float(request.form.get("boxes") or 0),
+                          user_name=_uname(u), notes=request.form.get("notes", ""))
+    except Exception as e:
+        return redirect(url_for("page", key="warehouse_transfer", saved="err", msg=str(e)[:120]))
+    return redirect(url_for("page", key="warehouse_transfer", saved="ok"))
+
+
 @app.route("/p/stock/adjust", methods=["POST"])
 def stock_adjust():
     u = _user()
@@ -1650,6 +1713,8 @@ PAGES["export_prices"] = p_export_prices
 PAGES["approve_local"] = p_approve_local
 PAGES["chat"] = p_chat
 PAGES["fin_cash_out"] = p_fin_cash_out
+PAGES["warehouse_transfer"] = p_warehouse_transfer
+PAGES["warehouse_stocktake"] = p_warehouse_stocktake
 PAGES["fin_cash_in"] = p_fin_cash_in
 PAGES["fin_statement"] = p_fin_statement
 PAGES["security_exit"] = p_security_exit

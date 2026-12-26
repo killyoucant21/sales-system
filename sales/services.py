@@ -644,6 +644,74 @@ def add_stock_move(item_id, warehouse_id, qty, boxes=0.0, kind="وارد", date=
                         kind=kind, notes=notes, created_by=user_name)); s.commit()
 
 
+def warehouses(active_only=True) -> list[dict]:
+    """قائمة المخازن [{id, name}]."""
+    with db.session() as s:
+        st = select(Warehouse).order_by(Warehouse.id)
+        if active_only: st = st.where(Warehouse.active == True)  # noqa
+        return [dict(id=w.id, name=w.name) for w in s.scalars(st)]
+
+
+def _item_id_by_code(s, code):
+    return s.scalar(select(Item.id).where(Item.code == code))
+
+
+def transfer_stock(item_code, from_wh, to_wh, qty, boxes=0.0, user_name="", date=None, notes=""):
+    """تحويل بين المخازن: بيطلّع من المخزن المصدر (سالب) ويدخل المخزن الهدف (موجب) بنفس الكمية — حركتين مربوطتين.
+    بيتأكد إن الرصيد في المصدر يكفي."""
+    qty = _f(qty); boxes = _f(boxes)
+    if not item_code: raise ValueError("اختار الصنف")
+    if not from_wh or not to_wh: raise ValueError("اختار المخزن المصدر والهدف")
+    if int(from_wh) == int(to_wh): raise ValueError("المخزن المصدر والهدف لازم يكونوا مختلفين")
+    if qty <= 0 and boxes <= 0: raise ValueError("اكتب الكمية")
+    with db.session() as s:
+        iid = _item_id_by_code(s, item_code) if not str(item_code).isdigit() else int(item_code)
+        if not iid: raise ValueError(f"الصنف «{item_code}» مش موجود")
+        bal = r2(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == iid, StockMove.warehouse_id == int(from_wh))))
+        if qty > bal + 0.0001:
+            raise ValueError(f"الرصيد في المخزن المصدر ({bal:,.2f} م²) أقل من كمية التحويل ({qty:,.2f} م²)")
+        d = date or dt.date.today(); nt = (notes or "").strip()
+        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(from_wh), qty=-qty, boxes=-boxes, kind="تحويل صادر",
+                        notes=nt or "تحويل بين المخازن", created_by=user_name))
+        s.add(StockMove(date=d, item_id=iid, warehouse_id=int(to_wh), qty=qty, boxes=boxes, kind="تحويل وارد",
+                        notes=nt or "تحويل بين المخازن", created_by=user_name))
+        s.commit()
+    try:
+        from .hr import log_action
+        log_action("تحويل مخزون", str(item_code), f"{qty:,.2f} م² من مخزن {from_wh} إلى {to_wh}", user_name or None)
+    except Exception:
+        pass
+
+
+def stocktake_rows(warehouse_id, q=""):
+    """صفوف الجرد: كل صنف له رصيد في المخزن + الرصيد الدفتري الحالي (عشان يكتب الفعلي جنبه)."""
+    rows = stock_balances(warehouse_id=warehouse_id, q=q, only_nonzero=False)
+    return [dict(item_id=r[0], code=r[1], name=r[2], size=r[3], sorting=r[4], system_qty=r2(r[6])) for r in rows]
+
+
+def post_stocktake(warehouse_id, counts, user_name="", date=None):
+    """ترحيل الجرد: counts = {item_id: counted_qty}. بيعمل حركة تسوية بفرق (الفعلي − الدفتري) لكل صنف اختلف.
+    بيرجّع عدد الأصناف اللي اتسوّت وإجمالي الفرق."""
+    if not warehouse_id: raise ValueError("اختار المخزن")
+    d = date or dt.date.today(); n = 0; total_diff = 0.0
+    with db.session() as s:
+        for iid, counted in (counts or {}).items():
+            counted = _f(counted)
+            book = r2(s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(StockMove.item_id == int(iid), StockMove.warehouse_id == int(warehouse_id))))
+            diff = r2(counted - book)
+            if abs(diff) < 0.0001: continue
+            s.add(StockMove(date=d, item_id=int(iid), warehouse_id=int(warehouse_id), qty=diff, boxes=0,
+                            kind="تسوية جرد", notes=f"جرد: الفعلي {counted:,.2f} − الدفتري {book:,.2f}", created_by=user_name))
+            n += 1; total_diff += diff
+        s.commit()
+    try:
+        from .hr import log_action
+        log_action("جرد مخزن", str(warehouse_id), f"تسوية {n} صنف — صافي الفرق {total_diff:,.2f} م²", user_name or None)
+    except Exception:
+        pass
+    return dict(adjusted=n, total_diff=r2(total_diff))
+
+
 def stock_balances(warehouse_id=None, q="", only_nonzero=True):
     """[(item_id, code, name, size, sorting, warehouse, qty, boxes)]"""
     with db.session() as s:

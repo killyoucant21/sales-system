@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hdr">
+  <h1>جرد المخزن</h1>
+  <p>اختار المخزن، اكتب الكمية الفعلية جنب كل صنف، وبعدين «ترحيل الجرد» — هيعمل تسوية بفرق (الفعلي − الدفتري).</p>
+</div>
+
+{% if saved=='ok' %}<div class="flash ok">{{ msg or 'تم ترحيل الجرد بنجاح.' }}</div>{% endif %}
+{% if saved=='err' %}<div class="flash err">{{ msg or 'حصل خطأ.' }}</div>{% endif %}
+
+<div class="card">
+  <form method="get" action="{{ url_for('page', key='warehouse_stocktake') }}" class="toolbar">
+    <label class="muted">المخزن:</label>
+    <select name="wh" onchange="this.form.submit()">
+      {% for w in warehouses %}<option value="{{ w.id }}" {{ 'selected' if w.id==wid }}>{{ w.name }}</option>{% endfor %}
+    </select>
+    <input type="text" name="q" value="{{ q }}" placeholder="بحث بالكود/الاسم…" style="min-width:200px">
+    <button class="btn" type="submit">عرض</button>
+  </form>
+</div>
+
+<div class="card">
+  <form method="post" action="{{ url_for('warehouse_stocktake_apply') }}">
+    <input type="hidden" name="wh" value="{{ wid }}">
+    <div style="overflow-x:auto">
+    <table class="tbl">
+      <thead><tr><th>الكود</th><th>الاسم</th><th>المقاس</th><th>الفرز</th><th>الرصيد الدفتري (م²)</th><th>الفعلي (م²)</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.code }}</td><td>{{ r.name }}</td><td>{{ r.size }}</td><td>{{ r.sorting }}</td>
+          <td>{{ '%.2f'|format(r.system_qty) }}</td>
+          <td><input type="number" step="any" name="cnt_{{ r.item_id }}" value="{{ '%.2f'|format(r.system_qty) }}" style="width:110px"></td>
+        </tr>
+        {% endfor %}
+        {% if not rows %}<tr><td colspan="6" class="muted" style="text-align:center;padding:26px">مفيش أصناف في المخزن ده</td></tr>{% endif %}
+      </tbody>
+    </table>
+    </div>
+    {% if rows %}<button class="btn green" type="submit" style="margin-top:12px" onclick="return confirm('هيتم ترحيل الجرد وعمل تسويات بالفرق. متأكد؟')">✓ ترحيل الجرد</button>{% endif %}
+  </form>
+</div>
+{% endblock %}

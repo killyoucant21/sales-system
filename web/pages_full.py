@@ -296,6 +296,24 @@ def cash_out(a):
     return page("صادر الصندوق — المصروفات", "المصروفات النقدية الصادرة.", fin.expenses_list(), "#CA8A04", cf_entity="expense")
 
 
+def warehouse_transfer(a):
+    """تحويل بين المخازن — فورم + آخر التحويلات."""
+    from sales.models import StockMove, Item as _It, Warehouse as _Wh
+    whs = sv.warehouses()
+    names = [w["name"] for w in whs]
+    with db.session() as s:
+        recent = list(s.query(StockMove).filter(StockMove.kind.in_(["تحويل صادر", "تحويل وارد"]))
+                      .order_by(StockMove.id.desc()).limit(200))
+        rows = []
+        for m in recent:
+            it = s.get(_It, m.item_id); wh = s.get(_Wh, m.warehouse_id)
+            rows.append(_tbl([str(m.date), f"{it.code if it else ''} — {it.name if it else ''}", wh.name if wh else "",
+                              m.kind, f"{abs(m.qty):,.2f}", f"{abs(m.boxes):,.2f}", m.created_by or ""]))
+    return dict(heading="تحويل بين المخازن", hdr_class="#D97706", wh_names=names,
+                subtitle="حوّل كمية صنف من مخزن لمخزن تاني (البرنامج بيتأكد إن رصيد المصدر يكفي).",
+                headers=["التاريخ", "الصنف", "المخزن", "الاتجاه", "م²", "كراتين", "بواسطة"], rows=rows)
+
+
 def cost_profit(a):
     """تكلفة وربحية الأصناف — للعرض فقط."""
     q = (a.get("q") or "").strip()
@@ -629,7 +647,7 @@ FULL_NAV = [
         ("export_review", "مراجعة التصدير (المالية)"), ("fx_rate", "سعر صرف العملة (الدولار)"),
         ("export_prices", "قائمة أسعار التصدير")]),
     ("المخازن", "📦", "#D97706", [
-        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("cost_profit", "تكلفة وربحية الأصناف")]),
+        ("deliveries", "صرف وتسليم المبيعات"), ("stock", "أرصدة المخزون"), ("warehouse_transfer", "تحويل بين المخازن"), ("warehouse_stocktake", "جرد المخزن"), ("cost_profit", "تكلفة وربحية الأصناف")]),
     ("الإدارة المالية والحسابات", "🏦", "#CA8A04", [
         ("fin_cash_in", "وارد الصندوق"), ("fin_cash_out", "صادر الصندوق"), ("fin_cashbox", "يومية حركة الخزينة"),
         ("fin_checks", "وارد الشيكات (أوراق القبض)"), ("fin_bank", "المقبوضات البنكية"),
