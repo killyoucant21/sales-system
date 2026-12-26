@@ -4,7 +4,7 @@ import datetime as dt
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from . import db
-from .models import Payment, Expense, CashMove, Customer, Setting, AccountNode, Invoice, InvoiceLine
+from .models import Payment, Expense, CashMove, Customer, Setting, AccountNode, Invoice, InvoiceLine, RoutingLine
 
 EXPENSE_CATS = ["كهرباء ومياه", "إيجار", "نقل وشحن", "صيانة", "مرتبات", "مصاريف إدارية", "عمولات", "ضرائب ورسوم",
                 "دعاية وتسويق", "مشتريات نثرية", "بنزين وانتقالات", "أخرى"]
@@ -82,7 +82,38 @@ def _audit(action, target="", detail="", user=""):
         pass
 
 
-def add_expense(category, amount, user_name="", date=None, method="نقدي", ref="", notes="", number=None, account=""):
+def _r2(x): return round(float(x or 0), 2)
+
+
+def save_routing(doc_type, doc_id, lines):
+    """يحفظ سطور التوجيه الحسابي لمستند (صرف/وارد/صادر خزنة) — بيستبدل القديم.
+    lines: list[dict(main, sub, amount, discount, net, notes)]."""
+    with db.session() as s:
+        for old in s.scalars(select(RoutingLine).where(RoutingLine.doc_type == doc_type, RoutingLine.doc_id == doc_id)):
+            s.delete(old)
+        for i, ln in enumerate(lines or []):
+            amt = _r2(ln.get("amount")); disc = _r2(ln.get("discount"))
+            nt = ln.get("net"); net = _r2(nt) if nt not in (None, "") else _r2(amt - disc)
+            main = (ln.get("main") or "").strip(); sub = (ln.get("sub") or "").strip()
+            if not main and not sub and amt == 0: continue
+            s.add(RoutingLine(doc_type=doc_type, doc_id=doc_id, main_account=main, sub_account=sub,
+                              amount=amt, discount=disc, net=net, notes=(ln.get("notes") or "").strip(), sort=i))
+        s.commit()
+
+
+def routing_for(doc_type, doc_id) -> list[dict]:
+    with db.session() as s:
+        rows = s.scalars(select(RoutingLine).where(RoutingLine.doc_type == doc_type, RoutingLine.doc_id == doc_id)
+                         .order_by(RoutingLine.sort, RoutingLine.id)).all()
+        return [dict(id=r.id, main=r.main_account, sub=r.sub_account, amount=r.amount,
+                     discount=r.discount, net=r.net, notes=r.notes) for r in rows]
+
+
+def routing_total(doc_type, doc_id) -> float:
+    return _r2(sum(r["net"] for r in routing_for(doc_type, doc_id)))
+
+
+def add_expense(category, amount, user_name="", date=None, method="نقدي", ref="", notes="", number=None, account="", routing=None):
     amount = round(float(amount or 0), 2)
     if amount <= 0: raise ValueError("اكتب المبلغ")
     if not (category or "").strip(): raise ValueError("اختار بند المصروف")
@@ -90,7 +121,8 @@ def add_expense(category, amount, user_name="", date=None, method="نقدي", re
         if number and s.scalar(select(func.count(Expense.id)).where(Expense.number == number)): raise ValueError("رقم المصروف موجود")
         e = Expense(number=number or _next(s, Expense, "EX", "ex_next"), date=date or dt.date.today(), category=category.strip(),
                     amount=amount, method=method, ref=(ref or "").strip(), notes=(notes or "").strip(), account=(account or "").strip(), created_by=user_name)
-        s.add(e); s.commit(); num = e.number
+        s.add(e); s.commit(); num = e.number; eid = e.id
+    if routing: save_routing("expense", eid, routing)
     _audit("صرف نقدية", num, f"{category.strip()} — {amount:,.2f} — توجيه: {account or '—'}", user_name)
     return num
 
@@ -118,7 +150,7 @@ def expenses_list(d1=None, d2=None, q="", category="") -> list[dict]:
 
 
 # ----------------------------------------------------------------- الخزنة
-def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=None, account=""):
+def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=None, account="", routing=None):
     amount = round(float(amount or 0), 2)
     if amount <= 0: raise ValueError("اكتب المبلغ")
     if direction not in ("وارد", "منصرف"): raise ValueError("النوع")
@@ -126,7 +158,8 @@ def add_cash(direction, amount, reason, user_name="", date=None, ref="", number=
     with db.session() as s:
         m = CashMove(number=number or _next(s, CashMove, "CM", "cm_next"), date=date or dt.date.today(), direction=direction,
                      amount=amount, reason=reason.strip(), ref=(ref or "").strip(), account=(account or "").strip(), created_by=user_name)
-        s.add(m); s.commit(); num = m.number
+        s.add(m); s.commit(); num = m.number; mid = m.id
+    if routing: save_routing("cashin" if direction == "وارد" else "cashout", mid, routing)
     _audit(f"خزنة {direction}", num, f"{amount:,.2f} — {reason.strip()}", user_name)
     return num
 

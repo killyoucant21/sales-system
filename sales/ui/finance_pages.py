@@ -2,11 +2,110 @@
 import datetime as dt
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QComboBox, QInputDialog, QDialog, QFormLayout,
-                               QDoubleSpinBox, QLineEdit, QDateEdit, QLabel)
+                               QDoubleSpinBox, QLineEdit, QDateEdit, QLabel, QTableWidget, QTableWidgetItem,
+                               QHeaderView, QAbstractItemView)
 from .. import services as sv, finance as fin
 from . import theme, cycle_widgets as cw, table_tools as tt
 
 PURPLE, GREEN, RED = "#7C3AED", theme.GREEN, theme.RED
+
+
+def _spin(val=0.0):
+    s = QDoubleSpinBox(); s.setRange(0, 1e9); s.setDecimals(2); s.setGroupSeparatorShown(True); s.setValue(float(val or 0)); return s
+
+
+class RoutingGrid(QWidget):
+    """شبكة التوجيه الحسابي متعددة السطور (مطابق للبرنامج القديم): رئيسي + فرعي + مبلغ + خصم + صافي.
+    صافي السطر = مبلغ − خصم، والإجمالي أسفل الشبكة = مجموع الصوافي."""
+    COLS = ["الحساب الرئيسي", "الحساب الفرعي / مركز التكلفة", "المبلغ", "خصم / استقطاع", "الصافي", ""]
+
+    def __init__(self, parent=None, on_total=None):
+        super().__init__(parent); self.on_total = on_total
+        self._map = {}
+        try:
+            for m in fin.account_tree():
+                self._map[m["name"]] = [x["name"] for x in m.get("subs", [])]
+        except Exception:
+            self._map = {}
+        v = QVBoxLayout(self); v.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout(); bar.addWidget(theme.btn("➕ سطر توجيه", "", self.add_row))
+        bar.addWidget(theme.btn("✕ حذف السطر", "", self.del_row)); bar.addStretch()
+        self.total_lbl = QLabel("الإجمالي: 0.00"); self.total_lbl.setStyleSheet(f"font-weight:bold;color:{PURPLE}")
+        bar.addWidget(self.total_lbl); v.addLayout(bar)
+        self.t = QTableWidget(0, len(self.COLS)); self.t.setHorizontalHeaderLabels(self.COLS)
+        self.t.setLayoutDirection(Qt.RightToLeft); self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t.setSelectionBehavior(QAbstractItemView.SelectRows); self.t.setMinimumHeight(150)
+        hh = self.t.horizontalHeader()
+        for i, mode in enumerate([QHeaderView.Stretch, QHeaderView.Stretch, QHeaderView.ResizeToContents,
+                                  QHeaderView.ResizeToContents, QHeaderView.ResizeToContents, QHeaderView.ResizeToContents]):
+            hh.setSectionResizeMode(i, mode)
+        v.addWidget(self.t)
+
+    def _mk_main(self, cur=""):
+        c = QComboBox(); c.setEditable(True); c.addItem("")
+        for m in self._map: c.addItem(m)
+        if cur and c.findText(cur) < 0: c.addItem(cur)
+        c.setCurrentText(cur); return c
+
+    def _mk_sub(self, main="", cur=""):
+        c = QComboBox(); c.setEditable(True); c.addItem("")
+        for s in self._map.get(main, []): c.addItem(s)
+        if cur and c.findText(cur) < 0: c.addItem(cur)
+        c.setCurrentText(cur); return c
+
+    def add_row(self, main="", sub="", amount=0.0, discount=0.0):
+        r = self.t.rowCount(); self.t.insertRow(r)
+        mc = self._mk_main(main); sc = self._mk_sub(main, sub)
+        amt = _spin(amount); disc = _spin(discount); net = QLabel("0.00"); net.setStyleSheet("font-weight:bold")
+        def refill_sub():
+            cur = sc.currentText(); sc.clear(); sc.addItem("")
+            for s in self._map.get(mc.currentText(), []): sc.addItem(s)
+            sc.setCurrentText(cur)
+        def recompute():
+            n = max(0.0, amt.value() - disc.value()); net.setText(f"{n:,.2f}"); self._update_total()
+        mc.currentTextChanged.connect(lambda _: refill_sub())
+        amt.valueChanged.connect(lambda _: recompute()); disc.valueChanged.connect(lambda _: recompute())
+        self.t.setCellWidget(r, 0, mc); self.t.setCellWidget(r, 1, sc)
+        self.t.setCellWidget(r, 2, amt); self.t.setCellWidget(r, 3, disc); self.t.setCellWidget(r, 4, net)
+        self.t.setCellWidget(r, 5, theme.btn("✕", "", lambda: self._remove(mc)))
+        recompute()
+
+    def _remove(self, marker):
+        for r in range(self.t.rowCount()):
+            if self.t.cellWidget(r, 0) is marker: self.t.removeRow(r); break
+        self._update_total()
+
+    def del_row(self):
+        r = self.t.currentRow()
+        if r >= 0: self.t.removeRow(r); self._update_total()
+
+    def _update_total(self):
+        self.total_lbl.setText(f"الإجمالي: {self.total_net():,.2f}")
+        if self.on_total: self.on_total(self.total_net())
+
+    def total_net(self):
+        tot = 0.0
+        for r in range(self.t.rowCount()):
+            a = self.t.cellWidget(r, 2); d = self.t.cellWidget(r, 3)
+            if a: tot += max(0.0, a.value() - (d.value() if d else 0))
+        return round(tot, 2)
+
+    def lines(self):
+        out = []
+        for r in range(self.t.rowCount()):
+            mc = self.t.cellWidget(r, 0); sc = self.t.cellWidget(r, 1)
+            amt = self.t.cellWidget(r, 2); disc = self.t.cellWidget(r, 3)
+            main = mc.currentText().strip() if mc else ""; sub = sc.currentText().strip() if sc else ""
+            a = amt.value() if amt else 0; dv = disc.value() if disc else 0
+            if not main and not sub and a == 0: continue
+            out.append(dict(main=main, sub=sub, amount=a, discount=dv, net=max(0.0, a - dv)))
+        return out
+
+    def set_lines(self, lines):
+        self.t.setRowCount(0)
+        for ln in lines or []:
+            self.add_row(ln.get("main", ""), ln.get("sub", ""), ln.get("amount", 0), ln.get("discount", 0))
+        self._update_total()
 
 
 def _account_combo(current=""):
@@ -44,13 +143,27 @@ class CashMoveDialog(QDialog):
         self.reason = QLineEdit(); self.reason.setPlaceholderText("سبب الحركة (مثال: إيداع في البنك / عهدة / إضافة رأس مال)"); f.addRow("البيان / السبب", self.reason)
         self.ref = QLineEdit(); f.addRow("مرجع / إيصال", self.ref)
         v.addLayout(f)
+        self.setMinimumWidth(680)
+        v.addWidget(theme.hint("توجيه متعدد السطور (اختياري) — لو استخدمته، المبلغ هيساوي مجموع صوافي السطور:"))
+        self.grid = RoutingGrid(on_total=self._sync_amount); v.addWidget(self.grid)
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED}"); v.addWidget(self.err)
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("حفظ", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
 
+    def _sync_amount(self, total):
+        if self.grid.lines():
+            self.amount.setValue(total); self.amount.setEnabled(False)
+        else:
+            self.amount.setEnabled(True)
+
     def save(self):
+        routing = self.grid.lines()
+        amt = self.grid.total_net() if routing else self.amount.value()
+        acc = self.account.currentData() or ""
+        if routing and not acc:
+            acc = routing[0]["sub"] or routing[0]["main"]
         try:
-            self.number = fin.add_cash(self.direction, self.amount.value(), self.reason.text(), self.user.username,
-                                       self.date.date().toPython(), self.ref.text(), account=self.account.currentData() or "")
+            self.number = fin.add_cash(self.direction, amt, self.reason.text(), self.user.username,
+                                       self.date.date().toPython(), self.ref.text(), account=acc, routing=routing or None)
         except ValueError as e:
             self.err.setText(str(e)); return
         self.accept()
@@ -144,6 +257,9 @@ class ExpenseDialog(QDialog):
         from . import cf_widgets as _cfw
         self._cf = _cfw.inputs("expense"); _cfw.add_to_form(f, self._cf)
         v.addLayout(f); self.method.currentTextChanged.connect(self._hint)
+        self.setMinimumWidth(680)
+        v.addWidget(theme.hint("توجيه متعدد السطور (اختياري) — لو استخدمته، المبلغ هيساوي مجموع صوافي السطور:"))
+        self.grid = RoutingGrid(on_total=self._sync_amount); v.addWidget(self.grid)
         self.hint = theme.hint(""); v.addWidget(self.hint); self._hint()
         self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED}"); v.addWidget(self.err)
         h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("حفظ", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
@@ -151,10 +267,21 @@ class ExpenseDialog(QDialog):
     def _hint(self, *_):
         self.hint.setText("هيتخصم من الخزنة (كاش)" if self.method.currentText() == "نقدي" else "من البنك — مش بيأثر على الخزنة")
 
+    def _sync_amount(self, total):
+        if self.grid.lines():
+            self.amount.setValue(total); self.amount.setEnabled(False)
+        else:
+            self.amount.setEnabled(True)
+
     def save(self):
-        try: self.number = fin.add_expense(self.cat.currentText(), self.amount.value(), self.user.username,
+        routing = self.grid.lines()
+        amt = self.grid.total_net() if routing else self.amount.value()
+        acc = self.account.currentData() or ""
+        if routing and not acc:
+            acc = routing[0]["sub"] or routing[0]["main"]
+        try: self.number = fin.add_expense(self.cat.currentText(), amt, self.user.username,
                                            self.date.date().toPython(), self.method.currentText(), self.ref.text(), self.notes.text(),
-                                           account=self.account.currentData() or "")
+                                           account=acc, routing=routing or None)
         except ValueError as e: self.err.setText(str(e)); return
         from . import cf_widgets as _cfw
         from ..models import Expense as _Exp
@@ -196,7 +323,9 @@ class ExpensesPage(QWidget):
         rid = cw.current_id(self.t)
         row = next((r for r in getattr(self, "rows", []) if r.get("id") == rid), None)
         if not row: theme.info(self, "اختار مصروف من الجدول الأول."); return
-        print_disbursement_voucher(self, row)
+        try: lines = fin.routing_for("expense", rid)
+        except Exception: lines = []
+        print_disbursement_voucher(self, row, lines)
 
     def _imp(self):
         from . import import_dialog as imp
@@ -611,8 +740,22 @@ def print_cash_receipt(parent, data):
 
 
 # ===================================================================== سند صرف نقدية احترافي (أصل + صورة)
-def _voucher_half(data, label, comp, amount, words):
+def _routing_table(lines):
+    if not lines: return ""
+    rows = "".join(
+        f'<tr><td>{l.get("main","")}</td><td>{l.get("sub","")}</td>'
+        f'<td>{float(l.get("amount") or 0):,.2f}</td><td>{float(l.get("discount") or 0):,.2f}</td>'
+        f'<td>{float(l.get("net") or 0):,.2f}</td></tr>' for l in lines)
+    tot = sum(float(l.get("net") or 0) for l in lines)
+    return ('<table class="rt"><tr><th>الحساب الرئيسي</th><th>الفرعي / مركز التكلفة</th><th>المبلغ</th>'
+            '<th>خصم</th><th>الصافي</th></tr>' + rows +
+            f'<tr class="tt"><td colspan="4">الإجمالي</td><td>{tot:,.2f}</td></tr></table>')
+
+
+def _voucher_half(data, label, comp, amount, words, lines=None):
     acc = data.get("account", "") or "………………"
+    routing = _routing_table(lines)
+    acc_row = routing if routing else f'<div class="rw"><span>التوجيه المحاسبي:</span><b>{acc}</b></div>'
     return (
         '<div class="vc">'
         f'<div class="hd"><div class="co">{comp}</div><div class="ti">سند صرف نقدية</div><div class="lbl">{label}</div></div>'
@@ -622,13 +765,13 @@ def _voucher_half(data, label, comp, amount, words):
         f'<div class="rw amt"><span>مبلغًا وقدره:</span><b>{amount:,.2f} ج.م</b></div>'
         f'<div class="rw"><span>فقط لا غير:</span><b>{words}</b></div>'
         f'<div class="rw"><span>وذلك عن:</span><b>{data.get("desc","") or data.get("notes","") or data.get("category","") or "………………"}</b></div>'
-        f'<div class="rw"><span>التوجيه المحاسبي:</span><b>{acc}</b></div>'
+        f'{acc_row}'
         '<div class="sg"><div>المستلم</div><div>المحاسب</div><div>أمين الخزينة</div><div>المدير</div></div>'
         '</div>')
 
 
-def print_disbursement_voucher(parent, data):
-    """طباعة سند صرف نقدية احترافي: نسختان في صفحة واحدة — أصل + صورة، بالتفقيط والتوجيه المحاسبي."""
+def print_disbursement_voucher(parent, data, lines=None):
+    """طباعة سند صرف نقدية احترافي: نسختان في صفحة واحدة — أصل + صورة، بالتفقيط والتوجيه المحاسبي (متعدد السطور لو موجود)."""
     from .. import services as sv
     from ..tafqeet import tafqeet
     comp = sv.get_setting("company_name_ar", "") or "الشركة"
@@ -643,7 +786,10 @@ def print_disbursement_voucher(parent, data):
         ".lbl{background:#B91C1C;color:#fff;padding:4px 14px;border-radius:7px;font-weight:bold}"
         ".rw{margin:10px 0;font-size:11.5pt}.rw span{color:#555;margin-left:8px}.rw b{margin-left:26px}"
         ".amt b{font-size:15pt;color:#B91C1C}"
+        ".rt{width:100%;border-collapse:collapse;margin:8px 0;font-size:10pt}"
+        ".rt th,.rt td{border:1px solid #B91C1C;padding:4px 6px;text-align:center}"
+        ".rt th{background:#FEE2E2}.rt .tt{font-weight:bold;background:#FEF2F2}"
         ".sg{display:flex;justify-content:space-between;margin-top:30px;font-weight:bold;color:#333}"
         "</style>")
-    body = style + _voucher_half(data, "أصل", comp, amount, words) + _voucher_half(data, "صورة", comp, amount, words)
+    body = style + _voucher_half(data, "أصل", comp, amount, words, lines) + _voucher_half(data, "صورة", comp, amount, words, lines)
     tt.print_html(parent, f"سند صرف {data.get('number','')}", body, landscape=False)

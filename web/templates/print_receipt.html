@@ -31,6 +31,15 @@
     <tr><td class="k">{{ k }}</td><td>{{ val if val is not none else '' }}</td></tr>
     {% endfor %}
   </table>
+  {% if lines %}
+  <table class="r" style="margin-top:12px">
+    <tr><td class="k">الحساب الرئيسي</td><td class="k">الفرعي / مركز التكلفة</td><td class="k">المبلغ</td><td class="k">خصم</td><td class="k">الصافي</td></tr>
+    {% for l in lines %}
+    <tr><td>{{ l.main }}</td><td>{{ l.sub }}</td><td>{{ '%.2f'|format(l.amount) }}</td><td>{{ '%.2f'|format(l.discount) }}</td><td>{{ '%.2f'|format(l.net) }}</td></tr>
+    {% endfor %}
+    <tr><td colspan="4" class="k" style="text-align:left">الإجمالي</td><td><b>{{ '%.2f'|format(lines|sum(attribute='net')) }}</b></td></tr>
+  </table>
+  {% endif %}
   {% if canceled %}<p class="cancel">— إيصال ملغي — {{ cancel }}</p>{% endif %}
   {% if signers %}
   <table class="sign">

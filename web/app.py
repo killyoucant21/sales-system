@@ -508,11 +508,17 @@ def print_voucher(number):
     if not r:
         return redirect(url_for("page", key="fin_cash_out", saved="err", msg="السند مش موجود."))
     company = sv.get_setting("company_name_ar") or "سيراميكا فينيسيا"
+    try:
+        lines = fin.routing_for("expense", r["id"])
+    except Exception:
+        lines = []
     rows = [("رقم السند", r["number"]), ("التاريخ", f"{r['date']:%Y-%m-%d}"),
             ("يُصرف عن", r.get("category", "")), ("مبلغ وقدره", f"{r['amount']:,.2f} ج.م"),
             ("فقط لا غير", _words(r["amount"])), ("طريقة الدفع", r.get("method", "")),
-            ("التوجيه المحاسبي", r.get("account", "") or "—"), ("ملاحظات", r.get("notes", ""))]
-    return render_template("print_receipt.html", company=company, rows=rows,
+            ("ملاحظات", r.get("notes", ""))]
+    if not lines:
+        rows.insert(6, ("التوجيه المحاسبي", r.get("account", "") or "—"))
+    return render_template("print_receipt.html", company=company, rows=rows, lines=lines,
                            heading="سند صرف", subtitle="سند صرف نقدية",
                            signers=["المستلم", "المحاسب", "أمين الخزينة", "المدير"],
                            canceled=(r["status"] == "ملغي"), cancel=r.get("cancel", ""),
@@ -1077,13 +1083,17 @@ def p_fin_cash_out(a):
             _row["cells"].append({"text": "🖨 سند", "href": url_for("print_voucher", number=_e["number"])})
     ctx["saved"], ctx["note"] = _flash(a, "تم تسجيل المصروف وحفظه.")
     from sales import finance as _fin
+    import json as _json
     _accs = [""] + [a["label"] for a in _fin.account_options()]
+    _mains = [m["name"] for m in _fin.account_tree()]
+    _subs = {m["name"]: [x["name"] for x in m.get("subs", [])] for m in _fin.account_tree()}
     ctx["form"] = dict(title="➕ تسجيل مصروف", action=url_for("fin_expense_new"), submit="حفظ المصروف",
                        fields=[dict(name="category", label="النوع/البند", required=True, w=180),
                                dict(name="amount", label="المبلغ", type="number", required=True, w=130),
                                dict(name="method", label="طريقة الدفع", type="select", options=["نقدي", "تحويل بنكي", "شيك"]),
                                dict(name="account", label="التوجيه الحسابي", type="select", options=_accs),
-                               dict(name="notes", label="ملاحظات", w=200)] + _cf_fields("expense"))
+                               dict(name="notes", label="ملاحظات", w=200)] + _cf_fields("expense"),
+                       routing=True, accounts=_mains, subs_map=_json.dumps(_subs, ensure_ascii=False))
     return ctx
 
 
@@ -1094,10 +1104,23 @@ def fin_expense_new():
         return redirect(url_for("login"))
     from sales import finance as fin
     try:
-        fin.add_expense(request.form.get("category") or "مصروف", float(request.form.get("amount") or 0),
+        import json as _json
+        routing = None
+        try:
+            rj = request.form.get("routing_json") or ""
+            routing = _json.loads(rj) if rj.strip() else None
+        except Exception:
+            routing = None
+        amount = float(request.form.get("amount") or 0)
+        if routing:
+            amount = round(sum(float(l.get("net") or 0) for l in routing), 2)
+        acc = request.form.get("account", "")
+        if routing and not acc:
+            acc = routing[0].get("sub") or routing[0].get("main") or ""
+        fin.add_expense(request.form.get("category") or "مصروف", amount,
                         user_name=getattr(u, "full_name", "") or getattr(u, "username", ""),
                         method=request.form.get("method", "نقدي"), notes=request.form.get("notes", ""),
-                        account=request.form.get("account", ""))
+                        account=acc, routing=routing)
         from sales.models import Expense as _Exp
         _apply_cf("expense", _Exp)
     except Exception as e:

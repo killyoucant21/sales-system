@@ -56,11 +56,63 @@
       {% else %}<input type="{{ fld.type or 'text' }}" name="{{ fld.name }}" placeholder="{{ fld.label }}" value="{{ fld.value if fld.value is not none else '' }}" {% if fld.type=='number' %}step="any"{% endif %} {{ 'required' if fld.required }} style="min-width:{{ fld.w or 160 }}px">
       {% endif %}
     {% endfor %}
+    {% if f.routing %}
+    <div class="routing-wrap" style="width:100%;margin-top:10px" data-subs='{{ f.subs_map or "{}" }}'>
+      <div class="muted" style="margin-bottom:6px">توجيه متعدد السطور (اختياري) — لو استخدمته، المبلغ هيساوي مجموع الصوافي:</div>
+      <table class="tbl rtg" style="width:100%"><thead><tr>
+        <th>الحساب الرئيسي</th><th>الفرعي / مركز التكلفة</th><th>المبلغ</th><th>خصم</th><th>الصافي</th><th></th>
+      </tr></thead><tbody></tbody>
+      <tfoot><tr><td colspan="4" style="text-align:left;font-weight:bold">الإجمالي</td><td class="rtg-total" style="font-weight:bold">0.00</td><td></td></tr></tfoot>
+      </table>
+      <button type="button" class="btn" style="margin-top:6px" onclick="rtgAddRow(this)">➕ سطر توجيه</button>
+      <input type="hidden" name="routing_json" value="">
+      <datalist id="rtg-mains">{% for a in f.accounts or [] %}<option value="{{ a }}">{% endfor %}</datalist>
+    </div>
+    {% endif %}
     <button class="btn {{ f.btn or 'green' }}" type="submit">{{ f.submit or 'حفظ' }}</button>
   </form>
   {% if f.hint %}<div class="muted" style="margin-top:8px">{{ f.hint }}</div>{% endif %}
 </div>
 {% endfor %}
+<script>
+/* شبكة التوجيه متعددة السطور (رئيسي/فرعي + خصم/صافي) — مطابقة للديسكتوب */
+function rtgRecalc(wrap){
+  var tot=0, tb=wrap.querySelector('tbody'), rows=tb.querySelectorAll('tr');
+  rows.forEach(function(r){
+    var a=parseFloat(r.querySelector('.rtg-amt').value)||0, d=parseFloat(r.querySelector('.rtg-disc').value)||0;
+    var n=Math.max(0,a-d); r.querySelector('.rtg-net').textContent=n.toFixed(2); tot+=n;
+  });
+  wrap.querySelector('.rtg-total').textContent=tot.toFixed(2);
+  var data=[]; rows.forEach(function(r){
+    var m=r.querySelector('.rtg-main').value.trim(), s=r.querySelector('.rtg-sub').value.trim();
+    var a=parseFloat(r.querySelector('.rtg-amt').value)||0, d=parseFloat(r.querySelector('.rtg-disc').value)||0;
+    if(m||s||a) data.push({main:m,sub:s,amount:a,discount:d,net:Math.max(0,a-d)});
+  });
+  wrap.querySelector('input[name=routing_json]').value = data.length?JSON.stringify(data):'';
+  var form=wrap.closest('form'); var amt=form.querySelector('input[name=amount]');
+  if(amt){ if(data.length){ amt.value=tot.toFixed(2); amt.readOnly=true; } else { amt.readOnly=false; } }
+}
+function rtgAddRow(btn){
+  var wrap=btn.closest('.routing-wrap'), tb=wrap.querySelector('tbody');
+  var subs={}; try{subs=JSON.parse(wrap.getAttribute('data-subs')||'{}');}catch(e){}
+  var tr=document.createElement('tr');
+  tr.innerHTML='<td><input class="rtg-main" list="rtg-mains" style="min-width:150px"></td>'+
+    '<td><input class="rtg-sub" style="min-width:150px"></td>'+
+    '<td><input class="rtg-amt" type="number" step="any" style="width:90px"></td>'+
+    '<td><input class="rtg-disc" type="number" step="any" style="width:80px" value="0"></td>'+
+    '<td class="rtg-net">0.00</td>'+
+    '<td><button type="button" class="btn" onclick="this.closest(\'tr\').remove();rtgRecalc(this.closest(\'.routing-wrap\'))">✕</button></td>';
+  tb.appendChild(tr);
+  var main=tr.querySelector('.rtg-main'), sub=tr.querySelector('.rtg-sub');
+  main.addEventListener('input',function(){
+    var list=subs[main.value]||[]; var dl=document.createElement('datalist'); dl.id='rtg-sub-'+Math.random().toString(36).slice(2);
+    list.forEach(function(x){var o=document.createElement('option');o.value=x;dl.appendChild(o);});
+    wrap.appendChild(dl); sub.setAttribute('list',dl.id);
+  });
+  ['input','change'].forEach(function(ev){tr.addEventListener(ev,function(){rtgRecalc(wrap);});});
+  rtgRecalc(wrap);
+}
+</script>
 <div class="card">
   {% if caption %}<div class="muted" style="margin-bottom:10px">{{ caption }}</div>{% endif %}
   <div style="overflow-x:auto">

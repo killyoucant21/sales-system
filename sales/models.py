@@ -501,6 +501,22 @@ class CashMove(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.now)
 
 
+class RoutingLine(Base):
+    """سطر توجيه حسابي لمستند مالي (صرف / وارد خزنة / صادر خزنة) — مطابق لموديول FI في البرنامج القديم.
+    كل سطر: حساب رئيسي + حساب فرعي/مركز تكلفة + المبلغ + خصم/استقطاع + الصافي. مجموع الصافي = إجمالي المستند."""
+    __tablename__ = "routing_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_type: Mapped[str] = mapped_column(String(12), default="expense", index=True)   # expense / cashout / cashin
+    doc_id: Mapped[int] = mapped_column(Integer, default=0, index=True)                 # id المستند الأب
+    main_account: Mapped[str] = mapped_column(String(160), default="")                  # الحساب الرئيسي
+    sub_account: Mapped[str] = mapped_column(String(160), default="")                   # الحساب الفرعي / مركز التكلفة
+    amount: Mapped[float] = mapped_column(Float, default=0)                             # المبلغ قبل الخصم
+    discount: Mapped[float] = mapped_column(Float, default=0)                           # خصم / استقطاع
+    net: Mapped[float] = mapped_column(Float, default=0)                                # الصافي = المبلغ - الخصم
+    notes: Mapped[str] = mapped_column(String(200), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Payment(Base):
     """التحصيل: فلوس العميل اللي اتحصّلت — بتنزّل رصيده (آجل) وبتظهر في كشف الحساب"""
     __tablename__ = "payments"
