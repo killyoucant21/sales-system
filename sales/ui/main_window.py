@@ -466,6 +466,7 @@ class MainWindow(QMainWindow):
                    "عهد تكنولوجيا المعلومات": ITCustodyPage, "العيادة والخدمات الطبية": ClinicPage,
                    "الاستحقاقات": EntitlementsPage}
         self.group = QButtonGroup(self); self.group.setExclusive(True); self.pages = {}; self.buttons = {}
+        self._factory = {}; self._alias = {}   # تحميل كسول: الشاشة تتبني أول ما تتفتح، مش كلها وقت الفتح (تسريع بدء التشغيل)
         navw = QWidget(); navw.setStyleSheet("background:transparent"); nl = QVBoxLayout(navw); nl.setContentsMargins(0, 0, 0, 0); nl.setSpacing(2)
         sc = QScrollArea(); sc.setWidget(navw); sc.setWidgetResizable(True); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sc.setStyleSheet("QScrollArea{background:transparent;border:none} QScrollBar:vertical{width:6px;background:transparent} "
@@ -515,9 +516,8 @@ class MainWindow(QMainWindow):
                     b.clicked.connect(lambda _=False, t=target: self.command(t)); return
                 b.setCheckable(True); self.group.addButton(b); self.buttons[name] = b
                 if target: aliases.append((name, target)); b.clicked.connect(lambda _=False, n=target, me=name: self.go(n, alias=me)); return
-                w = classes[name](user); w.setStyleSheet("background:transparent"); self.stack.addWidget(w)
-                if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout(): w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
-                self.pages[name] = w
+                self._factory[name] = classes[name]      # تحميل كسول: نخزّن الكلاس بس، الشاشة تتبني أول ما تتفتح
+                self.pages.setdefault(name, None)
                 b.clicked.connect(lambda _=False, n=name: self.go(n))
 
             for e in shown:
@@ -541,9 +541,9 @@ class MainWindow(QMainWindow):
         for old_name, new_name in (("العملاء", "الوكلاء محلي (العملاء)"), ("الأصناف", "دليل أصناف المبيعات"), ("الوكلاء والعملاء", "الوكلاء محلي (العملاء)"),
                                    ("دليل الأصناف", "دليل أصناف المبيعات"), ("فواتير المبيعات", "فواتير المبيعات المحلية"), ("تصاريح البيع", "تصاريح مبيعات آجل"),
                                    ("بوابة الأمن", "اعتماد خروج الشحنات"), ("المبيعات النقدية", "تصاريح مبيعات نقدي"), ("فواتير مبيعات التصدير", "مراجعة وفوترة التصدير")):
-            if new_name in self.pages: self.pages[old_name] = self.pages[new_name]; self.buttons.setdefault(old_name, self.buttons.get(new_name))
-        if "المخازن (كل المخازن)" in self.pages:   # اختصار «المخازن» يفتح صفحة كل المخازن
-            self.pages["المخازن"] = self.pages["المخازن (كل المخازن)"]
+            if new_name in self._factory: self._alias[old_name] = new_name; self.pages.setdefault(old_name, None); self.buttons.setdefault(old_name, self.buttons.get(new_name))
+        if "المخازن (كل المخازن)" in self._factory:   # اختصار «المخازن» يفتح صفحة كل المخازن
+            self._alias["المخازن"] = "المخازن (كل المخازن)"; self.pages.setdefault("المخازن", None)
             self.buttons.setdefault("المخازن", self.buttons.get("المخازن (كل المخازن)"))
 
         # ---- كارت الضرائب
@@ -574,8 +574,8 @@ class MainWindow(QMainWindow):
         cp = QLabel(COPYRIGHT); cp.setAlignment(Qt.AlignCenter); cp.setWordWrap(True)
         cp.setStyleSheet("color:#475569;font-size:8pt;margin-top:4px"); sl.addWidget(cp)
 
-        self.buttons["الرئيسية"].setChecked(True); self.update_eta()
-        self._alert_total = None; self.refresh_alerts()
+        self._alert_total = None
+        self.go("الرئيسية")   # يبني ويعرض أول شاشة (الرئيسية) — باقي الشاشات تتبني أول ما تتفتح (تحميل كسول)
         self.alert_timer = QTimer(self); self.alert_timer.timeout.connect(self.refresh_alerts); self.alert_timer.start(60_000)   # كل دقيقة
         self._chat_base = self.buttons.get("الرسائل والمحادثات").text() if self.buttons.get("الرسائل والمحادثات") else ""
         self.refresh_chat_badge()
@@ -773,8 +773,25 @@ class MainWindow(QMainWindow):
         finally:
             self._navigating = False
 
-    def _go(self, name, search=None, alias=None):
+    def _ensure_page(self, name):
+        """تحميل كسول: بيبني الشاشة أول مرة تتفتح بس (مش كلها وقت بدء التشغيل)."""
         w = self.pages.get(name)
+        if w is not None: return w
+        tgt = self._alias.get(name)
+        if tgt:
+            w = self._ensure_page(tgt)
+            if w is not None: self.pages[name] = w
+            return w
+        cls = self._factory.get(name)
+        if cls is None: return None
+        w = cls(self.user); w.setStyleSheet("background:transparent"); self.stack.addWidget(w)
+        if name not in ("الرئيسية", "حسابات الضرائب", "الفواتير الإلكترونية") and w.layout():
+            w.layout().setContentsMargins(28, 22, 28, 22); w.layout().setSpacing(12)
+        self.pages[name] = w
+        return w
+
+    def _go(self, name, search=None, alias=None):
+        w = self.pages.get(name) or self._ensure_page(name)
         if not w: return
         b = self.buttons.get(alias or name)
         if b: b.setChecked(True)

@@ -30,6 +30,7 @@ def test_cycle_screens(boss):
     from sales.ui.permits_page import PermitEditor
     from sales.ui.deliveries_page import DeliveryDialog
     w = MainWindow(boss)
+    pg = lambda n: (w.go(n), w.pages[n])[1]   # تحميل كسول: الشاشة تتبني أول ما تتفتح
     for name in ("تصاريح مبيعات آجل", "اعتماد تصاريح البيع المحلي", "إذون تسليم مبيعات محلي", "اعتماد خروج الشحنات", "مراجعة إذون تسليم المبيعات آجل",
                  "استعلام منصرف الأصناف بإذون", "إذون تسليم محلي (الأرشيف)", "تصاريح مبيعات نقدي", "مراجعة وفوترة النقدي", "إذون مخزن التصدير (CPS)", "مراجعة وفوترة التصدير", "تصاريح مبيعات التصدير", "سعر صرف العملة (الدولار)", "الوكلاء تصدير (العملاء)",
                  "تعديل أسعار الأصناف", "دليل أصناف المبيعات", "دليل أصناف المبيعات (GS1)", "الوكلاء محلي (العملاء)"):
@@ -40,26 +41,26 @@ def test_cycle_screens(boss):
     assert e.t.item(0, 9).text() == "459.90"
     e.save(True)
     p = cy.get_permit(e.pid); assert p.status == cy.P_PENDING and p.lines[0].tone == "A56" and p.meters == 459.9
-    ap = w.pages["اعتماد تصاريح البيع المحلي"]; ap.reload(); assert ap.t.rowCount() == 1
+    ap = pg("اعتماد تصاريح البيع المحلي"); ap.reload(); assert ap.t.rowCount() == 1
     assert ap.t.item(0, 9).toolTip()      # فوق حد الائتمان (عمود «الرصيد بعد التصريح» بعد إضافة عمود العنوان)
     cy.approve_permits([p.id], "boss", override=True)
     cy.direct_to_warehouse([p.id], "sales")       # المبيعات توجّه التصريح للمخزن الأول (خطوة 3 الجديدة)
-    wh = w.pages["إذون تسليم مبيعات محلي"]; wh.reload(); assert wh.t1.rowCount() == 1
+    wh = pg("إذون تسليم مبيعات محلي"); wh.reload(); assert wh.t1.rowCount() == 1
     d = DeliveryDialog(boss, p.id); d.car.setText("ن ب 123"); d.t.item(0, 11).setText("100"); assert d.t.item(0, 12).text() == "146.00"
     d.save(); assert d.did
     theme.ask = lambda *a, **k: True; theme.info = lambda *a, **k: None
-    si = w.pages["إصدار إذن التسليم والفاتورة"]; si.reload(); assert si.t.rowCount() == 1
+    si = pg("إصدار إذن التسليم والفاتورة"); si.reload(); assert si.t.rowCount() == 1
     si._print_both = lambda ids: None
     si.t.setCurrentCell(0, 0); si.issue(); assert cy.get_delivery(d.did).status == cy.D_WAIT and cy.get_delivery(d.did).invoice_id
-    sec = w.pages["بوابة الأمن"]; sec.reload(); assert sec.t.rowCount() == 1
+    sec = pg("بوابة الأمن"); sec.reload(); assert sec.t.rowCount() == 1
     sec.t.setCurrentCell(0, 0); monkeypatch_ask = lambda *a, **k: True
     theme.ask = monkeypatch_ask; sec.do_exit(); assert cy.get_delivery(d.did).status == cy.D_OUT
-    rv = w.pages["مراجعة إذون تسليم المبيعات آجل"]; rv.reload(); assert rv.t.rowCount() == 1
+    rv = pg("مراجعة إذون تسليم المبيعات آجل"); rv.reload(); assert rv.t.rowCount() == 1
     rv.t.setCurrentCell(0, 0); rv.approve(); assert cy.get_delivery(d.did).status == cy.D_APPROVED   # المراجعة بتعتمد بس
     cy.issue_invoices([d.did], "inv")                        # الفاتورة النهائية خطوة منفصلة
     assert cy.get_delivery(d.did).status == cy.D_INVOICED and cy.get_delivery(d.did).invoice.status == "نهائية"
-    inq = w.pages["استعلام منصرف الأصناف بإذون"]; inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
-    pr = w.pages["تعديل أسعار الأصناف"]; pr.show_items(); assert pr.t.rowCount() == 1
+    inq = pg("استعلام منصرف الأصناف بإذون"); inq.item.setText("F31"); inq.run(); assert inq.t.rowCount() == 1
+    pr = pg("تعديل أسعار الأصناف"); pr.show_items(); assert pr.t.rowCount() == 1
     from sales.ui.extra_pages import SmartPriceDialog
     _rows = [{"id": r["id"], "code": r["code"], "name": r["name"], "old": r["old"]} for r in pr._live]
     _d = SmartPriceDialog(pr, _rows, "inc", 5.0); _d._apply_method(); _d._save()
