@@ -238,3 +238,44 @@ def group_report(wid, q=""):
            for d in groups.values() if not q or q in d["group"]]
     out.sort(key=lambda r: -r["value"])
     return out
+
+
+# ───────────────────────────────── رصيد أول المدة (يدوي + استيراد Excel)
+_pick = lambda row, *names: next((row[c] for c in names if c in row and row[c] not in (None, "")), None)
+
+
+def set_opening(item_id, wid, boxes=0.0, qty=0.0, date=None, user_name=""):
+    """تسجيل رصيد أول المدة لصنف يدويًا (حركة kind=«رصيد أول المدة»)."""
+    from .services import add_stock_move
+    d = date or dt.date(dt.date.today().year, 1, 1)
+    add_stock_move(item_id, wid, qty, boxes, kind="رصيد أول المدة", date=d,
+                   notes="رصيد أول المدة", user_name=user_name)
+
+
+def import_opening(wid):
+    """استيراد أرصدة أول المدة من Excel: أعمدة كود الصنف / الكمية / م² / التاريخ.
+    يرجّع importer(path, apply) المتوافق مع import_dialog.run."""
+    from .services import _rows, _t, _f, _date
+    def importer(path, apply=True):
+        new = 0; errors = []; preview = []
+        with db.session() as s:
+            for n, row in enumerate(_rows(path, ("كود الصنف",)), start=2):
+                code = _t(_pick(row, "كود الصنف", "الكود", "كود"))
+                if not code:
+                    if any(_t(v) for v in row.values()): errors.append(f"سطر {n}: كود الصنف فاضي")
+                    continue
+                iid = s.scalar(select(Item.id).where(Item.code == code))
+                if not iid:
+                    errors.append(f"سطر {n}: الصنف «{code}» مش موجود في دليل الأصناف"); continue
+                boxes = _f(_pick(row, "الكمية", "العدد", "الكراتين", "الرصيد")) or 0
+                qty = _f(_pick(row, "المتر", "م2", "م²", "المتر المربع")) or 0
+                d = _date(_pick(row, "التاريخ")) or dt.date(dt.date.today().year, 1, 1)
+                if not boxes and not qty:
+                    errors.append(f"سطر {n}: مفيش كمية"); continue
+                preview.append(dict(code=code, boxes=boxes, qty=qty, date=str(d)))
+                if apply:
+                    s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,
+                                    kind="رصيد أول المدة", notes="رصيد أول المدة (استيراد)")); new += 1
+            if apply: s.commit()
+        return dict(new=new, updated=0, errors=errors, preview=preview)
+    return importer

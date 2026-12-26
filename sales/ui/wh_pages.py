@@ -144,8 +144,11 @@ class _BalancesTab(QWidget):
     def __init__(self, user, wspec):
         super().__init__(); self.user = user; self.w = wspec
         v = QVBoxLayout(self)
-        v.addWidget(cw.banner("أرصدة وجرد المخزن (كميات)", "الرصيد الفعلي لكل صنف + حالة التوفّر، وتقدر تسجّل جرد فعلي",
-                              [theme.btn("📋 تسجيل جرد فعلي", "primary", self.stocktake),
+        v.addWidget(cw.banner("أرصدة وجرد المخزن (كميات)", "رصيد أول المدة (يدوي/Excel) + الرصيد الفعلي لكل صنف + حالة التوفّر + جرد فعلي",
+                              [theme.btn("➕ رصيد أول المدة", "green", self.opening),
+                               theme.btn("📥 استيراد رصيد أول المدة", "", self.import_opening),
+                               theme.btn("⬇ نموذج Excel", "", self.template),
+                               theme.btn("📋 تسجيل جرد فعلي", "primary", self.stocktake),
                                theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "أرصدة " + self.w["name"]))], TEAL))
         self.k = cw.Kpis(4); v.addWidget(self.k)
         bar = QHBoxLayout()
@@ -168,6 +171,55 @@ class _BalancesTab(QWidget):
 
     def stocktake(self):
         if StocktakeDialog(self.user, self.w, self).exec(): self.reload()
+
+    def opening(self):
+        if OpeningDialog(self.user, self.w, self).exec(): self.reload()
+
+    def import_opening(self):
+        from . import import_dialog as imp
+        if imp.run(self, self.user, "رصيد أول المدة — " + self.w["name"], wh.import_opening(self.w["id"])): self.reload()
+
+    def template(self):
+        from . import import_dialog as imp
+        imp.save_template(self, "رصيد أول المدة — " + self.w["name"],
+                          ["كود الصنف", "الكمية", "م²", "التاريخ"],
+                          [["C6060", 8666, 13002.84, f"{dt.date.today().year}-01-01"]],
+                          notes=["الكمية = العدد/الكراتين حسب وحدة المخزن. م² اختياري (للإنتاج التام).",
+                                 "التاريخ = بداية المدة (مثلاً 1/1). لو فاضي بياخد أول السنة الحالية.",
+                                 "كود الصنف لازم يكون موجود في دليل الأصناف."])
+
+
+class OpeningDialog(QDialog):
+    """تسجيل رصيد أول المدة لصنف يدويًا (بتاريخ بداية المدة)."""
+    def __init__(self, user, wspec, parent=None):
+        super().__init__(parent); self.user = user; self.w = wspec; self.item = None
+        self.setLayoutDirection(Qt.RightToLeft); self.setWindowTitle("رصيد أول المدة — " + wspec["name"]); self.setMinimumWidth(500)
+        v = QVBoxLayout(self)
+        head = QFrame(); head.setStyleSheet(f"background:{GREEN};border-radius:10px"); hv = QVBoxLayout(head)
+        ht = QLabel("➕ رصيد أول المدة (اللحظة الأولى للمخزن)"); ht.setStyleSheet("color:white;font-size:13pt;font-weight:bold;background:transparent"); hv.addWidget(ht)
+        hs = QLabel(wspec["name"] + f"  ·  الوحدة: {wspec['unit']}"); hs.setStyleSheet("color:#F8FAFC;background:transparent"); hv.addWidget(hs); v.addWidget(head)
+        f = QFormLayout()
+        row = QHBoxLayout(); self.lbl = QLineEdit(); self.lbl.setReadOnly(True); self.lbl.setPlaceholderText("اختر الصنف")
+        row.addWidget(self.lbl, 1); row.addWidget(theme.btn("🔍 اختيار الصنف (F2)", "", self.choose))
+        w = QWidget(); w.setLayout(row); f.addRow("الصنف", w)
+        self.boxes = QDoubleSpinBox(); self.boxes.setMaximum(1e12); self.boxes.setDecimals(2); f.addRow(f"الكمية ({wspec['unit']})", self.boxes)
+        self.qty = QDoubleSpinBox(); self.qty.setMaximum(1e12); self.qty.setDecimals(2); f.addRow("المتر المربع م² (اختياري)", self.qty)
+        self.date = QDateEdit(QDate(QDate.currentDate().year(), 1, 1)); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        f.addRow("تاريخ بداية المدة", self.date)
+        v.addLayout(f); self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED};font-weight:bold"); v.addWidget(self.err)
+        bar = QHBoxLayout(); bar.addStretch(); bar.addWidget(theme.btn("إلغاء", "", self.reject)); bar.addWidget(theme.btn("💾 حفظ الرصيد", "primary", self.save)); v.addLayout(bar)
+
+    def choose(self):
+        it = _pick_item(self)
+        if it: self.item = it; self.lbl.setText(f"{it['code']} — {it['name']}")
+
+    def save(self):
+        if not self.item: self.err.setText("اختار الصنف"); return
+        if self.boxes.value() <= 0 and self.qty.value() <= 0: self.err.setText("اكتب الكمية"); return
+        try:
+            wh.set_opening(self.item["id"], self.w["id"], self.boxes.value(), self.qty.value(),
+                           date=self.date.date().toPython(), user_name=self.user.username); self.accept()
+        except Exception as e: self.err.setText(str(e))
 
 
 class StocktakeDialog(QDialog):
