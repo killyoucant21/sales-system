@@ -110,8 +110,8 @@ def _from_dict(d):
 
 def _defaults():
     return {
-        N_CV_REAL: Settings(name=N_CV_REAL, env="prod", **BLANK_ISSUER),
-        N_CV_TEST: Settings(name=N_CV_TEST, env="preprod", **BLANK_ISSUER),
+        N_CV_REAL: Settings(name=N_CV_REAL, env="prod", **REAL_ISSUER),
+        N_CV_TEST: Settings(name=N_CV_TEST, env="preprod", **REAL_ISSUER),
         N_FM_REAL: Settings(name=N_FM_REAL, env="prod", **BLANK_ISSUER),
         N_FM_TEST: Settings(name=N_FM_TEST, env="preprod", client_id=TEST_CLIENT_ID, **TEST_ISSUER),
     }

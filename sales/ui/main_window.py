@@ -777,10 +777,19 @@ class MainWindow(QMainWindow):
         if hasattr(self, "badge"): self.refresh_alerts()
 
     def _relayout(self, w):
-        """بعض الصفحات بتتبني وهي مخفية فالأزرار مبتظهرش غير بعد تكبير/تصغير النافذة — ده بيجبر إعادة الترتيب فوراً."""
+        """بعض الصفحات بتتبني وهي مخفية فالأزرار/الحقول مبتظهرش غير بعد تكبير/تصغير النافذة — ده بيجبر إعادة الترتيب فوراً.
+        بيتعامل كمان مع الصفحات اللي جواها QScrollArea (زي الإعدادات) عشان المحتوى الداخلي يتحسب ويظهر كامل."""
         try:
+            from PySide6.QtWidgets import QScrollArea
             for lay in w.findChildren(QLayout):
                 lay.invalidate(); lay.activate()
+            # الصفحات اللي فيها Scroll: فعّل layout الـwidget الداخلي واظبط حجمه
+            for sc in w.findChildren(QScrollArea):
+                inner = sc.widget()
+                if inner is not None:
+                    il = inner.layout()
+                    if il: il.invalidate(); il.activate()
+                    inner.updateGeometry(); inner.adjustSize()
             if w.layout(): w.layout().activate()
             w.updateGeometry(); w.adjustSize()
         except Exception:
