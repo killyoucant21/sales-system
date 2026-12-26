@@ -95,24 +95,34 @@ def balances(wid, q="", status=""):
 
 
 def bin_card(item_id, wid, d1=None, d2=None):
-    """كارتة الصنف (Bin Card): رصيد افتتاحي + حركات تراكمية (وارد/منصرف/رصيد)."""
+    """كارتة الصنف (Bin Card): رصيد افتتاحي + حركات تراكمية (وارد/منصرف/رصيد).
+    الرصيد الأساسي بوحدة المخزن (كرتونة/عدد = boxes)، والمتر م² (qty) رصيد موازٍ للإنتاج التام."""
     with db.session() as s:
         base = select(StockMove).where(StockMove.warehouse_id == wid, StockMove.item_id == item_id).order_by(StockMove.date, StockMove.id)
-        opening = 0.0
+        ob = oq = 0.0
         if d1:
-            opening = s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(
+            ob = s.scalar(select(func.coalesce(func.sum(StockMove.boxes), 0)).where(
+                StockMove.warehouse_id == wid, StockMove.item_id == item_id, StockMove.date < d1)) or 0.0
+            oq = s.scalar(select(func.coalesce(func.sum(StockMove.qty), 0)).where(
                 StockMove.warehouse_id == wid, StockMove.item_id == item_id, StockMove.date < d1)) or 0.0
             base = base.where(StockMove.date >= d1)
         if d2: base = base.where(StockMove.date <= d2)
-        run = _r2(opening); rows = []; tin = 0.0; tout = 0.0
+        runb = _r2(ob); runq = _r2(oq); rows = []
+        tin = tout = qin = qout = 0.0
         for m in s.scalars(base):
-            v = m.qty or 0; run = _r2(run + v)
-            if v >= 0: tin += v
-            else: tout += -v
+            b = m.boxes or 0; q = m.qty or 0
+            runb = _r2(runb + b); runq = _r2(runq + q)
+            if b >= 0: tin += b
+            else: tout += -b
+            if q >= 0: qin += q
+            else: qout += -q
             rows.append(dict(date=m.date, kind=m.kind or "", number=f"{m.id}", source=m.notes or "",
-                             vin=_r2(v) if v >= 0 else None, vout=_r2(-v) if v < 0 else None,
-                             running=run, user=m.created_by or ""))
-        return dict(opening=_r2(opening), rows=rows, total_in=_r2(tin), total_out=_r2(tout), balance=_r2(opening + tin - tout))
+                             vin=_r2(b) if b >= 0 else None, vout=_r2(-b) if b < 0 else None,
+                             qvin=_r2(q) if q > 0 else None, qvout=_r2(-q) if q < 0 else None,
+                             running=runb, running_qty=runq, user=m.created_by or ""))
+        return dict(opening=_r2(ob), opening_qty=_r2(oq), rows=rows,
+                    total_in=_r2(tin), total_out=_r2(tout), total_qin=_r2(qin), total_qout=_r2(qout),
+                    balance=_r2(ob + tin - tout), balance_qty=_r2(oq + qin - qout))
 
 
 def finished_today_sales():

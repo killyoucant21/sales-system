@@ -263,8 +263,21 @@ class _BinCardTab(QWidget):
         self.dr.d1.dateChanged.connect(self.reload); self.dr.d2.dateChanged.connect(self.reload)
         v.addLayout(bar)
         self.k = cw.Kpis(4); v.addWidget(self.k)
-        self.t = cw.table(["التاريخ", "نوع الحركة", "رقم الإذن", "الجهة/البيان", "وارد (+)", "منصرف (−)", "الرصيد التراكمي", "المستخدم"],
-                          (100, 130, 90, 240, 110, 110, 130, 110), multi=False); v.addWidget(self.t, 1)
+        u = wspec["unit"]
+        self._fin = wspec["kind"] == "finished"
+        if self._fin:
+            cols = ["التاريخ", "نوع الحركة", "رقم الإذن", "الجهة/البيان",
+                    f"وارد {u} (+)", f"منصرف {u} (−)", f"رصيد {u}", "وارد م²", "منصرف م²", "رصيد م²", "المستخدم"]
+            widths = (95, 125, 80, 190, 95, 95, 100, 90, 90, 100, 95)
+            self._cols = [("date", "d"), ("kind", ""), ("number", "b"), ("source", "r"),
+                          ("vin", "m"), ("vout", "m"), ("running", "m"),
+                          ("qvin", "m"), ("qvout", "m"), ("running_qty", "m"), ("user", "s")]
+        else:
+            cols = ["التاريخ", "نوع الحركة", "رقم الإذن", "الجهة/البيان", f"وارد {u} (+)", f"منصرف {u} (−)", f"الرصيد التراكمي ({u})", "المستخدم"]
+            widths = (100, 130, 90, 240, 110, 110, 140, 110)
+            self._cols = [("date", "d"), ("kind", ""), ("number", "b"), ("source", "r"),
+                          ("vin", "m"), ("vout", "m"), ("running", "m"), ("user", "s")]
+        self.t = cw.table(cols, widths, multi=False); v.addWidget(self.t, 1)
 
     def choose(self):
         it = _pick_item(self)
@@ -274,10 +287,10 @@ class _BinCardTab(QWidget):
         if not self.item: return
         d1 = self.dr.d1.date().toPython(); d2 = self.dr.d2.date().toPython()
         c = wh.bin_card(self.item["id"], self.w["id"], d1, d2)
-        cw.fill(self.t, c["rows"], [("date", "d"), ("kind", ""), ("number", "b"), ("source", "r"),
-                                    ("vin", "m"), ("vout", "m"), ("running", "m"), ("user", "s")])
-        self.k.set([("الرصيد الافتتاحي", float(c["opening"]), BLUE), ("إجمالي الوارد", float(c["total_in"]), GREEN),
-                    ("إجمالي المنصرف", float(c["total_out"]), RED), ("الرصيد الحالي", float(c["balance"]), TEAL)])
+        cw.fill(self.t, c["rows"], self._cols)
+        u = self.w["unit"]
+        self.k.set([(f"الرصيد الافتتاحي ({u})", float(c["opening"]), BLUE), (f"إجمالي الوارد ({u})", float(c["total_in"]), GREEN),
+                    (f"إجمالي المنصرف ({u})", float(c["total_out"]), RED), (f"الرصيد الحالي ({u})", float(c["balance"]), TEAL)])
 
 
 # ───────────────────────────────── تبويب إخطار/استعلام حركة الصنف لليوم
