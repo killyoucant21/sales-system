@@ -509,7 +509,7 @@ class ItemsPage(QWidget):
         head = ["الكود", "الاسم", "المقاس", "النوع", "الفرز", "اللون", "م²/كرتونة", "سعر المتر", "مواصفات التسعير", "GS1", "الحالة"]
         out = [[r[1], r[2], r[3] or "", r[4] or "", r[5] or "", r[6] or "", f"{(r[7] or 0):g}",
                 f"{(r[8] or 0):,.2f}", r[9] or "", r[10] or "", "نشط" if r[11] else "معطل"] for r in rows]
-        tt.print_html(self, "دليل أصناف المبيعات", tt.table_html("دليل أصناف المبيعات", head, out, f"{len(out)} صنف"), landscape=True)
+        tt.print_html(self, "دليل أصناف المبيعات", tt.table_html("دليل أصناف المبيعات", head, out, f"{len(out)} صنف"), landscape=False)
 
     def imp(self):
         from . import import_dialog as imp

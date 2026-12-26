@@ -8,6 +8,23 @@ from .. import db, services as sv
 from . import theme
 
 _WM = None
+_PRINT_USER = ""
+
+
+def set_print_user(name):
+    """بيتسجّل وقت تسجيل الدخول — بيظهر في ختم «طُبع بواسطة» أسفل كل ورقة مطبوعة."""
+    global _PRINT_USER
+    _PRINT_USER = (name or "").strip()
+
+
+def print_user():
+    return _PRINT_USER
+
+
+def print_stamp_html(docname=""):
+    """سطر ختم الطباعة (اسم المستند + المستخدم + التاريخ) — يتحط في آخر مستندات الـ PDF اللي ليها HTML خاص (زي الفاتورة)."""
+    return (f'<div style="text-align:center;color:#666;font-size:7pt;margin-top:6px;border-top:1px solid #ccc;padding-top:3px">'
+            f'طُبع: {html.escape(str(docname))}   —   بواسطة: {html.escape(_PRINT_USER or "—")}   —   {dt.datetime.now():%Y-%m-%d %H:%M}</div>')
 
 
 def _watermark():
@@ -42,6 +59,14 @@ def _print_doc_wm(printer, body_html):
             painter.setOpacity(1.0)
         painter.save(); painter.translate(0, -i * ph)
         doc.drawContents(painter, QRectF(0, i * ph, pw, ph)); painter.restore()
+        # ختم الطباعة أسفل كل صفحة: اسم المستند + المستخدم اللي طبع + تاريخ ووقت الطباعة
+        try:
+            from PySide6.QtGui import QFont, QColor
+            stamp = f"طُبع: {printer.docName() or ''}   —   بواسطة: {_PRINT_USER or '—'}   —   {dt.datetime.now():%Y-%m-%d %H:%M}   —   صفحة {i + 1}/{pages}"
+            painter.setOpacity(1.0); fnt = QFont('Tahoma'); fnt.setPointSizeF(7.5); painter.setFont(fnt); painter.setPen(QColor('#666'))
+            painter.drawText(QRectF(6, ph - 15, pw - 12, 13), int(Qt.AlignHCenter | Qt.AlignVCenter), stamp)
+        except Exception:
+            pass
     painter.end()
 
 
@@ -266,7 +291,7 @@ def _open_with_os(path):
         pass
 
 
-def save_pdf_and_open(parent, title, body_html, landscape=True):
+def save_pdf_and_open(parent, title, body_html, landscape=False):
     """بيحفظ المستند PDF ويفتحه في عارض الـ PDF (صفحة منفصلة زي الويب)"""
     import tempfile
     safe = "".join(ch for ch in str(title) if ch.isalnum() or ch in " _-()").strip() or "document"
@@ -279,7 +304,7 @@ def save_pdf_and_open(parent, title, body_html, landscape=True):
     return path
 
 
-def print_html(parent, title, body_html, landscape=True):
+def print_html(parent, title, body_html, landscape=False):
     """معاينة قبل الطباعة + زرار «حفظ PDF وفتحه» (يفتح في عارض PDF منفصل زي الويب)"""
     pr = QPrinter(QPrinter.HighResolution); pr.setPageSize(QPageSize(QPageSize.A4))
     pr.setPageOrientation(QPageLayout.Landscape if landscape else QPageLayout.Portrait); pr.setDocName(title)
@@ -315,7 +340,7 @@ def print_view(parent, view, title, subtitle=""):
     """زرار «طباعة» في أي قسم: بيطبع الجدول زي ما هو ظاهر"""
     head, rows = _grid(view)
     if not rows: theme.info(parent, "مفيش بيانات تتطبع"); return
-    print_html(parent, title, table_html(title, head, rows, subtitle), landscape=len(head) > 5)
+    print_html(parent, title, table_html(title, head, rows, subtitle), landscape=False)
 
 
 def bar_buttons(bar, parent, view, title, import_slot=None, can_import=True, print_slot=None):

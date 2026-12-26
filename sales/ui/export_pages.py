@@ -149,7 +149,7 @@ class ExportAgentsPage(QWidget):
     def print_list(self):
         head = ["الكود", "اسم العميل / الشركة", "اسم الشهرة", "الدولة", "العنوان وميناء الاستلام", "الحالة"]
         rows = [[r["code"], r["name"], r["nickname"], r["country"], r["address"], r["status"]] for r in self.rows]
-        tt.print_html(self, "دليل الوكلاء والعملاء الدوليين", tt.table_html("دليل الوكلاء والعملاء الدوليين", head, rows), landscape=True)
+        tt.print_html(self, "دليل الوكلاء والعملاء الدوليين", tt.table_html("دليل الوكلاء والعملاء الدوليين", head, rows), landscape=False)
 
 
 
@@ -324,7 +324,7 @@ def print_cps(parent, g):
     h = cw.document_html("إذن مخزن تصدير موحد", g["cps"], meta, ["التصريح", "العميل", "الكود", "الصنف", "المقاس", "الفرز", "التون", "كراتين", "م2"],
                          rows, [("إجمالي الكراتين", f"{g['boxes']:,.0f}"), ("إجمالي الأمتار", f"{g['meters']:,.2f}")],
                          ("أمين مخزن التصدير", "السائق", "مكتب الأمن"))
-    tt.print_html(parent, f"إذن {g['cps']}", h, landscape=True)
+    tt.print_html(parent, f"إذن {g['cps']}", h, landscape=False)
 
 
 class ExportWarehousePage(QWidget):

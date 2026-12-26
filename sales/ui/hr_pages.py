@@ -2788,7 +2788,7 @@ class SheetsBadgesPage(QWidget):
         head = ["#", "كود", "اسم الموظف", "القسم", "الوردية", "توقيع الحضور", "توقيع الانصراف"]
         rows = [[n, r["code"], r["name"], r["dept"], r["shift"], "", ""] for n, r in enumerate(self.roster, 1)]
         sub = f"كشف حضور وتوقيع يوم {day}"
-        tt.print_html(self, "كشف الحضور اليومي", tt.table_html("كشف الحضور اليومي للتوقيع", head, rows, sub), landscape=True)
+        tt.print_html(self, "كشف الحضور اليومي", tt.table_html("كشف الحضور اليومي للتوقيع", head, rows, sub), landscape=False)
 
     # ---- كارت QR
     def _pick(self, eid):
@@ -3036,7 +3036,7 @@ class ExportCarsPage(QWidget):
         rows = [[c["country"], c["cars"], c["permits"], c["out"], c["inside"], f"{c['meters']:,.2f}", f"{c['cartons']:,.0f}"]
                 for c in self.data["countries"]]
         d = "كل التواريخ" if self.alldates.isChecked() else self.day.date().toString("yyyy-MM-dd")
-        tt.print_html(self, "سيارات التصدير بالدول", tt.table_html("سيارات التصدير بالدول (خروج)", head, rows, f"حركة {d}"), landscape=True)
+        tt.print_html(self, "سيارات التصدير بالدول", tt.table_html("سيارات التصدير بالدول (خروج)", head, rows, f"حركة {d}"), landscape=False)
 
     def refresh(self):
         self.reload()
@@ -3113,7 +3113,7 @@ class SecurityDispatchPage(QWidget):
         rows.append(["الإجماليات (م²)", "", self._m(tt_["أول"]), self._m(tt_["ثاني"]), self._m(tt_["تجاري"]),
                      self._m(tt_["رابع"]), self._m(tt_["total"])])
         sub = f"بيان منصرف البوابة ({self.kind.currentText()}) — {d}"
-        tt.print_html(self, "بيان منصرف البوابة", tt.table_html("بيان منصرف مكتب أمن البوابة", head, rows, sub), landscape=True)
+        tt.print_html(self, "بيان منصرف البوابة", tt.table_html("بيان منصرف مكتب أمن البوابة", head, rows, sub), landscape=False)
 
     def refresh(self):
         self.reload()
@@ -3268,7 +3268,7 @@ class GateAttendancePage(QWidget):
         rows = [[n, r["code"], r["name"], r["sub"], r["dept"], r["shift"], r["status"],
                  r["log_in"], r["out_time"]] for n, r in enumerate(self.rows, 1)]
         sub = f"كشف حضور الموظفين بالبوابة ({len(self.rows)} حاضر) — {d} | {self.shift.currentText()}"
-        tt.print_html(self, "بيان دخول الموظفين", tt.table_html("بيان دخول الموظفين (حضور البوابة)", head, rows, sub), landscape=True)
+        tt.print_html(self, "بيان دخول الموظفين", tt.table_html("بيان دخول الموظفين (حضور البوابة)", head, rows, sub), landscape=False)
 
     def refresh(self):
         self.reload()

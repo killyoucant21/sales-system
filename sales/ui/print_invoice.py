@@ -242,7 +242,13 @@ def save_pdf(inv_id, path, packing=False):
     doc = QTextDocument(); doc.setDefaultFont(QFont("Tahoma", 9)); doc.setDocumentMargin(0)
     o = QTextOption(); o.setTextDirection(Qt.RightToLeft); doc.setDefaultTextOption(o)      # الجداول تبدأ من اليمين
     r = w.pageLayout().paintRectPixels(96); doc.setPageSize(QSizeF(r.width(), r.height()))      # عشان الجداول تاخد عرض الصفحة كله
-    doc.setHtml(invoice_html(inv_id, packing))
+    from . import table_tools as _tt
+    with db.session() as s:
+        _inv = s.get(Invoice, inv_id); _num = _inv.number if _inv else ""
+    _html = invoice_html(inv_id, packing)
+    _stamp = _tt.print_stamp_html(("تغليف " if packing else "فاتورة ") + str(_num))
+    _html = _html.replace("</body></html>", _stamp + "</body></html>")
+    doc.setHtml(_html)
     doc.print_(w)
     return path
 

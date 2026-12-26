@@ -356,6 +356,8 @@ class MainWindow(QMainWindow):
         super().__init__(); self.user = user
         from .. import audit, hr as _hr
         audit.CURRENT = user.username; _hr.CURRENT_USER = user.username
+        from . import table_tools as _tt
+        _tt.set_print_user(getattr(user, "full_name", None) or getattr(user, "name", None) or user.username)
         try:
             _hr.normalize_all_mobiles()   # يرجّع الصفر الأول للأرقام القديمة (استيراد إكسل بيشيله)
         except Exception:

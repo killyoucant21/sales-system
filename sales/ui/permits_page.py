@@ -403,7 +403,7 @@ def print_permit(parent, pid):
             ("الضريبة", fmt(p.vat)), ("الإجمالي", fmt(p.total) + " ج.م")]
     h = cw.document_html("تصريح بيع", p.number, meta, ["م", "الكود", "الصنف", "المقاس", "الفرز", "التون", "م/كرتونة", "كراتين", "م2", "السعر", "خصم%", "الإجمالي"],
                          rows, tots, ("المبيعات", "الحسابات", "مدير المبيعات"))
-    tt.print_html(parent, f"تصريح {p.number}", h, landscape=True)
+    tt.print_html(parent, f"تصريح {p.number}", h, landscape=False)
 
 
 PERMIT_COLS = [("number", "b"), ("date", "d"), ("customer", "r"), ("governorate", ""), ("boxes", "n"), ("meters", "n"), ("before_tax", "m"),
