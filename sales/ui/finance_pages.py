@@ -426,6 +426,8 @@ class _MoneyView(QWidget):
         b = QHBoxLayout(); self.q = cw.search_box("بحث…", self.reload); b.addWidget(self.q, 1)
         self.dr = cw.DateRange(30, on_change=self.reload); b.addWidget(self.dr); v.addLayout(b)
         b2 = QHBoxLayout()
+        if getattr(type(self), "CAN_ADD", False):
+            b2.addWidget(theme.btn("➕ تحصيل جديد", "primary", self.new_collection))
         b2.addWidget(theme.btn("🖨 إيصال احترافي (أصل + صورة)", "", self.print_receipt))
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
         if getattr(type(self), "IMPORTER", None):
@@ -462,6 +464,15 @@ class _MoneyView(QWidget):
         self.k.set([("الإجمالي", f"{tot:,.2f}", self.COLOR), ("عدد الحركات", len(self.rows), theme.PRIMARY), ("", "", theme.MUTED)])
         self.sum.setText(f"{len(self.rows)} حركة — {tot:,.2f} ج.م")
 
+    def new_collection(self):
+        d = NewCollectionDialog(self.user, parent=self)
+        if d.exec():
+            self.reload()
+            if theme.ask(self, f"تم التحصيل برقم {d.number}.\nتطبع الإيصال الاحترافي دلوقتي؟", "تحصيل جديد"):
+                from .. import finance as _fin
+                row = next((r for r in self.rows if r.get("ref") == d.number or r.get("number") == d.number), None)
+                print_cash_receipt(self, row or {"number": d.number})
+
     def print_receipt(self):
         rid = cw.current_id(self.t)
         if rid is None or rid >= len(self.rows):
@@ -469,8 +480,53 @@ class _MoneyView(QWidget):
         print_cash_receipt(self, self.rows[rid])
 
 
+class NewCollectionDialog(QDialog):
+    """تحصيل جديد من عميل: بيعمل إيصال تحصيل (بيقلّل مديونية العميل)."""
+    def __init__(self, user, default_method="نقدي", parent=None):
+        super().__init__(parent); self.user = user
+        self.setWindowTitle("تحصيل جديد"); self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(460)
+        v = QVBoxLayout(self); v.addWidget(theme.h2("تحصيل جديد من عميل"))
+        f = QFormLayout()
+        self.cust = QComboBox(); self.cust.setEditable(True)
+        from ..models import Customer
+        from .. import db as _db
+        with _db.session() as s:
+            for c in s.query(Customer).filter(Customer.active == True).order_by(Customer.name):  # noqa
+                self.cust.addItem(f"{c.name}" + (f" ({c.old_code})" if c.old_code else ""), c.id)
+        self.cust.setCurrentIndex(-1)
+        rowc = QHBoxLayout(); rowc.addWidget(self.cust, 1); rowc.addWidget(theme.btn("🔍 بحث (F2)", "", self._pick)); f.addRow("العميل", rowc)
+        self.amount = _spin(); f.addRow("المبلغ", self.amount)
+        self.method = QComboBox(); self.method.addItems(["نقدي", "تحويل بنكي", "شيك"]); self.method.setCurrentText(default_method); f.addRow("طريقة الدفع", self.method)
+        self.bank = QLineEdit(); self.bank.setPlaceholderText("اسم البنك (للتحويل/الشيك)"); f.addRow("البنك", self.bank)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd"); f.addRow("التاريخ", self.date)
+        self.ref = QLineEdit(); f.addRow("مرجع / رقم الشيك", self.ref)
+        self.notes = QLineEdit(); f.addRow("ملاحظات", self.notes)
+        v.addLayout(f)
+        v.addWidget(theme.hint("التحصيل بيقلّل مديونية العميل، والنقدي بيدخل الخزنة."))
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED}"); v.addWidget(self.err)
+        h = QHBoxLayout(); h.addStretch(); h.addWidget(theme.btn("حفظ التحصيل", "primary", self.save)); h.addWidget(theme.btn("إلغاء", "", self.reject)); v.addLayout(h)
+
+    def _pick(self):
+        items = [(self.cust.itemText(i), self.cust.itemData(i)) for i in range(self.cust.count())]
+        d = cw.PickFromList(self, "اختار العميل", items, "ابحث باسم العميل أو كوده…")
+        if d.exec() and d.picked is not None:
+            idx = self.cust.findData(d.picked)
+            if idx >= 0: self.cust.setCurrentIndex(idx)
+
+    def save(self):
+        from .. import collections as col
+        cid = self.cust.currentData()
+        if not cid: self.err.setText("اختار العميل"); return
+        try:
+            self.number = col.add_payment(cid, self.amount.value(), self.user.username, self.date.date().toPython(),
+                                          self.method.currentText(), self.ref.text(), self.bank.text(), notes=self.notes.text())
+        except ValueError as e:
+            self.err.setText(str(e)); return
+        self.accept()
+
+
 class CashInPage(_MoneyView):
-    TITLE = "وارد الصندوق"; SUB = "المقبوضات النقدي: تحصيل العملاء النقدي + إضافات الكاش"; COLOR = GREEN; IMPORTER = "import_collections"
+    TITLE = "وارد الصندوق"; SUB = "المقبوضات النقدي: تحصيل العملاء النقدي + إضافات الكاش"; COLOR = GREEN; IMPORTER = "import_collections"; CAN_ADD = True
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("البيان", "party", 320, "r"),
             ("النوع", "source", 120, ""), ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
@@ -491,7 +547,7 @@ class BankReceiptsPage(_MoneyView):
 
 
 class CreditCashPage(_MoneyView):
-    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"; IMPORTER = "import_collections"
+    TITLE = "وارد الصندوق - عملاء آجل"; SUB = "التحصيل النقدي من العملاء — بيقلّل مديونيتهم"; COLOR = "#0D9488"; CF_ENTITY = "payment"; IMPORTER = "import_collections"; CAN_ADD = True
     GETTER = staticmethod(lambda d1, d2, q: __import__("sales.finance", fromlist=["x"]).credit_cash_receipts(d1, d2, q))
     COLS = [("المستند", "number", 100, "b"), ("التاريخ", "date", 100, "d"), ("العميل", "party", 340, "r"),
             ("مرجع", "ref", 120, ""), ("المبلغ", "amount", 130, "m")]
