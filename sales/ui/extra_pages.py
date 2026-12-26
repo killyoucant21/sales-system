@@ -21,7 +21,7 @@ class InquiryPage(QWidget):
     def __init__(self, user):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         v.addWidget(cw.banner(self.TITLE, "البحث اللحظي عن كل إذون التسليم والعملاء اللي اتصرف لهم صنف معين النهارده أو في أي فترة",
-                              [theme.btn("طباعة التقرير", "", self.print_report), theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "منصرف الأصناف"))]))
+                              [theme.btn("طباعة التقرير", "", self.print_report)]))
         self.k = cw.Kpis(5); v.addWidget(self.k)
         g = QGridLayout(); g.setHorizontalSpacing(10)
         self.item = cw.search_box("اكتب اسم الصنف أو كوده (مثال: 6071 أو 1/669)"); self.item.returnPressed.connect(self.run)
@@ -41,11 +41,10 @@ class InquiryPage(QWidget):
         b.addWidget(theme.btn("↻ تحديث", "", self.run)); b.addWidget(theme.btn("🗑 مسح", "", self.reset)); v.addLayout(b)
         self.period.currentIndexChanged.connect(self._sync); self._sync()
         self.t = cw.table(["#", "إذن التسليم (De)", "إذن المخزن (CP)", "التصريح (Pe)", "الوكيل / العميل", "اسم الصنف", "كود الصنف", "المقاس", "الفرز",
-                           "اللون / التون", "م/كرتونة", "الكراتين", "إجمالي الأمتار", "الحالة", "بيانات الاعتماد والتوقيت"],
-                          (40, 90, 85, 85, 200, 120, 140, 75, 55, 125, 65, 65, 90, 150, 200))
+                           "اللون / التون", "م/كرتونة", "الكراتين", "إجمالي الأمتار", "السائق والسيارة", "الحالة", "بيانات الاعتماد والتوقيت", "إجراءات"],
+                          (40, 90, 85, 85, 190, 120, 130, 70, 55, 120, 65, 65, 85, 170, 140, 185))
         v.addWidget(self.t, 1)
-        from PySide6.QtGui import QShortcut, QKeySequence       # F2 = يركّز على البحث
-        QShortcut(QKeySequence("F2"), self, activated=lambda: (self.item.setFocus(), self.item.selectAll()))
+        v.addLayout(cw.view_tools(self, self.t, "منصرف الأصناف بإذون التسليم"))
         self.run()
 
     def _sync(self, *_):
@@ -63,7 +62,11 @@ class InquiryPage(QWidget):
         for n, r in enumerate(rows, 1): r["n"] = n; r["id"] = n
         cw.fill(self.t, rows, [("n", ""), ("de", "b"), ("cp", ""), ("pe", ""), ("customer", "r"), ("name", "b"), ("code", ""), ("size", ""), ("sorting", ""),
                                (lambda r: " / ".join(x for x in (r["color"], r["tone"] and "Tone: " + r["tone"]) if x), ""), ("m_per_box", "n"),
-                               ("boxes", "n"), ("qty", "n"), ("status", "s"), (lambda r: f"{r['at']:%Y-%m-%d - %H:%M}  {r['by']}" if r["at"] else "", "")])
+                               ("boxes", "n"), ("qty", "n"),
+                               (lambda r: " - ".join(x for x in (r.get("driver"), r.get("car")) if x) or "—", ""),
+                               ("status", "s"), (lambda r: f"{r['at']:%Y-%m-%d - %H:%M}  {r['by']}" if r["at"] else "", "")])
+        from .deliveries_page import print_delivery
+        cw.add_actions(self.t, rows, lambda r: [("print", lambda d=r.get("did"): d and print_delivery(self, d))])
         self.k.set([("إجمالي الأمتار المنصرفة", st["meters"], "#1D4ED8"), ("إجمالي الكراتين المنصرفة", st["boxes"], theme.GREEN),
                     ("عدد إذون التسليم", st["deliveries"], "#0E7490"), ("عدد الوكلاء / العملاء", st["customers"], "#4F46E5"),
                     ("عدد البنود / السجلات", st["lines"], "#0F172A")])
@@ -344,19 +347,19 @@ class ArchivePage(QWidget):
         super().__init__(); self.user = user; v = cw.page_layout(self)
         can = sv.can(user, "settings")
         v.addWidget(cw.banner(self.TITLE, "استعراض وطباعة إذون التسليم القديمة — 🔒 أرشيف للعرض والطباعة بس",
-                              [theme.btn("استيراد من Excel", "excel", self.imp) if can else None,
-                               theme.btn("نموذج الملف", "", self.template) if can else None,
-                               theme.btn("طباعة الإذون (A4)", "", lambda: tt.print_view(self, self.t, "أرشيف إذون التسليم", self.dr.text())),
+                              [theme.btn("طباعة الإذون (A4)", "", lambda: tt.print_view(self, self.t, "أرشيف إذون التسليم", self.dr.text())),
                                theme.btn("تحديث", "", self.reload)], color="#064E3B"))
         self.k = cw.Kpis(5); v.addWidget(self.k)
         b = QHBoxLayout(); self.q = cw.search_box("بحث برقم الإذن / التصريح / CPF / العميل…", self.reload); b.addWidget(self.q, 1)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload); b.addWidget(self.dr)
         self.cust = QComboBox(); self.cust.setEditable(True); self.cust.setMinimumWidth(200); self.gov = QComboBox()
         b.addWidget(QLabel("العميل")); b.addWidget(self.cust); b.addWidget(QLabel("المحافظة")); b.addWidget(self.gov)
-        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "أرشيف_إذون_التسليم"))); v.addLayout(b)
+        v.addLayout(b)
         self.t = cw.table(["الإذن", "CPF / التصريح", "العميل", "المحافظة", "تاريخ التسليم", "الكراتين", "الأمتار م2", "قبل الضريبة", "القيمة الإجمالية",
                            "حالة الخروج", "المسؤول"], (110, 110, 240, 100, 110, 80, 90, 120, 130, 100))
-        v.addWidget(self.t, 1); self.load_filters()
+        v.addWidget(self.t, 1)
+        v.addLayout(cw.view_tools(self, self.t, "أرشيف_إذون_التسليم"))
+        self.load_filters()
         self.cust.currentIndexChanged.connect(self.reload); self.gov.currentIndexChanged.connect(self.reload); self.reload()
 
     def load_filters(self):
@@ -430,8 +433,7 @@ class SalesStatementPage(QWidget):
         super().__init__(); self.user = user
         v = cw.page_layout(self)
         v.addWidget(cw.banner(self.TITLE, "مبيعات العملاء بالمتر المربع مقسومة بالفرز — مسحوبات اليوم، والتراكمي من بداية الفترة، ورصيد ما قبله.",
-                              [theme.btn("⬇ Export to Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)),
-                               theme.btn("🔎 عرض البيان", "primary", self.reload)], color="#0F766E"))
+                              [theme.btn("🔎 عرض البيان", "primary", self.reload)], color="#0F766E"))
         bar = QHBoxLayout()
         self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
         self.cum = QDateEdit(QDate(QDate.currentDate().year(), QDate.currentDate().month(), 1)); self.cum.setCalendarPopup(True); self.cum.setDisplayFormat("yyyy-MM-dd")
@@ -443,7 +445,8 @@ class SalesStatementPage(QWidget):
         S = ["أول", "ثاني", "تجاري", "رابع"]
         cols = ["#", "اسم العميل", "رصيد ما قبله"] + [f"اليوم {x}" for x in S] + ["إجمالي اليوم"] + [f"تراكمي {x}" for x in S] + ["الإجمالي الكلي"]
         widths = (45, 230, 110, 85, 85, 85, 85, 100, 95, 95, 95, 95, 110)
-        self.t = cw.table(cols, widths, multi=False); v.addWidget(self.t, 1)
+        self.t = cw.table(cols, widths, multi=True); v.addWidget(self.t, 1)
+        v.addLayout(cw.view_tools(self, self.t, self.TITLE))
         self.day.dateChanged.connect(self.reload); self.cum.dateChanged.connect(self.reload)
         self.reload()
 

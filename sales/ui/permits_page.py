@@ -504,11 +504,18 @@ class ApprovalPage(QWidget):
         v.addWidget(cw.banner(self.TITLE, "مراجعة مالية: رصيد العميل وحد الائتمان قبل الاعتماد — والوردية المسائية = اللي اتبعت بعد الساعة 3",
                               [theme.btn("تحديث", "", self.reload)], color="#1E3A8A"))
         self.k = cw.Kpis(6); v.addWidget(self.k)
+        # تبويبات الحالة بعدّادات
+        self.STATUSES = [cy.P_PENDING, cy.P_APPROVED, cy.P_REJECTED, "الكل"]
+        self._status = cy.P_PENDING; self.tabs = {}
+        tb = QHBoxLayout(); tb.setSpacing(6)
+        for stt in self.STATUSES:
+            btn = theme.btn(stt, "", lambda _=False, s=stt: self._set_status(s)); btn.setMinimumHeight(38)
+            self.tabs[stt] = btn; tb.addWidget(btn)
+        tb.addStretch(); v.addLayout(tb)
         bar = QHBoxLayout(); self.q = cw.search_box("بحث برقم التصريح / العميل…", self.reload); bar.addWidget(self.q, 1)
         self.shift = QComboBox(); self.shift.addItems(["كل الورديات", "الوردية الصباحية", "الوردية المسائية (بعد 3)"]); self.shift.currentIndexChanged.connect(self.reload)
-        self.st = QComboBox(); self.st.addItems([cy.P_PENDING, cy.P_APPROVED, cy.P_REJECTED]); self.st.currentIndexChanged.connect(self.reload)
         self.dr = cw.DateRange(0, all_dates=True, on_change=self.reload)
-        for w in (self.shift, self.st, self.dr): bar.addWidget(w)
+        for w in (self.shift, self.dr): bar.addWidget(w)
         v.addLayout(bar)
         b2 = QHBoxLayout()
         b2.addWidget(theme.btn("🔍 فحص", "", self.inspect))
@@ -519,33 +526,58 @@ class ApprovalPage(QWidget):
         b2.addStretch(); self.sum = theme.hint(""); b2.addWidget(self.sum)
         b2.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)))
         b2.addWidget(theme.btn("طباعة القائمة", "", lambda: tt.print_view(self, self.t, self.TITLE, self.shift.currentText()))); v.addLayout(b2)
-        self.t = cw.table(["رقم التصريح", "وقت الإرسال", "العميل / الوكيل", "الكراتين", "الأمتار م2", "الإجمالي", "رصيد العميل",
-                           "حد الائتمان", "الرصيد بعد التصريح", "الحالة", "المسؤول", "اعتمده", "إجراءات"], (110, 140, 240, 80, 90, 120, 120, 110, 140, 130, 90))
-        v.addWidget(self.t, 1); self.t.doubleClicked.connect(lambda *_: self.inspect()); self.reload()
+        self.t = cw.table(["رقم التصريح", "وقت الإرسال", "العميل / الوكيل", "العنوان / المحافظة", "الكراتين", "الأمتار م2", "الإجمالي", "رصيد العميل",
+                           "حد الائتمان", "الرصيد بعد التصريح", "حالة وسجل الاعتماد", "المسؤول", "إجراءات"], (110, 135, 215, 140, 75, 85, 115, 115, 105, 135, 175, 90))
+        v.addWidget(self.t, 1); self.t.doubleClicked.connect(lambda *_: self.inspect()); self._set_status(cy.P_PENDING)
+
+    def _set_status(self, s):
+        self._status = s
+        for stt, btn in self.tabs.items():
+            on = stt == s
+            btn.setStyleSheet("QPushButton{background:#1E3A8A;color:white;font-weight:700;border-radius:8px;padding:6px 14px}" if on
+                              else "QPushButton{background:#EEF2FF;color:#1E3A8A;border:1px solid #C7D2FE;border-radius:8px;padding:6px 14px}")
+        self.reload()
 
     def reload(self, *_):
         ev = {0: None, 1: False, 2: True}[self.shift.currentIndex()]
         d1, d2 = self.dr.range()
-        rows = cy.permits_list(d1, d2, self.st.currentText(), self.q.text(), self.CHANNEL, evening=ev)
+        allr = cy.permits_list(d1, d2, "", self.q.text(), self.CHANNEL, evening=ev)
+        # عدّادات التبويبات
+        cnt = {}
+        for r in allr: cnt[r["status"]] = cnt.get(r["status"], 0) + 1
+        for stt, btn in self.tabs.items():
+            n = len(allr) if stt == "الكل" else cnt.get(stt, 0)
+            btn.setText(f"{stt} ({n})")
+        rows = allr if self._status == "الكل" else [r for r in allr if r["status"] == self._status]
         cache = {}
         for r in rows:
             if r["customer_id"] not in cache: cache[r["customer_id"]] = sv.customer_balance(r["customer_id"])
             ci = cache[r["customer_id"]]; r["bal"] = ci["balance"]; r["lim"] = ci["limit"]
             r["after"] = ci["balance"] + (r["total"] if r["payment"] == "آجل" and r["status"] == cy.P_PENDING else 0)
-        cw.fill(self.t, rows, [("number", "b"), (lambda r: r["submitted_at"] or r["created_at"], "t"), ("customer", "r"), ("boxes", "n"),
+        def _rec(r):  # حالة + سجل الاعتماد في عمود واحد
+            if r["status"] == cy.P_APPROVED and r["approved_by"]:
+                return f"● {r['status']} — {r['approved_by']}" + (f"  {r['approved_at']:%Y-%m-%d %H:%M}" if r.get("approved_at") else "")
+            if r["status"] == cy.P_REJECTED:
+                return f"● {r['status']}" + (f" — {r['reject_reason']}" if r.get("reject_reason") else "")
+            return "● " + r["status"]
+        cw.fill(self.t, rows, [("number", "b"), (lambda r: r["submitted_at"] or r["created_at"], "t"), ("customer", "r"),
+                               (lambda r: r.get("governorate") or "—", ""), ("boxes", "n"),
                                ("meters", "n"), ("total", "m"), ("bal", "m"), (lambda r: f"{r['lim']:,.2f}" if r["lim"] else "مفيش حد", ""),
-                               ("after", "m"), ("status", "s"), ("created_by", ""), ("approved_by", "")])
+                               ("after", "m"), ("status", "s"), ("created_by", "")])
+        # عمود «حالة وسجل الاعتماد» (العمود 10) بنص مجمّع
+        for i, r in enumerate(rows):
+            self.t.item(i, 10).setText(_rec(r))
         cw.add_actions(self.t, rows, lambda r: [("view", lambda: PermitEditor(self.user, r["id"], self, self.CHANNEL, readonly=True).exec()),
                                                 ("print", lambda: print_permit(self, r["id"]))])
         for i, r in enumerate(rows):
             if r["lim"] and r["after"] > r["lim"]:
-                self.t.item(i, 8).setForeground(QBrush(QColor(theme.RED))); self.t.item(i, 8).setToolTip("هيعدّي حد الائتمان")
-        pend = cy.permits_list(None, None, cy.P_PENDING, "", self.CHANNEL)
+                self.t.item(i, 9).setForeground(QBrush(QColor(theme.RED))); self.t.item(i, 9).setToolTip("هيعدّي حد الائتمان")
+        pend = [r for r in allr if r["status"] == cy.P_PENDING]
         ev_n = sum(1 for r in pend if (r["submitted_at"] or r["created_at"]).hour >= cy.EVENING_HOUR)
         self.k.set([("بانتظار الاعتماد", len(pend), theme.AMBER), ("الوردية الصباحية", len(pend) - ev_n, "#1D4ED8"),
                     ("الوردية المسائية (بعد 3)", ev_n, "#7C3AED"), ("قيمة المنتظر ج.م", sum(r["total"] for r in pend), theme.PRIMARY),
                     ("كراتين المنتظر", sum(r["boxes"] for r in pend), "#0F172A"), ("أمتار المنتظر م2", sum(r["meters"] for r in pend), theme.GREEN)])
-        pending = self.st.currentText() == cy.P_PENDING
+        pending = self._status == cy.P_PENDING
         for b in (self.b_ok, self.b_all): b.setEnabled(pending)
         self.sum.setText(f"{len(rows)} تصريح — {sum(r['total'] for r in rows):,.2f} ج.م")
 

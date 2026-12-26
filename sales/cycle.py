@@ -565,7 +565,8 @@ def items_inquiry(item_q="", d1=None, d2=None, q="", sorting="", status="", chan
         for l, d, cname, pnum in s.execute(st.order_by(Delivery.id.desc(), DeliveryLine.line_no)):
             rows.append(dict(de=d.number, cp=d.cp_number, pe=pnum, customer=cname, code=l.code, name=l.description,
                              size=l.size, sorting=l.sorting, color=l.color, tone=l.tone, m_per_box=l.m_per_box,
-                             boxes=l.boxes, qty=l.qty, status=d.status, date=d.date,
+                             boxes=l.boxes, qty=l.qty, status=d.status, date=d.date, did=d.id,
+                             car=d.car, driver=d.driver, driver_phone=d.driver_phone,
                              at=d.exit_at or d.created_at, by=d.exit_by or d.created_by))
     stats = dict(meters=r2(sum(r["qty"] for r in rows)), boxes=r2(sum(r["boxes"] for r in rows)),
                  deliveries=len({r["de"] for r in rows}), customers=len({r["customer"] for r in rows}), lines=len(rows))

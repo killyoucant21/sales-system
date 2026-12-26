@@ -41,7 +41,7 @@ def test_cycle_screens(boss):
     e.save(True)
     p = cy.get_permit(e.pid); assert p.status == cy.P_PENDING and p.lines[0].tone == "A56" and p.meters == 459.9
     ap = w.pages["اعتماد تصاريح البيع المحلي"]; ap.reload(); assert ap.t.rowCount() == 1
-    assert ap.t.item(0, 8).toolTip()      # فوق حد الائتمان
+    assert ap.t.item(0, 9).toolTip()      # فوق حد الائتمان (عمود «الرصيد بعد التصريح» بعد إضافة عمود العنوان)
     cy.approve_permits([p.id], "boss", override=True)
     cy.direct_to_warehouse([p.id], "sales")       # المبيعات توجّه التصريح للمخزن الأول (خطوة 3 الجديدة)
     wh = w.pages["إذون تسليم مبيعات محلي"]; wh.reload(); assert wh.t1.rowCount() == 1

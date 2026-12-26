@@ -365,6 +365,27 @@ def clear_filters_btn(t, *also_reset, text="🧹 إلغاء التصفية"):
     return b
 
 
+def view_tools(page, table, title, *extra_reset, export=True):
+    """صف أزرار موحّد لشاشات العرض (للقراءة فقط): بحث F2 + تحديد الكل + إلغاء التصفية + تصدير إكسل.
+    يرجّع QHBoxLayout جاهز تحطه في التولبار. مفيش استيراد — عرض وتصدير بس."""
+    from . import table_tools as tt
+    from PySide6.QtGui import QShortcut, QKeySequence
+    bar = QHBoxLayout()
+    def pick(): open_table_picker(table)
+    def toggle_all():
+        table._all_checked = not getattr(table, "_all_checked", False)
+        check_all(table, table._all_checked); _decorate_headers(table)
+    bar.addWidget(theme.btn("🔍 بحث (F2)", "blue", pick))
+    bar.addWidget(theme.btn("☑ تحديد الكل", "", toggle_all))
+    bar.addWidget(clear_filters_btn(table, *extra_reset))
+    bar.addStretch()
+    if export:
+        bar.addWidget(theme.btn("⬇ تصدير Excel", "excel", lambda: tt.export_view(page, table, title)))
+    try: QShortcut(QKeySequence("F2"), page, activated=pick)
+    except Exception: pass
+    return bar
+
+
 def cell(text, align=Qt.AlignCenter, bold=False, color=None, bg=None):
     it = QTableWidgetItem("" if text is None else str(text)); it.setTextAlignment(align)
     if bold: f = it.font(); f.setBold(True); it.setFont(f)
