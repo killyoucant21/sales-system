@@ -162,9 +162,10 @@ class UserDialog(QDialog):
             cv.addStretch(1); cols_row.addLayout(cv, 1)
         c2l.addLayout(cols_row); body.addWidget(c2)
 
-        # ====== كارت: مراجعة في ورديات
-        c3, c3l = theme.card(); c3l.addWidget(theme.h2("صلاحية المراجعة في ورديات معيّنة"))
-        c3l.addWidget(theme.hint("لو مش معلّم أي وردية = يراجع في أي وقت. مثال: موظف الوردية التانية — علّم «التانية» بس."))
+        # ====== كارت: المراجعة والاعتماد في ورديات
+        c3, c3l = theme.card(); c3l.addWidget(theme.h2("صلاحية المراجعة والاعتماد في ورديات معيّنة"))
+        c3l.addWidget(theme.hint("بيتحكم في المراجعة والاعتماد سوا. لو مش معلّم أي وردية = يشتغل في أي وقت. "
+                                 "مثال: لو المالية مش موجودة وردية 2 أو 3 — ادّي مراجع الوردية دي صلاحية «اعتماد التصاريح» وعلّم ورديته، يقدر يعتمد بدالهم."))
         self.shift_cb = {}; sh = QHBoxLayout()
         for n in (1, 2, 3):
             self.shift_cb[n] = QCheckBox(sv.shift_label(n)); sh.addWidget(self.shift_cb[n])

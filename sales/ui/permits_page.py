@@ -556,6 +556,8 @@ class ApprovalPage(QWidget):
         else: theme.info(self, "اختار تصريح من القائمة الأول (أو استخدم زر 👁 جنب الصف).")
 
     def _approve(self, ids):
+        if not sv.can(self.user, "permit_approve"):      # الاعتماد ممكن يكون مقفول على ورديات معيّنة
+            theme.warn(self, sv.shift_block_msg(self.user, "الاعتماد")); return
         if not ids: theme.info(self, "اختار تصريح أو أكتر"); return
         over = [self.t.item(r, 0).text() for r in range(self.t.rowCount())
                 if self.t.item(r, 0).data(Qt.UserRole) in ids and self.t.item(r, 8).toolTip()]
