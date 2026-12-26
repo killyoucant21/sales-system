@@ -132,7 +132,7 @@ class WarehousePage(QWidget):
 
     def __init__(self, user):
         super().__init__(); self.user = user; self.can_issue = sv.can(user, "warehouse_issue"); v = cw.page_layout(self)
-        v.addWidget(cw.banner(self.TITLE, "التصاريح المعتمدة من المالية بتظهر هنا — الصرف بيعمل إذن صرف مخازن إنتاج تام (CP) ويخصم من المخزون، وبعدها الإذن يروح للمبيعات",
+        v.addWidget(cw.banner(self.TITLE, "التصاريح اللي المبيعات وجّهتها للمخزن بتظهر هنا — الصرف بيعمل إذن صرف مخازن إنتاج تام (CP) ويخصم الفعلي من المخزون (لو ناقص يبقى مصروف جزئي)، وبعدها الإذن يروح للمبيعات",
                               [theme.btn("تحديث", "", self.reload)], color="#14532D"))
         self.k = cw.Kpis(6); v.addWidget(self.k)
         self.tabs = QTabWidget(); v.addWidget(self.tabs, 1)
@@ -168,7 +168,7 @@ class WarehousePage(QWidget):
         self.tabs.addTab(w2, "إذون التسليم"); self.reload()
 
     def reload(self, *_):
-        ready = cy.permits_list(None, None, "", self.q1.text(), self.CHANNEL, statuses=[cy.P_APPROVED, cy.P_PARTIAL])
+        ready = cy.permits_list(None, None, "", self.q1.text(), self.CHANNEL, statuses=[cy.P_APPROVED, cy.P_PARTIAL], released=True)
         cw.fill(self.t1, ready, [("number", "b"), ("channel_name", ""), ("date", "d"), ("customer", "r"), ("governorate", ""), ("boxes", "n"), ("meters", "n"), ("total", "m"),
                                  ("status", "s"), ("approved_by", ""), ("approved_at", "t")])
         from .permits_page import print_permit
@@ -658,3 +658,91 @@ class ExportReviewPage(ReviewPage):
     def _row(self):
         did = cw.current_id(self.t)
         return next((r for r in self._rows() if r["id"] == did), None) if did else None
+
+
+# ====================================================================== المبيعات: توجيه إذن الصرف للمخزن (خطوة 3)
+class SalesDirectPage(QWidget):
+    """المبيعات بتطلّع إذن التسليم من التصريح المعتمد وتوجّهه للمخزن + تطبعه (الراجل ياخد الورق للمخزن).
+    المخزن مايشوفش التصريح في «صرف وتسليم المبيعات» غير بعد التوجيه ده — وبيصرف الفعلي ويعدّل الناقص."""
+    CHANNEL = "local"; TITLE = "توجيه إذن الصرف للمخزن"
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        self.can = sv.can(user, "permits") or sv.can(user, "cash_sales") or sv.can(user, "warehouse_issue")
+        v = cw.page_layout(self)
+        v.addWidget(cw.banner(self.TITLE, "بعد اعتماد الحسابات: المبيعات توجّه التصريح للمخزن وتطبع إذن التسليم — بعدها يظهر عند المخزن للصرف. "
+                              "المخزن يصرف الكمية الفعلية (لو ناقص يبقى مصروف جزئي)، والفاتورة تطلع بالمصروف فعلًا.",
+                              [theme.btn("تحديث", "", self.reload)], color="#115E59"))
+        self.k = cw.Kpis(3); v.addWidget(self.k)
+        b = QHBoxLayout(); self.q = cw.search_box("بحث برقم التصريح / العميل…", self.reload); b.addWidget(self.q, 1)
+        self.view = QComboBox(); self.view.addItems(["مستنية التوجيه", "موجّهة للمخزن", "مصروف جزئي (مفتوح)"])
+        self.view.currentIndexChanged.connect(self.reload); b.addWidget(self.view); v.addLayout(b)
+        b = QHBoxLayout(); b.addWidget(theme.btn("🔍 فحص", "", self.inspect))
+        if self.can:
+            b.addWidget(theme.btn("➡ توجيه للمخزن + طباعة إذن التسليم", "primary", self.direct))
+            b.addWidget(theme.btn("🔒 قفل الباقي (إقفال جزئي)", "", self.close_rem))
+        b.addWidget(theme.btn("طباعة التصريح", "", lambda: cw.current_id(self.t) and self._print()))
+        b.addStretch(); self.sum = theme.hint(""); b.addWidget(self.sum)
+        b.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE))); v.addLayout(b)
+        self.t = cw.table(["رقم التصريح", "التاريخ", "العميل / الوكيل", "الكراتين", "الأمتار م2", "الإجمالي", "الحالة", "التوجيه", "وجّهه", "إجراءات"],
+                          (110, 95, 250, 80, 90, 120, 120, 150, 90), multi=False)
+        self.t.doubleClicked.connect(lambda *_: self.inspect()); v.addWidget(self.t, 1); self.reload()
+
+    def _query(self):
+        k = self.view.currentIndex()
+        if k == 0: return cy.permits_list(None, None, "", self.q.text(), self.CHANNEL, statuses=[cy.P_APPROVED], released=False)
+        if k == 1: return cy.permits_list(None, None, "", self.q.text(), self.CHANNEL, statuses=[cy.P_APPROVED, cy.P_PARTIAL], released=True)
+        return cy.permits_list(None, None, cy.P_PARTIAL, self.q.text(), self.CHANNEL)
+
+    def reload(self, *_):
+        rows = self._query()
+        for r in rows: r["dir"] = ("✓ موجّه للمخزن" if r.get("wh_released") else "— مستني التوجيه")
+        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("customer", "r"), ("boxes", "n"), ("meters", "n"),
+                               ("total", "m"), ("status", "s"), ("dir", ""), ("released_by", "")])
+        from .permits_page import print_permit
+        cw.add_actions(self.t, rows, lambda r: [("view", cw.on_row(self.t, r["id"], self.inspect)),
+                                                ("print", lambda: print_permit(self, r["id"]))])
+        waiting = cy.permits_list(None, None, cy.P_APPROVED, "", self.CHANNEL, released=False)
+        directed = cy.permits_list(None, None, "", "", self.CHANNEL, statuses=[cy.P_APPROVED, cy.P_PARTIAL], released=True)
+        partial = cy.permits_list(None, None, cy.P_PARTIAL, "", self.CHANNEL)
+        self.k.set([("مستنية التوجيه", len(waiting), theme.AMBER), ("موجّهة للمخزن", len(directed), "#0D9488"),
+                    ("مصروف جزئي (مفتوح)", len(partial), "#7C3AED")])
+        self.sum.setText(f"{len(rows)} تصريح — {sum(r['total'] for r in rows):,.2f} ج.م")
+
+    def inspect(self):
+        pid = cw.current_id(self.t)
+        if not pid: theme.info(self, "اختار تصريح الأول"); return
+        from .permits_page import PermitEditor
+        PermitEditor(self.user, pid, self, self.CHANNEL, readonly=True).exec(); self.reload()
+
+    def _print(self):
+        from .permits_page import print_permit
+        print_permit(self, cw.current_id(self.t))
+
+    def direct(self):
+        if not self.can: theme.warn(self, "مفيش صلاحية"); return
+        ids = cw.selected_ids(self.t) or ([cw.current_id(self.t)] if cw.current_id(self.t) else [])
+        ids = [i for i in ids if i]
+        if not ids: theme.info(self, "اختار تصريح معتمد (من تبويب «مستنية التوجيه»)"); return
+        if not theme.ask(self, f"توجيه {len(ids)} تصريح للمخزن وطباعة إذن التسليم؟\nبعد كده هيظهروا عند المخزن في «صرف وتسليم المبيعات» للصرف."): return
+        n = cy.direct_to_warehouse(ids, self.user.username)
+        from .permits_page import print_permit
+        for i in ids:
+            try: print_permit(self, i)
+            except Exception: pass
+        theme.info(self, f"اتوجّه {n} تصريح للمخزن ✓ — ظهروا عند المخزن للصرف، واتطبع إذن التسليم.", "تم"); self.reload()
+
+    def close_rem(self):
+        pid = cw.current_id(self.t)
+        if not pid: theme.info(self, "اختار تصريح مصروف جزئي"); return
+        if not theme.ask(self, "قفل باقي التصريح؟\nالتصريح هيتقفل على اللي اتصرف فعلًا، والباقي مش هيتصرف."): return
+        try:
+            if cy.cancel_permit(pid, self.user.username) == "closed":
+                theme.info(self, "اتقفل التصريح على المصروف ✓", "تم")
+            else: theme.info(self, "التصريح اتلغى (مكنش اتصرف منه حاجة).", "تم")
+        except ValueError as e: theme.warn(self, str(e))
+        self.reload()
+
+
+class CashSalesDirectPage(SalesDirectPage):
+    CHANNEL = "cash"; TITLE = "توجيه إذن الصرف للمخزن (نقدي)"

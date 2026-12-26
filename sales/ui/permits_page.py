@@ -565,7 +565,7 @@ class ApprovalPage(QWidget):
                        + "\n\nاعتمد الباقي من غيرها، أو اطلب من صاحب صلاحية «اعتماد تصريح بيعدّي حد الائتمان».", "حد الائتمان"); return
         msg = f"اعتماد {len(ids)} تصريح؟" + (f"\n\n⚠ التصاريح دي هتعدّي حد الائتمان (وهتتسجل باسمك): {'، '.join(o['number'] for o in over_l)}" if over_l else "")
         if not theme.ask(self, msg): return
-        n = cy.approve_permits(ids, self.user.username, override=bool(over_l)); theme.info(self, f"اتعتمد {n} تصريح — وظهروا عند المخزن للصرف.", "تم"); self.reload()
+        n = cy.approve_permits(ids, self.user.username, override=bool(over_l)); theme.info(self, f"اتعتمد {n} تصريح ✓ — روح «توجيه إذن الصرف للمخزن» توجّههم للمخزن وتطبع إذن التسليم.", "تم"); self.reload()
 
     def approve(self): self._approve(cw.selected_ids(self.t))
 

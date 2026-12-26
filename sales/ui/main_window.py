@@ -35,7 +35,7 @@ from .reports_page import ReportsPage
 from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
 from .permits_page import PermitsPage, ApprovalPage, CashPermitsPage
-from .deliveries_page import WarehousePage, SecurityPage, ReviewPage, CashReviewPage, SalesIssuePage, CashSalesIssuePage, ExportReviewPage
+from .deliveries_page import WarehousePage, SecurityPage, ReviewPage, CashReviewPage, SalesIssuePage, CashSalesIssuePage, ExportReviewPage, SalesDirectPage, CashSalesDirectPage
 from .extra_pages import InquiryPage, PricesPage, ArchivePage, CashSalesPage, ExportSalesPage
 from .export_pages import ExportAgentsPage, ExportPermitsPage, ExchangeRatePage, ExportWarehousePage, ExportInvoicesPage, ExportPriceListPage
 
@@ -297,11 +297,13 @@ NAV = [
     (None, [("الرئيسية", "home")]),
     ("المبيعات المحلية", [("دليل أصناف المبيعات", "box"), ("تعديل أسعار الأصناف", "tag"), ("دليل أصناف المبيعات (GS1)", "box"),
                           ("الوكلاء محلي (العملاء)", "users2"), ("تصاريح مبيعات آجل", "permit"), ("إنشاء تصريح آجل", "plus", "@new_permit"),
-                          ("اعتماد تصاريح البيع المحلي", "approve"), ("إذون تسليم مبيعات محلي", "truck"), ("إصدار إذن التسليم والفاتورة", "invoice"),
+                          ("اعتماد تصاريح البيع المحلي", "approve"), ("توجيه إذن الصرف للمخزن", "truck"),
+                          ("إذون تسليم مبيعات محلي", "truck"), ("إصدار إذن التسليم والفاتورة", "invoice"),
                           ("إذون تسليم محلي (الأرشيف)", "archive"),
                           ("استعلام منصرف الأصناف بإذون", "search"), ("مراجعة إذون تسليم المبيعات آجل", "review"),
                           ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return")]),
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
+                          ("توجيه إذن الصرف للمخزن (نقدي)", "truck"),
                           ("إصدار إذن التسليم والفاتورة نقدي", "invoice"), ("مراجعة وفوترة النقدي", "review")]),
     ("مبيعات التصدير", [("الوكلاء تصدير (العملاء)", "globe"), ("دليل أصناف التصدير", "box"), ("تصاريح مبيعات التصدير", "permit"), ("إنشاء تصريح تصدير", "plus", "@new_export_permit"),
                         ("إذون مخزن التصدير (CPS)", "truck"), ("مراجعة وفوترة التصدير", "invoice"), ("مراجعة التصدير (المالية)", "review"), ("سعر صرف العملة (الدولار)", "tag"), ("قائمة أسعار التصدير", "cash")]),
@@ -397,6 +399,7 @@ class MainWindow(QMainWindow):
         allowed = {"الرئيسية": True, "دليل أصناف المبيعات": sview, "تعديل أسعار الأصناف": c("price_bulk"), "دليل أصناف المبيعات (GS1)": sview,
                    "الوكلاء محلي (العملاء)": sview, "تصاريح مبيعات آجل": c("permits", "permit_approve", "warehouse_issue", "inv_view"),
                    "إنشاء تصريح آجل": c("permits"), "اعتماد تصاريح البيع المحلي": c("permit_approve"),
+                   "توجيه إذن الصرف للمخزن": c("permits", "warehouse_issue"), "توجيه إذن الصرف للمخزن (نقدي)": c("cash_sales", "warehouse_issue"),
                    "إذون تسليم مبيعات محلي": c("warehouse_issue"), "إذون تسليم محلي (الأرشيف)": c("inv_view", "reports"),
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
                    "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok, "التحصيل من العملاء": c("collections", "collections_cancel", "reports"),
@@ -433,7 +436,7 @@ class MainWindow(QMainWindow):
                    "المستخدمين والصلاحيات": sv.can(user, "users"), "الحقول الإضافية": sv.can(user, "settings"), "سجل الحركات": user.is_admin, "الإعدادات": sv.can(user, "settings")}
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
-                   "اعتماد تصاريح البيع المحلي": ApprovalPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
+                   "اعتماد تصاريح البيع المحلي": ApprovalPage, "توجيه إذن الصرف للمخزن": SalesDirectPage, "توجيه إذن الصرف للمخزن (نقدي)": CashSalesDirectPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
                    "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
                    "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CollectionsPage, "صادر الصندوق": ExpensesPage, "يومية حركة الخزينة": CashboxPage, "شجرة التوجيه الحسابي": AccountTreePage,
                    "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "الإيداعات البنكية (خزنة ← بنك)": BankDepositsPage, "كشف حساب العملاء": CustomerStatementPage,

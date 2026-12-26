@@ -208,6 +208,9 @@ class Permit(Base):
     approved_by: Mapped[str] = mapped_column(String(60), default="")
     approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
     reject_reason: Mapped[str] = mapped_column(String(300), default="")
+    wh_released: Mapped[bool] = mapped_column(Boolean, default=False)   # المبيعات وجّهت إذن الصرف للمخزن (توجيه + طباعة)
+    released_by: Mapped[str] = mapped_column(String(60), default="")
+    released_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
     customer: Mapped[Customer] = relationship()
     lines: Mapped[list["PermitLine"]] = relationship(back_populates="permit", cascade="all, delete-orphan",

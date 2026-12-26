@@ -188,10 +188,23 @@ def _permit_row(p):
                 approved_by=p.approved_by, approved_at=p.approved_at, reject_reason=p.reject_reason, channel=p.channel,
                 channel_name=CHANNELS.get(p.channel, p.channel), sale_type=p.sale_type or "بيع عادي",
                 currency=p.currency or "EGP", rate=p.rate or 1, total_egp=r2((p.total or 0) * (p.rate or 1)),
-                country=c.country if c else "", agent_code=c.old_code if c else "")
+                country=c.country if c else "", agent_code=c.old_code if c else "",
+                wh_released=bool(p.wh_released), released_by=p.released_by, released_at=p.released_at)
 
 
-def permits_list(d1=None, d2=None, status="", q="", channel="local", evening=None, statuses=None):
+def direct_to_warehouse(permit_ids, user_name=""):
+    """المبيعات بتوجّه إذن الصرف للمخزن (بعد الاعتماد): بتعلّم التصريح «موجّه للمخزن» وتطبع إذن التسليم.
+    المخزن مايشوفش التصريح في «صرف وتسليم المبيعات» غير بعد التوجيه ده. (من غير أي خصم — الخصم بيفضل عند صرف المخزن)."""
+    n = 0
+    with db.session() as s:
+        for p in s.scalars(select(Permit).where(Permit.id.in_(permit_ids))):
+            if p.status in (P_APPROVED, P_PARTIAL) and not p.wh_released:
+                p.wh_released = True; p.released_by = user_name; p.released_at = dt.datetime.now(); n += 1
+        s.commit()
+    return n
+
+
+def permits_list(d1=None, d2=None, status="", q="", channel="local", evening=None, statuses=None, released=None):
     with db.session() as s:
         st = select(Permit).options(selectinload(Permit.customer)).join(Customer)
         if channel: st = st.where(Permit.channel == channel)
@@ -199,6 +212,7 @@ def permits_list(d1=None, d2=None, status="", q="", channel="local", evening=Non
         if d2: st = st.where(Permit.date <= d2)
         if status: st = st.where(Permit.status == status)
         if statuses: st = st.where(Permit.status.in_(statuses))
+        if released is not None: st = st.where(Permit.wh_released == released)
         if q:
             like = f"%{q.strip()}%"
             st = st.where(or_(Permit.number.like(like), Customer.name.like(like), Customer.nickname.like(like)))

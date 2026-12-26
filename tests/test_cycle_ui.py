@@ -43,6 +43,7 @@ def test_cycle_screens(boss):
     ap = w.pages["اعتماد تصاريح البيع المحلي"]; ap.reload(); assert ap.t.rowCount() == 1
     assert ap.t.item(0, 8).toolTip()      # فوق حد الائتمان
     cy.approve_permits([p.id], "boss", override=True)
+    cy.direct_to_warehouse([p.id], "sales")       # المبيعات توجّه التصريح للمخزن الأول (خطوة 3 الجديدة)
     wh = w.pages["إذون تسليم مبيعات محلي"]; wh.reload(); assert wh.t1.rowCount() == 1
     d = DeliveryDialog(boss, p.id); d.car.setText("ن ب 123"); d.t.item(0, 11).setText("100"); assert d.t.item(0, 12).text() == "146.00"
     d.save(); assert d.did
