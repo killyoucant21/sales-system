@@ -24,7 +24,7 @@ def test_items_customers_warehouses_import(tmp_path):
     r = sv.import_customers(_xlsx(tmp_path / "c.xlsx", ["اسم العميل", "الرقم الضريبي", "نوع المستلم"],
                                   [["شركة النور", "204587312", "B"]]))
     assert r["new"] == 1
-    assert sv.import_warehouses(_xlsx(tmp_path / "w.xlsx", ["المخزن"], [["مخزن العبور"], ["المخزن الرئيسي"]]))["new"] == 1
+    assert sv.import_warehouses(_xlsx(tmp_path / "w.xlsx", ["المخزن"], [["مخزن العبور"], ["مخزن الإنتاج التام"]]))["new"] == 1
 
 
 def test_invoice_import_and_export(tmp_path):

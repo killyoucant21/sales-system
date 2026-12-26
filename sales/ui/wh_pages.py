@@ -1,0 +1,288 @@
+"""واجهة المخازن الموحّدة — إطار واحد للستة مخازن (إنتاج تام / قطع غيار / كرتون / مهمات تعبئة / مواد خام / زيوت).
+كل مخزن = تبويبات بنفس ترتيب المرجع: لوحة المخزن · إذون الإضافة · إذون الصرف · إخطار حركة الصنف لليوم ·
+كارتة الصنف (Bin Card) · أرصدة وجرد المخزن · سجل الرقابة والتدقيق. مخزن الإنتاج التام بياخد لوحة المبيعات زيادة."""
+import datetime as dt
+from PySide6.QtCore import Qt, QDate
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox, QDialog,
+                               QFormLayout, QDateEdit, QTabWidget, QDoubleSpinBox, QFrame, QGridLayout)
+from sqlalchemy import select
+from . import cycle_widgets as cw, theme, table_tools as tt
+from .. import db, services as sv, warehouses as wh
+from ..models import Item
+
+GREEN = "#059669"; RED = "#DC2626"; BLUE = "#1D4ED8"; AMBER = "#B45309"; TEAL = "#0F766E"; PURPLE = "#6D28D9"
+
+
+def _items_list(limit=4000):
+    with db.session() as s:
+        rows = s.execute(select(Item.id, Item.code, Item.name, Item.size).order_by(Item.code).limit(limit)).all()
+    return [(f"{r[1]} — {r[2]}" + (f" ({r[3]})" if r[3] else ""), dict(id=r[0], code=r[1], name=r[2], size=r[3] or "")) for r in rows]
+
+
+def _pick_item(parent):
+    d = cw.PickFromList(parent, "اختر الصنف", _items_list(), "ابحث بالكود أو الاسم…")
+    return d.picked if d.exec() else None
+
+
+# ───────────────────────────────── نافذة إذن (إضافة / صرف)
+class MoveDialog(QDialog):
+    def __init__(self, user, wspec, direction, parent=None):
+        super().__init__(parent); self.user = user; self.w = wspec; self.direction = direction; self.item = None
+        self.setLayoutDirection(Qt.RightToLeft); self.setMinimumWidth(540)
+        add = direction == "in"
+        self.setWindowTitle(("استلام إذن إضافة" if add else "إذن صرف") + f" — {wspec['name']}")
+        v = QVBoxLayout(self)
+        head = QFrame(); head.setStyleSheet(f"background:{GREEN if add else RED};border-radius:10px")
+        hv = QVBoxLayout(head)
+        ht = QLabel(("➕ استلام إذن إضافة جديد (وارد)" if add else "➖ إذن صرف جديد (منصرف)"))
+        ht.setStyleSheet("color:white;font-size:14pt;font-weight:bold;background:transparent"); hv.addWidget(ht)
+        hs = QLabel(wspec["name"] + f"  ·  الوحدة: {wspec['unit']}"); hs.setStyleSheet("color:#F8FAFC;background:transparent"); hv.addWidget(hs)
+        v.addWidget(head)
+        f = QFormLayout()
+        row = QHBoxLayout(); self.item_lbl = QLineEdit(); self.item_lbl.setReadOnly(True); self.item_lbl.setPlaceholderText("لم يتم اختيار صنف")
+        b = theme.btn("🔍 اختيار الصنف (F2)", "", self.choose); row.addWidget(self.item_lbl, 1); row.addWidget(b)
+        f.addRow("الصنف", self._wrap(row))
+        self.boxes = QDoubleSpinBox(); self.boxes.setMaximum(1e12); self.boxes.setDecimals(2)
+        f.addRow(f"الكمية ({wspec['unit']})", self.boxes)
+        self.qty = QDoubleSpinBox(); self.qty.setMaximum(1e12); self.qty.setDecimals(2)
+        f.addRow("المتر المربع م² (اختياري)", self.qty)
+        self.date = QDateEdit(QDate.currentDate()); self.date.setCalendarPopup(True); self.date.setDisplayFormat("yyyy-MM-dd")
+        f.addRow("التاريخ", self.date)
+        self.src = QLineEdit(); self.src.setPlaceholderText("خط الإنتاج / المورد / الجهة" if add else "جهة الصرف / خط الإنتاج / المعدة")
+        f.addRow("الجهة", self.src)
+        self.notes = QLineEdit(); self.notes.setPlaceholderText("بيان / ملاحظات"); f.addRow("البيان", self.notes)
+        v.addLayout(f)
+        self.err = QLabel(""); self.err.setStyleSheet(f"color:{RED};font-weight:bold"); v.addWidget(self.err)
+        bar = QHBoxLayout(); bar.addStretch()
+        bar.addWidget(theme.btn("إلغاء", "", self.reject))
+        bar.addWidget(theme.btn("💾 حفظ الإذن", "primary", self.save)); v.addLayout(bar)
+
+    def _wrap(self, lay):
+        w = QWidget(); w.setLayout(lay); return w
+
+    def choose(self):
+        it = _pick_item(self)
+        if it: self.item = it; self.item_lbl.setText(f"{it['code']} — {it['name']}")
+
+    def save(self):
+        if not self.item: self.err.setText("اختار الصنف الأول"); return
+        boxes = self.boxes.value(); qty = self.qty.value()
+        if boxes <= 0 and qty <= 0: self.err.setText("اكتب الكمية"); return
+        sign = 1 if self.direction == "in" else -1
+        kind = ("وارد إنتاج تام" if self.w["kind"] == "finished" else "وارد") if self.direction == "in" else "منصرف"
+        note = self.notes.text().strip()
+        if self.src.text().strip(): note = (self.src.text().strip() + (" — " + note if note else ""))
+        try:
+            sv.add_stock_move(self.item["id"], self.w["id"], sign * qty, sign * boxes, kind=kind,
+                              date=self.date.date().toPython(), notes=note, user_name=self.user.username)
+            self.accept()
+        except Exception as e:
+            self.err.setText(str(e))
+
+
+# ───────────────────────────────── تبويب قائمة الإذون (إضافة/صرف) + سجل التدقيق
+class _MovesTab(QWidget):
+    def __init__(self, user, wspec, direction, title, sub, color, can_add=True):
+        super().__init__(); self.user = user; self.w = wspec; self.direction = direction; self.can_add = can_add
+        v = QVBoxLayout(self)
+        btns = []
+        if can_add and direction in ("in", "out"):
+            btns = [theme.btn("➕ استلام إذن إضافة جديد" if direction == "in" else "➕ إذن صرف جديد",
+                              "green" if direction == "in" else "danger", self.new)]
+        v.addWidget(cw.banner(title, sub, btns, color))
+        self.k = cw.Kpis(3); v.addWidget(self.k)
+        bar = QHBoxLayout()
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث: كود/اسم الصنف أو البيان"); self.q.textChanged.connect(self.reload); bar.addWidget(self.q, 1)
+        self.dr = cw.DateRange(30); bar.addWidget(self.dr)
+        self.dr.d1.dateChanged.connect(self.reload); self.dr.d2.dateChanged.connect(self.reload)
+        bar.addWidget(theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, title)))
+        v.addLayout(bar)
+        cols = ["المستند", "التاريخ", "نوع الحركة", "كود الصنف", "بيان الصنف", wspec["unit"], "م²", "البيان", "المستخدم"]
+        self.t = cw.table(cols, (90, 95, 120, 90, 240, 90, 90, 200, 110), multi=False); v.addWidget(self.t, 1)
+        self.reload()
+
+    def new(self):
+        if MoveDialog(self.user, self.w, self.direction, self).exec(): self.reload()
+
+    def reload(self, *_):
+        d1 = self.dr.d1.date().toPython(); d2 = self.dr.d2.date().toPython()
+        rows = wh.moves(self.w["id"], direction=self.direction, d1=d1, d2=d2, q=self.q.text().strip())
+        cw.fill(self.t, rows, [("number", "b"), ("date", "d"), ("kind", ""), ("code", "b"),
+                               ("name", "r"), ("boxes", "m"), ("qty", "m"), ("notes", "r"), ("user", "s")])
+        tin = sum(r["boxes"] for r in rows if r["boxes"] > 0); tout = sum(-r["boxes"] for r in rows if r["boxes"] < 0)
+        self.k.set([("عدد الإذون", len(rows), theme.PRIMARY),
+                    (f"إجمالي الوارد ({self.w['unit']})", float(tin), GREEN),
+                    (f"إجمالي المنصرف ({self.w['unit']})", float(tout), RED)])
+
+
+# ───────────────────────────────── تبويب أرصدة وجرد المخزن
+class _BalancesTab(QWidget):
+    def __init__(self, user, wspec):
+        super().__init__(); self.user = user; self.w = wspec
+        v = QVBoxLayout(self)
+        v.addWidget(cw.banner("أرصدة وجرد المخزن (كميات)", "الرصيد الفعلي لكل صنف + حالة التوفّر، وتقدر تسجّل جرد فعلي",
+                              [theme.btn("📋 تسجيل جرد فعلي", "primary", self.stocktake),
+                               theme.btn("تصدير Excel", "excel", lambda: tt.export_view(self, self.t, "أرصدة " + self.w["name"]))], TEAL))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        bar = QHBoxLayout()
+        self.q = QLineEdit(); self.q.setPlaceholderText("بحث بالكود أو الاسم"); self.q.textChanged.connect(self.reload); bar.addWidget(self.q, 1)
+        self.st = QComboBox(); self.st.addItems(["كل الحالات", "متوفر", "منخفض", "نافد"]); self.st.currentTextChanged.connect(self.reload); bar.addWidget(self.st)
+        v.addLayout(bar)
+        self.t = cw.table(["كود الصنف", "اسم الصنف", "المقاس", "المجموعة", self.w["unit"], "م²", "الحالة"],
+                          (100, 260, 110, 150, 100, 100, 90), multi=False); v.addWidget(self.t, 1)
+        self.reload()
+
+    def reload(self, *_):
+        st = self.st.currentText(); st = "" if st == "كل الحالات" else st
+        rows = wh.balances(self.w["id"], q=self.q.text().strip(), status=st)
+        cw.fill(self.t, rows, [("code", "b"), ("name", "r"), ("size", ""), ("group", ""),
+                               ("boxes", "m"), ("qty", "m"), ("state", "s")])
+        self.k.set([("إجمالي الأصناف", len(rows), BLUE),
+                    (f"إجمالي الكميات ({self.w['unit']})", float(sum(r["boxes"] for r in rows)), GREEN),
+                    ("أصناف منخفضة", sum(1 for r in rows if r["state"] == "منخفض"), AMBER),
+                    ("أصناف نافدة", sum(1 for r in rows if r["state"] == "نافد"), RED)])
+
+    def stocktake(self):
+        if StocktakeDialog(self.user, self.w, self).exec(): self.reload()
+
+
+class StocktakeDialog(QDialog):
+    def __init__(self, user, wspec, parent=None):
+        super().__init__(parent); self.user = user; self.w = wspec
+        self.setLayoutDirection(Qt.RightToLeft); self.setWindowTitle("جرد فعلي — " + wspec["name"]); self.resize(760, 620)
+        v = QVBoxLayout(self)
+        v.addWidget(theme.h2("اكتب الرصيد الفعلي جنب كل صنف — البرنامج هيعمل تسوية بالفرق"))
+        self.rows = sv.stocktake_rows(self.w["id"])
+        self.t = cw.table(["كود", "الصنف", "الدفتري", "الفعلي (اكتب)"], (90, 300, 110, 130), multi=False)
+        self.t.setRowCount(len(self.rows))
+        from PySide6.QtWidgets import QTableWidgetItem
+        for i, r in enumerate(self.rows):
+            self.t.setItem(i, 0, QTableWidgetItem(str(r["code"])))
+            self.t.setItem(i, 1, QTableWidgetItem(r["name"]))
+            self.t.setItem(i, 2, QTableWidgetItem(f"{r['system_qty']:,.2f}"))
+            sp = QDoubleSpinBox(); sp.setMaximum(1e12); sp.setDecimals(2); sp.setValue(r["system_qty"]); self.t.setCellWidget(i, 3, sp)
+        v.addWidget(self.t, 1)
+        bar = QHBoxLayout(); bar.addStretch(); bar.addWidget(theme.btn("إلغاء", "", self.reject))
+        bar.addWidget(theme.btn("💾 ترحيل الجرد", "primary", self.save)); v.addLayout(bar)
+
+    def save(self):
+        counts = {self.rows[i]["item_id"]: self.t.cellWidget(i, 3).value() for i in range(len(self.rows))}
+        try:
+            r = sv.post_stocktake(self.w["id"], counts, user_name=self.user.username)
+            theme.info(self, f"اتسوّى {r['adjusted']} صنف — صافي الفرق {r['total_diff']:,.2f}", "تم الجرد"); self.accept()
+        except Exception as e:
+            theme.warn(self, str(e))
+
+
+# ───────────────────────────────── تبويب كارتة الصنف (Bin Card)
+class _BinCardTab(QWidget):
+    def __init__(self, user, wspec):
+        super().__init__(); self.user = user; self.w = wspec; self.item = None
+        v = QVBoxLayout(self)
+        v.addWidget(cw.banner("كارتة الصنف المخزنية (Bin Card)", "تتبّع الوارد والمنصرف والرصيد التراكمي لأي صنف", [], PURPLE))
+        bar = QHBoxLayout()
+        self.lbl = QLineEdit(); self.lbl.setReadOnly(True); self.lbl.setPlaceholderText("اختر الصنف لعرض كارتته")
+        bar.addWidget(self.lbl, 1); bar.addWidget(theme.btn("🔍 اختيار الصنف (F2)", "", self.choose))
+        self.dr = cw.DateRange(90); bar.addWidget(self.dr)
+        self.dr.d1.dateChanged.connect(self.reload); self.dr.d2.dateChanged.connect(self.reload)
+        v.addLayout(bar)
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        self.t = cw.table(["التاريخ", "نوع الحركة", "رقم الإذن", "الجهة/البيان", "وارد (+)", "منصرف (−)", "الرصيد التراكمي", "المستخدم"],
+                          (100, 130, 90, 240, 110, 110, 130, 110), multi=False); v.addWidget(self.t, 1)
+
+    def choose(self):
+        it = _pick_item(self)
+        if it: self.item = it; self.lbl.setText(f"{it['code']} — {it['name']}"); self.reload()
+
+    def reload(self, *_):
+        if not self.item: return
+        d1 = self.dr.d1.date().toPython(); d2 = self.dr.d2.date().toPython()
+        c = wh.bin_card(self.item["id"], self.w["id"], d1, d2)
+        cw.fill(self.t, c["rows"], [("date", "d"), ("kind", ""), ("number", "b"), ("source", "r"),
+                                    ("vin", "m"), ("vout", "m"), ("running", "m"), ("user", "s")])
+        self.k.set([("الرصيد الافتتاحي", float(c["opening"]), BLUE), ("إجمالي الوارد", float(c["total_in"]), GREEN),
+                    ("إجمالي المنصرف", float(c["total_out"]), RED), ("الرصيد الحالي", float(c["balance"]), TEAL)])
+
+
+# ───────────────────────────────── تبويب إخطار/استعلام حركة الصنف لليوم
+class _ItemMovementTab(QWidget):
+    def __init__(self, user, wspec):
+        super().__init__(); self.user = user; self.w = wspec; self.item = None
+        v = QVBoxLayout(self)
+        v.addWidget(cw.banner("إخطار واستعلام حركة الصنف في اليوم", "اختر الصنف وشوف وارده ومنصرفه خلال الفترة", [], AMBER))
+        bar = QHBoxLayout()
+        self.lbl = QLineEdit(); self.lbl.setReadOnly(True); self.lbl.setPlaceholderText("اختر الصنف")
+        bar.addWidget(self.lbl, 1); bar.addWidget(theme.btn("🔍 اختيار الصنف (F2)", "", self.choose))
+        self.dr = cw.DateRange(0); bar.addWidget(self.dr)
+        self.dr.d1.dateChanged.connect(self.reload); self.dr.d2.dateChanged.connect(self.reload)
+        bar.addWidget(theme.btn("استعلام", "primary", self.reload))
+        v.addLayout(bar)
+        self.t = cw.table(["التاريخ", "نوع الحركة", "رقم الإذن", "الجهة/البيان", "وارد", "منصرف", "المستخدم"],
+                          (100, 130, 90, 260, 100, 100, 110), multi=False); v.addWidget(self.t, 1)
+
+    def choose(self):
+        it = _pick_item(self)
+        if it: self.item = it; self.lbl.setText(f"{it['code']} — {it['name']}"); self.reload()
+
+    def reload(self, *_):
+        if not self.item: return
+        d1 = self.dr.d1.date().toPython(); d2 = self.dr.d2.date().toPython()
+        c = wh.bin_card(self.item["id"], self.w["id"], d1, d2)
+        cw.fill(self.t, c["rows"], [("date", "d"), ("kind", ""), ("number", "b"), ("source", "r"),
+                                    ("vin", "m"), ("vout", "m"), ("user", "s")])
+
+
+# ───────────────────────────────── لوحة المخزن (dashboard)
+class _DashboardTab(QWidget):
+    def __init__(self, user, wspec):
+        super().__init__(); self.user = user; self.w = wspec
+        v = QVBoxLayout(self)
+        v.addWidget(cw.banner(wspec["name"], "لوحة المخزن — نظرة سريعة على الأصناف والكميات وحركة اليوم",
+                              [theme.btn("🔄 تحديث", "", self.reload)], BLUE))
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        self.k2 = cw.Kpis(2); v.addWidget(self.k2)
+        if wspec["kind"] == "finished":
+            lab = QLabel("إجمالي مبيعات اليوم المنصرفة من المخزن (محلي / تصدير / دعاية):")
+            lab.setStyleSheet("font-weight:bold;color:#0F172A;background:transparent;margin-top:6px"); v.addWidget(lab)
+            self.k3 = cw.Kpis(4); v.addWidget(self.k3)
+        v.addStretch()
+        self.reload()
+
+    def reload(self, *_):
+        sm = wh.summary(self.w["id"])
+        self.k.set([("إجمالي الأصناف بالمخزن", sm["n_items"], BLUE),
+                    (f"إجمالي الكميات ({self.w['unit']})", float(sm["total_boxes"]), GREEN),
+                    ("أصناف منخفضة", sm["low"], AMBER), ("أصناف نافدة", sm["out"], RED)])
+        self.k2.set([(f"وارد اليوم ({self.w['unit']})", float(sm["today_in"]), GREEN),
+                     (f"منصرف اليوم ({self.w['unit']})", float(sm["today_out"]), RED)])
+        if self.w["kind"] == "finished":
+            d = wh.finished_today_sales()
+            self.k3.set([("محلي (كرتونة)", float(d["local"][0]), GREEN), ("تصدير (كرتونة)", float(d["export"][0]), BLUE),
+                         ("دعاية (كرتونة)", float(d["promo"][0]), AMBER), ("إجمالي المنصرف (كرتونة)", float(d["total"][0]), theme.PRIMARY)])
+
+
+# ───────────────────────────────── الهب الموحّد لأي مخزن
+class WarehouseHub(QWidget):
+    KIND = "finished"
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        self.w = wh.wh_by_kind(self.KIND) or {"id": 0, "name": wh.KIND_LABELS.get(self.KIND, "مخزن"), "kind": self.KIND}
+        self.w["unit"] = wh.KIND_UNIT.get(self.KIND, "عدد")
+        v = QVBoxLayout(self); v.setContentsMargins(6, 6, 6, 6)
+        self.tabs = QTabWidget(); self.tabs.setLayoutDirection(Qt.RightToLeft); v.addWidget(self.tabs)
+        add_lbl = "إذون الإضافة (وارد إنتاج)" if self.KIND == "finished" else "إذون الإضافة (وارد)"
+        self.tabs.addTab(_DashboardTab(user, self.w), "لوحة المخزن")
+        self.tabs.addTab(_MovesTab(user, self.w, "in", add_lbl, "إذون استلام ووارد المخزن", GREEN), add_lbl)
+        self.tabs.addTab(_MovesTab(user, self.w, "out", "إذون الصرف (منصرف)", "إذون صرف وخروج المخزن", RED), "إذون الصرف")
+        self.tabs.addTab(_ItemMovementTab(user, self.w), "إخطار حركة الصنف لليوم")
+        self.tabs.addTab(_BinCardTab(user, self.w), "كارتة الصنف (Bin Card)")
+        self.tabs.addTab(_BalancesTab(user, self.w), "أرصدة وجرد المخزن")
+        self.tabs.addTab(_MovesTab(user, self.w, None, "سجل الرقابة والتدقيق", "كل حركات الوارد والمنصرف بالتفصيل", AMBER, can_add=False), "سجل الرقابة والتدقيق")
+
+
+class FinishedWarehousePage(WarehouseHub): KIND = "finished"
+class SpareWarehousePage(WarehouseHub): KIND = "spare"
+class CartonWarehousePage(WarehouseHub): KIND = "carton"
+class PackagingWarehousePage(WarehouseHub): KIND = "packaging"
+class RawWarehousePage(WarehouseHub): KIND = "raw"
+class OilsWarehousePage(WarehouseHub): KIND = "oils"

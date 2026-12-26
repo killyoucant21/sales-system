@@ -73,8 +73,21 @@ def init(url=None):
     Base.metadata.create_all(_engine)
     migrate(_engine)
     with Session(_engine) as s:
-        if not s.scalar(select(Warehouse).limit(1)):
-            s.add(Warehouse(name="المخزن الرئيسي")); s.commit()
+        # المخازن الستة المرجعية — «المخزن الرئيسي» القديم بيتحوّل لـ«مخزن الإنتاج التام» (الأرصدة المسجّلة عليه تفضل)
+        WH = [("مخزن الإنتاج التام", "finished", 1), ("مخزن قطع الغيار", "spare", 2),
+              ("مخزن الكرتون", "carton", 3), ("مخزن مهمات التعبئة والتغليف", "packaging", 4),
+              ("مخزن المواد الخام", "raw", 5), ("مخزن الزيوت والشحومات", "oils", 6)]
+        old_main = s.scalar(select(Warehouse).where(Warehouse.name == "المخزن الرئيسي"))
+        if old_main:
+            old_main.name = "مخزن الإنتاج التام"; old_main.kind = "finished"; old_main.sort = 1
+        for name, kind, sort in WH:
+            w = s.scalar(select(Warehouse).where(Warehouse.name == name))
+            if w:
+                if not (w.kind or ""): w.kind = kind
+                if not (w.sort or 0): w.sort = sort
+            else:
+                s.add(Warehouse(name=name, kind=kind, sort=sort))
+        s.commit()
         defaults = {"company_name_ar": "سيراميكا فينيسيا", "company_name_en": "Ceramica Venezia", "tax_id": "200315234",
                     "address": "", "phone": "", "vat_rate": "14", "inv_prefix": "A-", "inv_next": "1"}
         for k, v in defaults.items():

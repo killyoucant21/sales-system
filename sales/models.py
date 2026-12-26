@@ -42,6 +42,9 @@ class Warehouse(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120), unique=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # نوع المخزن: finished=الإنتاج التام، spare=قطع الغيار، carton=الكرتون، packaging=مهمات التعبئة، raw=المواد الخام، oils=الزيوت والشحومات
+    kind: Mapped[str] = mapped_column(String(20), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Customer(Base):
