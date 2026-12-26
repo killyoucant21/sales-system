@@ -1341,3 +1341,43 @@ def delete_customers(ids):
                 skipped += 1
         s.commit()
     return deleted, skipped
+
+
+def sales_statement_m2(day=None, cum_from=None, q="", channel="local"):
+    """بيان المبيعات بالمتر المربع: لكل عميل م² بالفرز (أول/ثاني/تجاري/رابع) — مسحوبات اليوم + التراكمي + رصيد ما قبله.
+    المصدر: إذون التسليم اللي خرجت فعلًا (منصرف). cum_from = بداية التراكمي، day = اليوم."""
+    from .models import Delivery, DeliveryLine, Permit
+    from .cycle import D_OUT, D_APPROVED, D_INVOICED
+    day = day or dt.date.today()
+    cum_from = cum_from or day.replace(day=1)
+    SORTS = ["أول", "ثاني", "تجاري", "رابع"]
+    delivered = (D_OUT, D_APPROVED, D_INVOICED)
+    rows = {}
+    with db.session() as s:
+        sel = (select(Delivery.customer_id, Customer.name, Delivery.date, DeliveryLine.sorting, DeliveryLine.qty)
+               .join(DeliveryLine, DeliveryLine.delivery_id == Delivery.id)
+               .join(Customer, Customer.id == Delivery.customer_id)
+               .join(Permit, Permit.id == Delivery.permit_id)
+               .where(Permit.channel == channel, Delivery.status.in_(delivered),
+                      Delivery.date >= cum_from, Delivery.date <= day))
+        if q: sel = sel.where(Customer.name.contains(q.strip()))
+        for cid, name, d, sort, qty in s.execute(sel):
+            srt = canon_sorting(sort)
+            if srt not in SORTS: srt = "رابع"            # أي فرز غير معروف → رابع عشان ما نضيّعش المتر
+            r = rows.setdefault(cid, dict(customer=name, today={k: 0.0 for k in SORTS}, cum={k: 0.0 for k in SORTS}))
+            qv = float(qty or 0)
+            r["cum"][srt] += qv
+            if d == day: r["today"][srt] += qv
+    out = []
+    for cid, r in rows.items():
+        tt = sum(r["today"].values()); ct = sum(r["cum"].values())
+        out.append(dict(customer=r["customer"],
+                        prior=r2(ct - tt),
+                        today={k: r2(r["today"][k]) for k in SORTS}, today_total=r2(tt),
+                        cum={k: r2(r["cum"][k]) for k in SORTS}, cum_total=r2(ct)))
+    out.sort(key=lambda x: -x["cum_total"])
+    tot = dict(today={k: r2(sum(rr["today"][k] for rr in rows.values())) for k in SORTS},
+               cum={k: r2(sum(rr["cum"][k] for rr in rows.values())) for k in SORTS})
+    tot["today_total"] = r2(sum(tot["today"].values())); tot["cum_total"] = r2(sum(tot["cum"].values()))
+    tot["prior"] = r2(tot["cum_total"] - tot["today_total"])
+    return dict(rows=out, totals=tot, sorts=SORTS, day=day, cum_from=cum_from)

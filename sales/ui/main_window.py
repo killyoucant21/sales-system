@@ -36,7 +36,7 @@ from .eta_accounts_page import EtaAccountsPage
 from .eta_page import EtaPage
 from .permits_page import PermitsPage, ApprovalPage, CashPermitsPage
 from .deliveries_page import WarehousePage, SecurityPage, ReviewPage, CashReviewPage, SalesIssuePage, CashSalesIssuePage, ExportReviewPage, SalesDirectPage, CashSalesDirectPage
-from .extra_pages import InquiryPage, PricesPage, ArchivePage, CashSalesPage, ExportSalesPage
+from .extra_pages import InquiryPage, PricesPage, ArchivePage, CashSalesPage, ExportSalesPage, SalesStatementPage
 from .export_pages import ExportAgentsPage, ExportPermitsPage, ExchangeRatePage, ExportWarehousePage, ExportInvoicesPage, ExportPriceListPage
 
 DEV_NAME = "محمد حازم نوار"
@@ -301,7 +301,7 @@ NAV = [
                           ("إذون تسليم مبيعات محلي", "truck"), ("إصدار إذن التسليم والفاتورة", "invoice"),
                           ("إذون تسليم محلي (الأرشيف)", "archive"),
                           ("استعلام منصرف الأصناف بإذون", "search"), ("مراجعة إذون تسليم المبيعات آجل", "review"),
-                          ("فواتير المبيعات المحلية", "invoice"), ("المرتجعات", "return")]),
+                          ("فواتير المبيعات المحلية", "invoice"), ("بيان المبيعات", "report"), ("المرتجعات", "return")]),
     ("المبيعات النقدية", [("تصاريح مبيعات نقدي", "cash"), ("إنشاء تصريح نقدي", "plus", "@new_cash_permit"),
                           ("توجيه إذن الصرف للمخزن (نقدي)", "truck"),
                           ("إصدار إذن التسليم والفاتورة نقدي", "invoice"), ("مراجعة وفوترة النقدي", "review")]),
@@ -404,7 +404,7 @@ class MainWindow(QMainWindow):
                    "توجيه إذن الصرف للمخزن": c("permits", "warehouse_issue"), "توجيه إذن الصرف للمخزن (نقدي)": c("cash_sales", "warehouse_issue"),
                    "إذون تسليم مبيعات محلي": c("warehouse_issue"), "إذون تسليم محلي (الأرشيف)": c("inv_view", "reports"),
                    "استعلام منصرف الأصناف بإذون": c("inquiry", "reports", "warehouse_issue"),
-                   "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "المرتجعات": inv_ok, "التحصيل من العملاء": c("collections", "collections_cancel", "reports"),
+                   "مراجعة إذون تسليم المبيعات آجل": c("delivery_review", "invoice_issue"), "فواتير المبيعات المحلية": inv_ok, "بيان المبيعات": True, "المرتجعات": inv_ok, "التحصيل من العملاء": c("collections", "collections_cancel", "reports"),
                    "شجرة التوجيه الحسابي": c("cashbox", "expenses", "settings"), "وارد الصندوق": c("collections", "collections_cancel", "reports"), "صادر الصندوق": c("expenses", "reports"), "يومية حركة الخزينة": c("cashbox", "reports"),
                    "وارد الشيكات (أوراق القبض)": c("checks", "collections", "reports"), "المقبوضات البنكية": c("collections", "reports"),
                    "الإيداعات البنكية (خزنة ← بنك)": c("finance", "collections", "reports"),
@@ -439,7 +439,7 @@ class MainWindow(QMainWindow):
         classes = {"الرئيسية": lambda u: Dashboard(u, self), "دليل أصناف المبيعات": ItemsPage, "تعديل أسعار الأصناف": PricesPage,
                    "دليل أصناف المبيعات (GS1)": ItemsGs1Page, "الوكلاء محلي (العملاء)": CustomersPage, "تصاريح مبيعات آجل": PermitsPage,
                    "اعتماد تصاريح البيع المحلي": ApprovalPage, "توجيه إذن الصرف للمخزن": SalesDirectPage, "توجيه إذن الصرف للمخزن (نقدي)": CashSalesDirectPage, "إذون تسليم مبيعات محلي": WarehousePage, "إذون تسليم محلي (الأرشيف)": ArchivePage,
-                   "استعلام منصرف الأصناف بإذون": InquiryPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
+                   "استعلام منصرف الأصناف بإذون": InquiryPage, "بيان المبيعات": SalesStatementPage, "مراجعة إذون تسليم المبيعات آجل": ReviewPage,
                    "فواتير المبيعات المحلية": InvoicesPage, "المرتجعات": ReturnsPage, "التحصيل من العملاء": CollectionsPage, "وارد الصندوق": CollectionsPage, "صادر الصندوق": ExpensesPage, "يومية حركة الخزينة": CashboxPage, "شجرة التوجيه الحسابي": AccountTreePage,
                    "وارد الشيكات (أوراق القبض)": ChecksPage, "المقبوضات البنكية": BankReceiptsPage, "الإيداعات البنكية (خزنة ← بنك)": BankDepositsPage, "كشف حساب العملاء": CustomerStatementPage,
                    "حساب مسحوبات العملاء": CustomerWithdrawalsPage, "وارد الصندوق - عملاء آجل": CreditCashPage,

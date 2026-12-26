@@ -181,6 +181,13 @@ def invoice_html(inv_id, packing=False) -> str:
                if getattr(inv, "eta_uuid", "") else "")
         ship_html = _export_block(d, inv, by_kind, boxes, meters, packing, NAVY, GREY, TEAL) if export else ""
         export_note = ("<p style='color:#065F46;font-size:8pt'>الشحنة معفاة من ضريبة القيمة المضافة (تصدير) — الأسعار تسليم أرض المصنع.</p>" if export else "")
+        try:
+            from ..tafqeet import tafqeet as _tfq
+            _words = _tfq(float(inv.total or 0), "USD" if export else "EGP")
+        except Exception:
+            _words = ""
+        tafqeet_html = (f"<table dir='rtl' width='100%' cellpadding='6' cellspacing='0' style='border-collapse:collapse;border:1px solid #94A3B8;margin-top:4px'>"
+                        f"<tr bgcolor='#F1F5F9'><td style='font-size:8.5pt'><b>فقط وقدره:</b> {E(_words)}</td></tr></table>" if _words else "")
         _local_totals = f"""<table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>
 <td width="48%" valign="top">
   <table dir="rtl" border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; border-color:#94A3B8" width="100%">
@@ -191,6 +198,7 @@ def invoice_html(inv_id, packing=False) -> str:
 <td width="48%" valign="top">
   <table dir="rtl" border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse; border-color:#94A3B8" width="100%">{tot_rows}</table></td>
 </tr></table>
+{tafqeet_html}
 """
         return _mirror_rows(f"""<html dir="rtl"><body style="font-family:Tahoma; font-size:9pt; color:#0F172A">
 <table dir="rtl" width="100%" cellpadding="0" cellspacing="0"><tr>

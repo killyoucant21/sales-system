@@ -973,3 +973,30 @@ def save_shipping(did, data: dict, user=""):
         for k, _ in SHIP_FIELDS:
             if k in data: setattr(d, k, str(data[k] or "").strip())
         s.commit()
+
+
+def delivery_vs_permit(delivery_id):
+    """كشف مقارنة الفروق بين التصريح الأصلي وإذن المخزن الفعلي (المنصرف) — لكل صنف + إجماليات."""
+    with db.session() as s:
+        d = s.scalar(select(Delivery).options(selectinload(Delivery.lines), selectinload(Delivery.permit).selectinload(Permit.lines)).where(Delivery.id == delivery_id))
+        if not d or not d.permit: return None
+        p = d.permit
+        dl_by_item = {}
+        for dl in d.lines:
+            key = dl.permit_line_id or ("i", dl.item_id, dl.code)
+            dl_by_item[key] = dl
+        rows = []; pb = pq = pv = db_ = dq = dv = 0.0
+        for pl in p.lines:
+            dl = dl_by_item.get(pl.id) or dl_by_item.get(("i", pl.item_id, pl.code))
+            d_boxes = (dl.boxes if dl else 0) or 0; d_qty = (dl.qty if dl else 0) or 0; d_val = (dl.total if dl else 0) or 0
+            p_boxes = pl.boxes or 0; p_qty = pl.qty or 0; p_val = pl.total or 0
+            fb = r2(d_boxes - p_boxes); fq = r2(d_qty - p_qty); fv = r2(d_val - p_val)
+            st = "مطابق" if abs(fb) < 1e-6 and abs(fq) < 1e-6 else ("عجز/نقص بالمخزن" if fb < 0 else "زيادة")
+            rows.append(dict(code=pl.code, name=pl.description, size=pl.size, sorting=pl.sorting, color=pl.color, tone=pl.tone,
+                             p_boxes=r2(p_boxes), p_qty=r2(p_qty), d_boxes=r2(d_boxes), d_qty=r2(d_qty),
+                             f_boxes=fb, f_qty=fq, f_value=fv, status=st))
+            pb += p_boxes; pq += p_qty; pv += p_val; db_ += d_boxes; dq += d_qty; dv += d_val
+        has_diff = any(r["status"] != "مطابق" for r in rows)
+        return dict(number=d.number, cp_number=d.cp_number, permit=p.number, rows=rows, has_diff=has_diff,
+                    sum=dict(p_boxes=r2(pb), p_qty=r2(pq), p_value=r2(pv), d_boxes=r2(db_), d_qty=r2(dq), d_value=r2(dv),
+                             f_boxes=r2(db_ - pb), f_qty=r2(dq - pq), f_value=r2(dv - pv)))

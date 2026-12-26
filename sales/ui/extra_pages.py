@@ -1,7 +1,7 @@
 """استعلام منصرف الأصناف — تعديل أسعار الأصناف (جماعي + سجل) — أرشيف النظام القديم — تابات المبيعات النقدية والتصدير."""
 import datetime as dt
 from ..table_reader import FILE_FILTER
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QDate
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDoubleSpinBox, QTabWidget, QFileDialog,
                                QDateEdit, QCheckBox, QGridLayout, QInputDialog, QDialog, QTableWidget, QTableWidgetItem,
                                QDialogButtonBox, QHeaderView, QAbstractItemView)
@@ -419,3 +419,46 @@ class ExportSalesPage(ChannelPage):
     SUB = "عملاء التصدير ومستنداتهم — هيتكمّل بعد ما توصل بيانات وأسامي فريق التصدير"
     SECTIONS = (("عملاء التصدير", "دليل عملاء التصدير (الدولة، العملة، الميناء)."), ("أوامر التصدير", "أوامر البيع والـ Proforma."),
                 ("الشحن والحاويات", "إذون التحميل والكونتينرات."), ("فواتير التصدير", "فواتير التصدير وإرسالها للضرائب."))
+
+
+# ====================================================================== بيان المبيعات (بالمتر المربع)
+class SalesStatementPage(QWidget):
+    """بيان المبيعات الآجلة (بالمتر المربع): لكل عميل م² بالفرز (أول/ثان/تجاري/رابع) — اليوم + التراكمي + رصيد ما قبله."""
+    TITLE = "بيان المبيعات الآجلة (بالمتر المربع)"; CHANNEL = "local"
+
+    def __init__(self, user):
+        super().__init__(); self.user = user
+        v = cw.page_layout(self)
+        v.addWidget(cw.banner(self.TITLE, "مبيعات العملاء بالمتر المربع مقسومة بالفرز — مسحوبات اليوم، والتراكمي من بداية الفترة، ورصيد ما قبله.",
+                              [theme.btn("⬇ Export to Excel", "excel", lambda: tt.export_view(self, self.t, self.TITLE)),
+                               theme.btn("🔎 عرض البيان", "primary", self.reload)], color="#0F766E"))
+        bar = QHBoxLayout()
+        self.day = QDateEdit(QDate.currentDate()); self.day.setCalendarPopup(True); self.day.setDisplayFormat("yyyy-MM-dd")
+        self.cum = QDateEdit(QDate(QDate.currentDate().year(), QDate.currentDate().month(), 1)); self.cum.setCalendarPopup(True); self.cum.setDisplayFormat("yyyy-MM-dd")
+        self.q = cw.search_box("بحث باسم العميل…", self.reload)
+        for lbl, w in (("تاريخ اليوم", self.day), ("بداية التراكمي (رصيد ما قبله)", self.cum)):
+            bar.addWidget(QLabel(lbl)); bar.addWidget(w)
+        bar.addWidget(self.q, 1); v.addLayout(bar)
+        self.k = cw.Kpis(4); v.addWidget(self.k)
+        S = ["أول", "ثاني", "تجاري", "رابع"]
+        cols = ["#", "اسم العميل", "رصيد ما قبله"] + [f"اليوم {x}" for x in S] + ["إجمالي اليوم"] + [f"تراكمي {x}" for x in S] + ["الإجمالي الكلي"]
+        widths = (45, 230, 110, 85, 85, 85, 85, 100, 95, 95, 95, 95, 110)
+        self.t = cw.table(cols, widths, multi=False); v.addWidget(self.t, 1)
+        self.day.dateChanged.connect(self.reload); self.cum.dateChanged.connect(self.reload)
+        self.reload()
+
+    def reload(self, *_):
+        day = self.day.date().toPython(); cum = self.cum.date().toPython()
+        r = sv.sales_statement_m2(day=day, cum_from=cum, q=self.q.text().strip(), channel=self.CHANNEL)
+        S = r["sorts"]; rows = []
+        for i, x in enumerate(r["rows"], 1):
+            d = dict(n=i, customer=x["customer"], prior=x["prior"], today_total=x["today_total"], cum_total=x["cum_total"])
+            for s in S: d[f"t_{s}"] = x["today"][s]; d[f"c_{s}"] = x["cum"][s]
+            rows.append(d)
+        cols = [("n", "b"), ("customer", "r"), ("prior", "m")] + [(f"t_{s}", "m") for s in S] + [("today_total", "m")] + [(f"c_{s}", "m") for s in S] + [("cum_total", "m")]
+        cw.fill(self.t, rows, cols)
+        tt_ = r["totals"]
+        self.k.set([(f"إجمالي اليوم (م²)", float(tt_["today_total"]), "#0D9488"),
+                    ("مبيع أول اليوم (م²)", float(tt_["today"]["أول"]), "#1D4ED8"),
+                    ("ثان+تجاري+رابع اليوم (م²)", float(tt_["today_total"] - tt_["today"]["أول"]), "#7C3AED"),
+                    (f"الإجمالي التراكمي (م²)", float(tt_["cum_total"]), theme.GREEN)])
