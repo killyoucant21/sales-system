@@ -69,15 +69,20 @@ class ItemsModel(QAbstractTableModel):
         self._all_checked = False; self._filtered = set()
         self.editable_cols = set()                    # أعمدة يتعدّل سعرها مباشرة (مثلاً سعر الدولار في دليل التصدير)
         self.can_edit = False
+        self.stock = None                             # لو dict {item_id: كرتونة} → يظهر عمود «الرصيد» الأخير (دليل المبيعات بس)
         self.cf_entity = cf_entity
         from .. import custom_fields as cf
         self.cf_defs = cf.get_defs(cf_entity)
 
     def rowCount(self, p=QModelIndex()): return 0 if p.isValid() else len(self.rows)
-    def columnCount(self, p=QModelIndex()): return len(self.cols) + len(self.cf_defs)
+    def columnCount(self, p=QModelIndex()): return len(self.cols) + len(self.cf_defs) + (1 if self.stock is not None else 0)
+
+    def _stock_col(self):
+        return len(self.cols) + len(self.cf_defs) if self.stock is not None else -1
 
     def headerData(self, i, o, role=Qt.DisplayRole):
         if o == Qt.Horizontal and role == Qt.DisplayRole:
+            if i == self._stock_col(): return "الرصيد (كرتونة)"
             base = self.cols[i][1] if i < len(self.cols) else self.cf_defs[i - len(self.cols)]
             if i == 0: return "   " + (("🔽 " + base) if i in self._filtered else (base + " ▾"))  # مسافة لمربع التحديد + فلتر
             if i in self._filtered: return "🔽 " + base                       # مفلتر
@@ -113,6 +118,15 @@ class ItemsModel(QAbstractTableModel):
         r = self.rows[idx.row()]; col = idx.column()
         if role == Qt.CheckStateRole and col == 0:
             return Qt.Checked if r[0] in self.checked else Qt.Unchecked
+        if col == self._stock_col():
+            b = self.stock.get(r[0], 0)
+            if role == Qt.DisplayRole: return f"{b:,.0f}"
+            if role == Qt.TextAlignmentRole: return int(Qt.AlignVCenter | Qt.AlignCenter)
+            if role == Qt.ForegroundRole:
+                from PySide6.QtGui import QColor; return QColor(theme.RED if not b else "#166534")
+            if role == Qt.FontRole:
+                from PySide6.QtGui import QFont; f = QFont(); f.setBold(True); return f
+            return None
         if col >= len(self.cols):
             if role == Qt.DisplayRole:
                 extra = r[len(COLS) + 1] if len(r) > len(COLS) + 1 else ""
@@ -325,6 +339,7 @@ class ItemsPage(QWidget):
     CF_ENTITY = "item"          # كيان الحقول الإضافية (منفصل لكل شاشة)
     EDIT_PRICE_COL = None       # لو محدّد: index عمود السعر اللي يتعدّل مباشرة
     SORT_FILTER = None          # لو محدّد: set بالفرزات المسموحة (دليل التصدير = أول/ثاني)
+    SHOW_STOCK = True           # عمود «الرصيد (كرتونة)» من مخزن الإنتاج التام (دليل المبيعات بس)
 
     def __init__(self, user):
         super().__init__(); self.user = user
@@ -385,6 +400,13 @@ class ItemsPage(QWidget):
         self._loading = True
         try:
             rows = load_items(self.only.isChecked(), self.COLS)
+            if self.SHOW_STOCK:          # رصيد مخزن الإنتاج التام (كرتونة) لكل صنف
+                try:
+                    from .. import warehouses as _wh
+                    fin = _wh.wh_by_kind("finished")
+                    self.model.stock = {b["item_id"]: b["boxes"] for b in _wh.balances(fin["id"])} if fin else {}
+                except Exception:
+                    self.model.stock = {}
             if self.no_gs1.isChecked(): rows = [r for r in rows if gs1_missing(r[10])]   # r[10] = GS1 (فاضي أو قصير = ناقص)
             if self.SORT_FILTER:          # دليل التصدير: أول/ثاني بس
                 from ..services import canon_sorting
@@ -568,6 +590,7 @@ class ItemsGs1Page(ItemsPage):
     """دليل أصناف المبيعات (GS1): نفس الدليل بس مفتوح على الأصناف اللي ناقصها باركود GS1 + أزرار إدارة GS1"""
     TITLE = "دليل أصناف المبيعات (GS1)"; SUB = "الأصناف اللي ناقصها باركود GS1 — لازم يتكتب قبل إرسال الفواتير للضرائب"
     GS1_MODE = True
+    SHOW_STOCK = False
 
     def __init__(self, user):
         super().__init__(user); self.no_gs1.setChecked(True)
@@ -581,5 +604,6 @@ class ExportItemsPage(ItemsPage):
     GS1_MODE = False
     CF_ENTITY = "item_export"
     COLS = EXPORT_COLS                                  # سعر الدولار بدل الجنيه
+    SHOW_STOCK = False                                  # التصدير بياخد من مخزن CPS مش الإنتاج التام
     EDIT_PRICE_COL = 7                                  # عمود «سعر التصدير ($)» يتعدّل مباشرة
     SORT_FILTER = {"أول", "ثاني"}                        # التصدير = أول وثاني بس
