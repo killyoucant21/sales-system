@@ -54,3 +54,49 @@ def test_delivery_vs_permit_diff():
     for r in c["rows"]:
         if r["code"] != "A1":
             assert r["status"] == "مطابق"
+
+
+def test_opening_moves_preview_count():
+    """رصيد أول المدة وحركات المخزن لازم يعرضوا العدد الصح في المعاينة (apply=False) —
+    مش 0 (قبل الإصلاح كان new بيتحسب في الحفظ بس، فزرار الحفظ في نافذة الاستيراد كان يتعطّل)."""
+    import tempfile, openpyxl
+    from sales import warehouses as wh
+    _, _ = _setup()
+    # صنف في مخزن الإنتاج التام
+    import sales.models as M
+    with db.session() as s:
+        s.add(M.Item(code="WX-1", name="صنف مخزن", size="60x60", sorting="اول", meters_per_box=1.44, price=100, active=True)); s.commit()
+    fin = wh.wh_by_kind("finished")
+
+    def mk(head, *rows):
+        p = tempfile.mktemp(suffix=".xlsx"); wb = openpyxl.Workbook(); ws = wb.active
+        ws.append(head); [ws.append(r) for r in rows]; wb.save(p); return p
+
+    r = wh.import_opening(fin["id"])(mk(["كود الصنف", "الكمية", "م²", "التاريخ"], ["WX-1", 500, 720, "2026-01-01"]), False)
+    assert r["new"] == 1 and len(r["preview"]) == 1, f"رصيد أول المدة معاينة غلط: {r['new']}"
+
+    r2 = wh.import_moves(fin["id"])(mk(["كود الصنف", "نوع الحركة", "الكمية", "التاريخ", "البيان"], ["WX-1", "وارد", 100, "2026-01-05", "ت"]), False)
+    assert r2["new"] == 1 and len(r2["preview"]) == 1, f"حركات المخزن معاينة غلط: {r2['new']}"
+
+
+def test_items_import_upsert_no_dup():
+    """استيراد نفس الكود مرتين = تحديث مش تكرار، ومايمسحش السعر لو العمود مش موجود."""
+    import tempfile, openpyxl
+    import sales.models as M
+    db.init("sqlite:///:memory:")
+    from sales import services as sv
+
+    def mk(head, *rows):
+        p = tempfile.mktemp(suffix=".xlsx"); wb = openpyxl.Workbook(); ws = wb.active
+        ws.append(head); [ws.append(r) for r in rows]; wb.save(p); return p
+
+    H = ["كود الصنف", "اسم الصنف", "المقاس", "الفرز", "المتر", "السعر", "الحالة"]
+    sv.import_items(mk(H, ["UP-1", "صنف", "60x60", "اول", "1.44", "100", "مفعل"]), True)
+    r = sv.import_items(mk(H, ["UP-1", "صنف محدّث", "60x60", "اول", "1.44", "150", "مفعل"]), True)
+    with db.session() as s:
+        rows = s.query(M.Item).filter(M.Item.code == "UP-1").all()
+    assert len(rows) == 1 and r["updated"] == 1 and r["new"] == 0 and rows[0].price == 150
+    # استيراد من غير عمود السعر — مايمسحش السعر
+    sv.import_items(mk(["كود الصنف", "اسم الصنف", "المقاس"], ["UP-1", "صنف", "60x60"]), True)
+    with db.session() as s:
+        assert s.query(M.Item).filter(M.Item.code == "UP-1").first().price == 150

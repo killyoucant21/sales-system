@@ -282,10 +282,10 @@ def import_opening(wid):
                 d = _date(_pick(row, "التاريخ")) or dt.date(dt.date.today().year, 1, 1)
                 if not boxes and not qty:
                     errors.append(f"سطر {n}: مفيش كمية"); continue
-                preview.append(dict(code=code, boxes=boxes, qty=qty, date=str(d)))
+                preview.append(dict(code=code, boxes=boxes, qty=qty, date=str(d))); new += 1   # يتحسب في المعاينة كمان (عشان نافذة الاستيراد تعرض العدد الصح)
                 if apply:
                     s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,
-                                    kind="رصيد أول المدة", notes="رصيد أول المدة (استيراد)")); new += 1
+                                    kind="رصيد أول المدة", notes="رصيد أول المدة (استيراد)"))
             if apply: s.commit()
         return dict(new=new, updated=0, errors=errors, preview=preview)
     return importer
@@ -314,10 +314,10 @@ def import_moves(wid):
                 note = _t(_pick(row, "البيان", "ملاحظة", "الجهة")) or ""
                 if not boxes and not qty:
                     errors.append(f"سطر {n}: مفيش كمية"); continue
-                preview.append(dict(code=code, kind=kind, boxes=boxes, qty=qty, date=str(d)))
+                preview.append(dict(code=code, kind=kind, boxes=boxes, qty=qty, date=str(d))); new += 1   # يتحسب في المعاينة كمان
                 if apply:
                     s.add(StockMove(date=d, item_id=iid, warehouse_id=wid, qty=qty, boxes=boxes,
-                                    kind=kind, notes=note or "استيراد حركة")); new += 1
+                                    kind=kind, notes=note or "استيراد حركة"))
             if apply: s.commit()
         return dict(new=new, updated=0, errors=errors, preview=preview)
     return importer
